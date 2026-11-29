@@ -13,6 +13,8 @@
     header { margin-bottom: 2rem; }
     h1, h2, p { margin: 0; }
     h1 { font-size: clamp(3rem, 9vw, 5rem); letter-spacing: -.065em; line-height: 1.04; }
+    .codex-credit { display: inline-flex; align-items: center; gap: .6rem; margin-top: 1rem; color: #4e6358; font-size: .875rem; }
+    .codex-credit img { width: 24px; height: 24px; object-fit: contain; }
     header p { margin-top: .7rem; font-size: 1.1rem; color: #4e6358; }
     ul { padding: 0; margin: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
     .card { display: grid; grid-template-columns: 3.5rem 1fr; align-items: start; gap: 1rem; height: 100%; padding: 1.45rem; color: inherit; text-decoration: none; background: #fafbf7; border: 1px solid #d0dace; border-radius: 1.2rem; }
@@ -27,7 +29,7 @@
 </head>
 <body>
   <main>
-    <header><h1>Ledger</h1><p>我的账本</p></header>
+    <header><h1>Ledger</h1><p>我的账本</p><div class="codex-credit"><img src="openai-blossom.svg" width="24" height="24" alt="OpenAI"><span>使用 Codex 制作</span></div></header>
     <nav aria-label="账本入口">
       <ul>
         <li><a class="card" href="https://he1senbergg.github.io/LifeLedger-Web/">
