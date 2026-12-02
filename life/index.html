@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="referrer" content="no-referrer">
+ <meta name="theme-color" content="#963e32">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+ <title>LifeLedger · 复盘与决策</title>
+ <link rel="icon" href="./icon.svg" type="image/svg+xml">
+ <link rel="stylesheet" href="./style.css">
+ <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+ <header class="top">
+  <a class="brand" href="./"><img src="./icon.svg" width="42" height="42" alt=""><span>LifeLedger</span></a>
+  <div class="session"><a href="../">Ledger 总入口</a><button id="disconnect" type="button" hidden>断开连接</button></div>
+ </header>
+ <main>
+  <section id="connect" class="login">
+   <h1>复盘与决策</h1>
+   <p>查看你的每日复盘、人生决策和个人档案。</p>
+   <form id="auth" autocomplete="off">
+    <label for="token">GitHub 只读令牌</label>
+    <div class="form-row"><input id="token" type="password" autocomplete="off" required><button class="primary">打开档案</button></div>
+    <p class="muted">为私有 LifeLedger 仓库授予 Contents 读取权限。令牌只在当前页面使用。</p>
+   </form>
+   <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">创建 GitHub 令牌</a>
+   <p id="auth-status" role="status"></p>
+  </section>
+  <section id="workspace" hidden>
+   <nav id="nav" aria-label="LifeLedger">
+    <button type="button" data-view="home" aria-current="page">首页</button>
+    <button type="button" data-view="reviews">复盘</button>
+    <button type="button" data-view="decisions">决策</button>
+    <button type="button" data-view="archive">档案</button>
+   </nav>
+   <form id="search" role="search" class="form-row">
+    <input id="query" type="search" aria-label="搜索档案" placeholder="搜索关键词、日期或决策编号" required>
+    <button class="primary">搜索</button>
+   </form>
+   <div id="content" aria-live="polite"></div>
+  </section>
+ </main>
+</body>
+</html>

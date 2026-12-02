@@ -1,0 +1,369 @@
+const repo = 'He1senbergg/LifeLedger';
+const api = 'https://api.github.com/repos/' + repo;
+const decisionsPath = '人生决策记录.md';
+const planPath = '长期规划.md';
+const journal = /^每日复盘\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
+const roots = ['体检','租房','知乎文章','职业生涯总结','财务测算','饮食记录'];
+const files = ['个人背景.md','个人背景索引.md',planPath,'财务状况概览.md','分析与复盘流程.md',decisionsPath];
+const views = {home:'首页',reviews:'每日复盘',decisions:'人生决策',archive:'档案'};
+const $ = id => document.getElementById(id);
+let session, generation = 0;
+
+function element(tag, text, className) {
+ const el = document.createElement(tag);
+ if (text) el.textContent = text;
+ if (className) el.className = className;
+ return el;
+}
+function link(label, href, external = false) {
+ const el = element('a', label);
+ el.href = href;
+ if (external) { el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+ return el;
+}
+function contentLink(path, line, ref = session.ref) {
+ return 'https://github.com/' + repo + '/blob/' + ref + '/' +
+  path.split('/').map(encodeURIComponent).join('/') + (line ? '#L' + line : '');
+}
+function internal(view, key = '') {
+ return '#' + view + (key ? '/' + encodeURIComponent(key) : '');
+}
+function status(text) {
+ $('content').replaceChildren(element('p', text, 'muted'));
+}
+async function request(s, suffix) {
+ let response;
+ try {
+  response = await fetch(api + suffix, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github+json'},cache:'no-store',redirect:'error',signal:s.abort.signal});
+ } catch (error) {
+  if (error.name === 'AbortError') throw error;
+  throw Error('无法连接 GitHub，请检查网络后重试。');
+ }
+ if (response.status === 401) throw Error('GitHub 令牌无效或已过期。');
+ if (response.status === 404) throw Error('无法读取 LifeLedger，请确认令牌已授权该私有仓库。');
+ if (response.status === 403 || response.status === 429) throw Error('GitHub 拒绝读取，请检查 Contents 读取权限或稍后重试。');
+ if (!response.ok) throw Error('GitHub 读取失败（' + response.status + '）。');
+ return response.json();
+}
+function read(s, path) {
+ if (!s.entries.has(path)) return Promise.reject(Error('当前版本中找不到此文件。'));
+ if (!s.documents.has(path)) {
+  const pending = (async () => {
+   const blob = await request(s, '/git/blobs/' + s.entries.get(path).sha);
+   if (blob.encoding !== 'base64') throw Error('无法读取 Markdown 文件。');
+   return new TextDecoder().decode(Uint8Array.from(atob(blob.content.replace(/\s/g,'')), c => c.charCodeAt(0)));
+  })().catch(error => { s.documents.delete(path); throw error; });
+  s.documents.set(path, pending);
+ }
+ return s.documents.get(path);
+}
+function sections(text) {
+ const lines = text.replace(/\r/g,'').split('\n');
+ const result = [];
+ let current, fenced = false;
+ for (const [index, line] of lines.entries()) {
+  if (/^\s*```/.test(line)) fenced = !fenced;
+  const title = !fenced && line.match(/^##\s+(.+)/)?.[1];
+  if (title) {
+   current = { title, line:index + 1, lines:[] };
+   result.push(current);
+  } else if (current) current.lines.push(line);
+ }
+ return result.map(({lines,...section}) => ({...section,body:lines.join('\n').trim()}));
+}
+function recorded(body) {
+ return body.match(/(?:实际)?记录(?:日期|时间)\**\s*[：:]\s*\**(\d{4}-\d{2}-\d{2})/)?.[1] || '';
+}
+function decisionRecords(text) {
+ return sections(text).flatMap(part => {
+  const match = part.title.match(/^(D-\d+)(?:-S\d+)?\b/);
+  return match ? [{...part, group:match[1], date:recorded(part.body), path:decisionsPath}] : [];
+ });
+}
+function journalRecords(text, path, date) {
+ return sections(text).filter(part => part.title.includes(date)).map(part => ({
+  ...part,date:recorded(part.body) || date, observed:date,path
+ }));
+}
+async function mapLimit(items, callback) {
+ const result = new Array(items.length);
+ let index = 0;
+ await Promise.all(Array.from({length:Math.min(5,items.length)}, async () => {
+  while (index < items.length) {
+   const slot = index++;
+   result[slot] = await callback(items[slot]);
+  }
+ }));
+ return result;
+}
+function appendInline(parent, text, path) {
+ const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g;
+ let offset = 0;
+ for (const match of text.matchAll(pattern)) {
+  parent.append(text.slice(offset,match.index));
+  const value = match[0];
+  if (value.startsWith('`')) parent.append(element('code',value.slice(1,-1)));
+  else if (value.startsWith('**')) parent.append(element('strong',value.slice(2,-2)));
+  else {
+   const [,label,destination] = value.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+   let url;
+   try {
+    const base = contentLink(path);
+    const target = new URL(destination,base);
+    if (target.protocol === 'https:') url = target.href;
+   } catch {}
+   parent.append(url ? link(label,url,true) : document.createTextNode(label));
+  }
+  offset = match.index + value.length;
+ }
+ parent.append(text.slice(offset));
+}
+function markdown(text, path) {
+ const body = element('div');
+ const lines = text.replace(/\r/g,'').split('\n');
+ const cells = row => row.trim().replace(/^\||\|$/g,'').split('|').map(v => v.trim());
+ for (let i = 0; i < lines.length; i++) {
+  const line = lines[i].trim();
+  if (!line || /^---+$/.test(line)) continue;
+  if (line.startsWith('```')) {
+   const code = [];
+   while (++i < lines.length && !lines[i].trim().startsWith('```')) code.push(lines[i]);
+   body.append(element('pre',code.join('\n')));
+   continue;
+  }
+  if (line.startsWith('|') && /^\s*\|?\s*:?-{3}/.test(lines[i+1] || '')) {
+   const wrap = element('div','','table-wrap'), table = element('table');
+   const row = (input, tag) => {
+    const tr = table.insertRow();
+    for (const value of cells(input)) { const td = element(tag); appendInline(td,value,path); tr.append(td); }
+   };
+   row(line,'th');
+   i++;
+   while (lines[i+1]?.trim().startsWith('|')) row(lines[++i],'td');
+   wrap.append(table); body.append(wrap);
+   continue;
+  }
+  const heading = line.match(/^(#{1,6})\s+(.+)/);
+  const bullet = line.match(/^(?:[-*]|\d+[.)])\s+(.+)/);
+  const el = element(heading ? 'h' + Math.min(6,heading[1].length+2) : line.startsWith('> ') ? 'blockquote' : 'p');
+  appendInline(el,heading?.[2] || (bullet ? '• ' + bullet[1] : line.replace(/^> /,'')),path);
+  body.append(el);
+ }
+ return body;
+}
+function panel(title) {
+ const el = element('section','','panel');
+ el.append(element('h2',title));
+ return el;
+}
+function item(title, href, meta = '', excerpt = '') {
+ const el = element('div','','item');
+ el.append(link(title,href));
+ if (meta) el.append(element('div',meta,'muted'));
+ if (excerpt) el.append(element('p',excerpt));
+ return el;
+}
+function source(title, body, path, line = 0, meta = '') {
+ const el = element('article','','source');
+ el.append(element('h2',title));
+ const header = element('div','','meta');
+ if (meta) header.append(element('span',meta,'muted'));
+ header.append(link('查看原文',contentLink(path,line),true));
+ el.append(header,markdown(body,path));
+ return el;
+}
+function reviewDate(path) { return path.match(journal)?.[1] || ''; }
+function decisionGroups(records) {
+ const groups = new Map();
+ for (const entry of records) {
+  if (!groups.has(entry.group)) groups.set(entry.group,[]);
+  groups.get(entry.group).push(entry);
+ }
+ return groups;
+}
+const recentOrder = (a,b) => b.date.localeCompare(a.date) || b.line - a.line;
+function firstTitle(text, fallback) { return text.match(/^#\s+(.+)/m)?.[1] || fallback; }
+async function home(s) {
+ const [decisionText, plan, reviews] = await Promise.all([
+  read(s,decisionsPath),read(s,planPath),
+  mapLimit(s.reviews,async path => journalRecords(await read(s,path),path,reviewDate(path)))
+ ]);
+ const decisions = decisionRecords(decisionText);
+ const layout = element('div','','layout'), sidebar = element('div','','stack');
+ const recent = panel('最近记录');
+ for (const entry of [...decisions,...reviews.flat()].sort(recentOrder).slice(0,12)) {
+  recent.append(item(entry.title,entry.group ? internal('decisions',entry.group) : internal('reviews',entry.path),
+   entry.date ? '记录于 ' + entry.date : '记录日期未标注'));
+ }
+ const follow = panel('待回看');
+ const checks = decisions.flatMap(entry => entry.body.split('\n').filter(line =>
+  /^\s*[-*]\s+\[ \]/.test(line) && /回看|复盘|验证/.test(line)).map(line => ({entry,label:line.replace(/^\s*[-*]\s+\[ \]\s*/,'')})));
+ for (const {entry,label} of checks.slice(-6).reverse()) follow.append(item(label,internal('decisions',entry.group)));
+ if (!checks.length) follow.append(element('p','没有标记为待回看的事项。','muted'));
+ const current = panel('当前规划');
+ const focus = sections(plan).find(part => /当前目标/.test(part.title));
+ current.append(item(firstTitle(plan,'长期规划'),internal('file',planPath),'',focus?.body.split('\n').find(line=>line.trim().startsWith('- '))?.replace(/^\s*-\s+/,'') || '查看当前目标与阶段安排'));
+ sidebar.append(follow,current);layout.append(recent,sidebar);
+ return layout;
+}
+async function reviews(s, key) {
+ if (key) {
+  if (!journal.test(key)) throw Error('复盘路径无效。');
+  const text = await read(s,key);
+  const stack = element('section');
+  const date = reviewDate(key);
+  stack.append(link('返回复盘列表',internal('reviews')),element('h1',date));
+  const entries = journalRecords(text,key,date);
+  for (const entry of entries) stack.append(source(entry.title,entry.body,key,entry.line,'记录于 ' + entry.date));
+  if (!entries.length) stack.append(source(firstTitle(text,date),text,key));
+  return stack;
+ }
+ const result = panel('按日期回看');
+ const picker = element('select');
+ picker.setAttribute('aria-label','选择月份');
+ for (const month of new Set(s.reviews.map(path=>reviewDate(path).slice(0,7)))) {
+  const option = element('option',month);option.value=month;picker.append(option);
+ }
+ const list = element('div');
+ const update = () => {
+  list.replaceChildren(...s.reviews.filter(path=>reviewDate(path).startsWith(picker.value))
+   .map(path=>item(reviewDate(path),internal('reviews',path))));
+  if (!s.reviews.length) list.append(element('p','暂无复盘。','muted'));
+ };
+ picker.addEventListener('change',update);update();result.append(picker,list);
+ return result;
+}
+async function decisions(s,key) {
+ const records = decisionRecords(await read(s,decisionsPath));
+ const groups = decisionGroups(records);
+ const result = element('section');
+ if (key) {
+  const group = groups.get(key);
+  if (!group) throw Error('找不到该决策。');
+  result.append(link('返回决策列表',internal('decisions')));
+  const first = group[0];
+  result.append(element('h1',first.title,'section-title'));
+  for (const [index, entry] of group.entries()) {
+   result.append(source(index ? entry.title : '原始记录',entry.body,entry.path,entry.line,entry.date ? '记录于 ' + entry.date : '记录日期未标注'));
+  }
+  const references = [...new Set(group.flatMap(entry=>entry.body.match(/R-\d{8}/g) || []))];
+  const reviewPaths = s.reviews.filter(path=>references.includes('R-' + reviewDate(path).replaceAll('-','')));
+  if (reviewPaths.length) {
+   const related = panel('相关复盘');
+   for (const path of reviewPaths) related.append(item(reviewDate(path),internal('reviews',path)));
+   result.append(related);
+  }
+ } else {
+  const list = panel('按决策查看');
+  for (const [id, entries] of groups) list.append(item(entries[0].title,internal('decisions',id),entries.length + ' 条记录'));
+  if (!groups.size) list.append(element('p','暂无决策。','muted'));
+  result.append(list);
+ }
+ return result;
+}
+function archive(s,key) {
+ const result = panel(key || '个人档案');
+ if (key) {
+  if (!roots.includes(key)) throw Error('找不到该档案分类。');
+  result.append(link('返回档案',internal('archive')));
+  for (const path of [...s.entries.keys()].filter(path=>path.startsWith(key + '/')).sort()) {
+   if (path.endsWith('.md')) result.append(item(path.slice(key.length+1),internal('file',path)));
+   else result.append(item(path.slice(key.length+1),contentLink(path)));
+  }
+ } else {
+  for (const path of files.filter(path=>path!==decisionsPath && s.entries.has(path))) result.append(item(path.slice(0,-3),internal('file',path)));
+  for (const root of roots) if ([...s.entries.keys()].some(path=>path.startsWith(root+'/'))) result.append(item(root,internal('archive',root)));
+  result.append(item('FinanceLedger · 财务账本','https://he1senbergg.github.io/FinanceLedger-Web/'));
+ }
+ return result;
+}
+async function search(s, query) {
+ const result = panel('搜索结果');
+ const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+ const paths = [...s.entries.keys()].filter(path=>path.endsWith('.md') && (s.entries.get(path).size || 0) < 600000);
+ const matched = text => terms.every(term => text.toLocaleLowerCase().includes(term));
+ const hits = await mapLimit(paths, async path => {
+  const text = await read(s,path);
+  if (path===decisionsPath) return decisionRecords(text).filter(entry=>matched(entry.title+'\n'+entry.body)).map(entry=>[entry.title,internal('decisions',entry.group),entry.date,entry.body]);
+  if (journal.test(path)) return journalRecords(text,path,reviewDate(path)).filter(entry=>matched(entry.title+'\n'+entry.body)).map(entry=>[entry.title,internal('reviews',path),entry.date,entry.body]);
+  return matched(path+'\n'+text) ? [[firstTitle(text,path),internal('file',path),path,text]] : [];
+ });
+ const entries = hits.flat();
+ result.append(element('p',entries.length ? '找到 ' + entries.length + ' 条记录' : '没有找到匹配记录。','muted'));
+ for (const [title,href,meta,body] of entries.slice(0,80)) {
+  const preview = body.split('\n').find(line=>terms.some(term=>line.toLocaleLowerCase().includes(term))) || '';
+  result.append(item(title,href,meta,preview.trim().slice(0,180)));
+ }
+ if (entries.length > 80) result.append(element('p','显示前 80 条。可缩小搜索范围。','muted'));
+ return result;
+}
+async function render(query = '') {
+ const s = session;
+ if (!s) return;
+ const current = ++generation;
+ status(query ? '正在搜索私有档案…' : '正在读取档案…');
+ try {
+  const [view,keyEncoded] = (location.hash.slice(1) || 'home').split('/');
+  const key = decodeURIComponent(keyEncoded || '');
+  for (const button of $('nav').querySelectorAll('button')) {
+   if (!query && button.dataset.view===(view==='file'?'archive':view)) button.setAttribute('aria-current','page');
+   else button.removeAttribute('aria-current');
+  }
+  const result = query ? await search(s,query) :
+   view==='reviews' ? await reviews(s,key) :
+   view==='decisions' ? await decisions(s,key) :
+   view==='archive' ? archive(s,key) :
+   view==='file' ? source(key.split('/').at(-1),await read(s,key),key) : await home(s);
+  if (current===generation && session===s) $('content').replaceChildren(result);
+ } catch (error) {
+  if (current===generation && session===s) status(error.message);
+ }
+}
+function disconnect() {
+ generation++;
+ session?.abort.abort();
+ session=null;
+ $('workspace').hidden=true;
+ $('connect').hidden=false;
+ $('disconnect').hidden=true;
+ $('content').replaceChildren();
+ $('query').value='';
+ $('auth-status').textContent='';
+ $('token').value='';
+ $('token').focus();
+}
+$('auth').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button = event.currentTarget.querySelector('button');
+ button.disabled=true;
+ const token = $('token').value.trim();
+ $('token').value='';
+ const s = {token,abort:new AbortController(),documents:new Map()};
+ $('auth-status').textContent='正在连接 GitHub…';
+ try {
+  if (!/^[\x21-\x7e]+$/.test(token)) throw Error('请输入有效的 GitHub 令牌。');
+  const branch = await request(s,'/branches/main');
+  s.ref=branch.commit.sha;
+  const tree = await request(s,'/git/trees/' + branch.commit.commit.tree.sha + '?recursive=1');
+  if (tree.truncated) throw Error('仓库索引未完整返回。');
+  s.entries = new Map(tree.tree.filter(entry=>entry.type==='blob' && (journal.test(entry.path) ||
+   files.includes(entry.path) || roots.includes(entry.path.split('/')[0]))).map(entry=>[entry.path,entry]));
+  s.reviews=[...s.entries.keys()].filter(path=>journal.test(path)).sort((a,b)=>reviewDate(b).localeCompare(reviewDate(a)));
+  session=s;
+  $('connect').hidden=true;
+  $('workspace').hidden=false;
+  $('disconnect').hidden=false;
+  render();
+ } catch (error) { $('auth-status').textContent=error.message; }
+ finally { button.disabled=false; }
+});
+$('nav').addEventListener('click',event=>{
+ const view=event.target.closest('[data-view]')?.dataset.view;
+ if (!view || !Object.hasOwn(views,view)) return;
+ $('query').value='';
+ const target=internal(view);
+ if (location.hash===target) render(); else location.hash=target;
+});
+$('search').addEventListener('submit',event=>{event.preventDefault(); const query=$('query').value.trim(); if(query)render(query);});
+$('disconnect').addEventListener('click',disconnect);
+addEventListener('hashchange',()=>render());
