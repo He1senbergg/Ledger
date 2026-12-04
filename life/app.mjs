@@ -65,10 +65,10 @@ async function deleteCache(token) {
  if (!token) return;
  try { await caches.delete(await cacheName(token)); } catch {}
 }
-async function request(s, suffix) {
+async function request(s, suffix, priority = 'auto') {
  let response;
  try {
-  response = await fetch(api + suffix, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github+json'},cache:'no-store',redirect:'error',signal:s.abort.signal});
+  response = await fetch(api + suffix, {headers:{Authorization:'Bearer ' + s.token, Accept:'application/vnd.github+json'},cache:'no-store',redirect:'error',signal:s.abort.signal,priority});
  } catch (error) {
   if (error.name === 'AbortError') throw error;
   throw Error('无法连接 GitHub，请检查网络后重试。');
@@ -87,17 +87,17 @@ async function request(s, suffix) {
  if (!response.ok) throw Error('GitHub 读取失败（' + response.status + '）。');
  return response.json();
 }
-function read(s, path) {
+function read(s, path, priority) {
  if (!s.entries.has(path)) return Promise.reject(Error('当前版本中找不到此文件。'));
  if (!s.documents.has(path)) {
   const pending = (async () => {
-   return new TextDecoder().decode(await readBytes(s,path));
+   return new TextDecoder().decode(await readBytes(s,path,priority));
   })().catch(error => { s.documents.delete(path); throw error; });
   s.documents.set(path, pending);
  }
  return s.documents.get(path);
 }
-async function readBytes(s,path) {
+async function readBytes(s,path,priority) {
  const entry = s.entries.get(path);
  if (!entry) throw Error('当前版本中找不到此文件。');
  const key = '/git/blobs/' + entry.sha;
@@ -105,7 +105,7 @@ async function readBytes(s,path) {
  if (hit) {
   try { return new Uint8Array(await hit.arrayBuffer()); } catch {}
  }
- const blob = await request(s,key);
+ const blob = await request(s,key,priority);
  if (blob.encoding !== 'base64') throw Error('无法读取此文件。');
  const bytes = Uint8Array.from(atob(blob.content.replace(/\s/g,'')), c=>c.charCodeAt(0));
  if (s.cache) void remember(s,key,new Response(bytes));
@@ -188,10 +188,10 @@ function journalRecords(text, path, date) {
   ...part,date:recorded(part.body) || date, observed:date,path
  }));
 }
-async function mapLimit(items, callback) {
+async function mapLimit(items, callback, limit = 5) {
  const result = new Array(items.length);
  let index = 0;
- await Promise.all(Array.from({length:Math.min(5,items.length)}, async () => {
+ await Promise.all(Array.from({length:Math.min(limit,items.length)}, async () => {
   while (index < items.length) {
    const slot = index++;
    result[slot] = await callback(items[slot]);
@@ -236,7 +236,11 @@ function markdown(text, path) {
  const cells = row => row.trim().replace(/^\||\|$/g,'').split('|').map(v => v.trim());
  for (let i = 0; i < lines.length; i++) {
   const line = lines[i].trim();
-  if (!line || /^---+$/.test(line)) continue;
+  if (!line) continue;
+  if (/^(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,})$/.test(line)) {
+   body.append(element('hr'));
+   continue;
+  }
   if (line.startsWith('```')) {
    const code = [];
    while (++i < lines.length && !lines[i].trim().startsWith('```')) code.push(lines[i]);
@@ -608,6 +612,23 @@ function showWorkspace() {
  $('workspace').hidden=false;
  $('disconnect').hidden=false;
 }
+function scheduleArchivePrefetch(s) {
+ if (!s?.cache || !s.entries || s.prefetchScheduled) return;
+ s.prefetchScheduled=true;
+ const run = async () => {
+  const paths = ['diet','medical','zhihu'].flatMap(view=>
+   archivePaths(s,shortcuts[view].folder).filter(path=>path.endsWith('.md')));
+  let failed = false;
+  await mapLimit(paths,async path=>{
+   if (failed || s!==session || s.abort.signal.aborted) return;
+   try { await read(s,path,'low'); }
+   catch { failed=true; }
+  },2);
+  if (failed) s.prefetchScheduled=false;
+ };
+ if ('requestIdleCallback' in window) window.requestIdleCallback(run,{timeout:1500});
+ else setTimeout(run,200);
+}
 async function connect(token, automatic = false) {
  const button = $('open-archive');
  if (button.disabled) return;
@@ -647,9 +668,10 @@ async function connect(token, automatic = false) {
    await firstRender;
    if (session!==s) return;
    const keepContent = Boolean(s.entries);
-   session=useIndex({...s,documents:new Map()},index);
+   session=useIndex({...s,documents:new Map(),prefetchScheduled:false},index);
    await render(activeQuery,keepContent);
-  }
+  } else await firstRender;
+  if (session?.abort===s.abort) scheduleArchivePrefetch(session);
  } catch (error) {
   if (session!==s) return;
   if (automatic && ![401,404].includes(error.status)) {

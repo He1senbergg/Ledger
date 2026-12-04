@@ -42,6 +42,7 @@ h3{font-size:1.125rem}
 .source td,.source th{padding:.3rem .55rem;border-bottom:1px solid var(--line);text-align:left}
 .source code{background:var(--tint)}
 .source summary{cursor:pointer;font-weight:650}
+.source hr{border:0;border-top:1px solid var(--line);margin:1.4rem 0}
 .decision-card{border-top:1px solid var(--line)}
 .decision-card summary{display:block;position:relative;cursor:pointer;padding:.75rem 2.5rem .75rem 0}
 .decision-card summary::-webkit-details-marker{display:none}
