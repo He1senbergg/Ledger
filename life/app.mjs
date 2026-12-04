@@ -8,6 +8,8 @@ const mealRecord = /^饮食记录\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
 const journal = /^每日复盘\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
 const roots = ['体检','租房','知乎文章','职业生涯总结','财务测算','饮食记录'];
 const tokenKey = 'lifeledger-token';
+const cachePrefix = 'lifeledger-private-v1-';
+const indexKey = '/lifeledger-cache-index';
 const files = ['个人背景.md','个人背景索引.md',planPath,'财务状况概览.md','分析与复盘流程.md',decisionsPath];
 const shortcuts = {
  medical:{folder:'体检'},
@@ -18,7 +20,7 @@ const shortcuts = {
  finance:{file:'财务状况概览.md'},
 };
 const $ = id => document.getElementById(id);
-let session, generation = 0;
+let session, generation = 0, activeQuery = '';
 const previewURLs = new Set();
 const previewTypes = {pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif'};
 
@@ -44,6 +46,25 @@ function internal(view, key = '') {
 function status(text) {
  $('content').replaceChildren(element('p', text, 'muted'));
 }
+async function cacheName(token) {
+ const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
+ return cachePrefix + Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+async function openCache(s) {
+ try { s.cache = await caches.open(await cacheName(s.token)); } catch {}
+}
+async function cached(s,key) {
+ try { return await s.cache?.match(api + key); } catch { return undefined; }
+}
+async function remember(s,key,response) {
+ try {
+  if (!s.abort.signal.aborted) await s.cache?.put(api + key,response);
+ } catch {}
+}
+async function deleteCache(token) {
+ if (!token) return;
+ try { await caches.delete(await cacheName(token)); } catch {}
+}
 async function request(s, suffix) {
  let response;
  try {
@@ -57,7 +78,11 @@ async function request(s, suffix) {
   error.status = 401;
   throw error;
  }
- if (response.status === 404) throw Error('无法读取 LifeLedger，请确认令牌已授权该私有仓库。');
+ if (response.status === 404) {
+  const error = Error('无法读取 LifeLedger，请确认令牌已授权该私有仓库。');
+  error.status = 404;
+  throw error;
+ }
  if (response.status === 403 || response.status === 429) throw Error('GitHub 拒绝读取，请检查 Contents 读取权限或稍后重试。');
  if (!response.ok) throw Error('GitHub 读取失败（' + response.status + '）。');
  return response.json();
@@ -75,9 +100,16 @@ function read(s, path) {
 async function readBytes(s,path) {
  const entry = s.entries.get(path);
  if (!entry) throw Error('当前版本中找不到此文件。');
- const blob = await request(s,'/git/blobs/' + entry.sha);
+ const key = '/git/blobs/' + entry.sha;
+ const hit = await cached(s,key);
+ if (hit) {
+  try { return new Uint8Array(await hit.arrayBuffer()); } catch {}
+ }
+ const blob = await request(s,key);
  if (blob.encoding !== 'base64') throw Error('无法读取此文件。');
- return Uint8Array.from(atob(blob.content.replace(/\s/g,'')), c=>c.charCodeAt(0));
+ const bytes = Uint8Array.from(atob(blob.content.replace(/\s/g,'')), c=>c.charCodeAt(0));
+ if (s.cache) void remember(s,key,new Response(bytes));
+ return bytes;
 }
 function previewType(path) {
  const extension = path.split('.').at(-1).toLowerCase();
@@ -447,12 +479,16 @@ async function search(s, query) {
  if (entries.length > 80) result.append(element('p','显示前 80 条。可缩小搜索范围。','muted'));
  return result;
 }
-async function render(query = '') {
+async function render(query = '', keepContent = false) {
  const s = session;
- if (!s) return;
+ if (!s?.entries) return;
+ activeQuery = query;
  const current = ++generation;
- clearPreviews();
- status(query ? '正在搜索私有档案…' : '正在读取档案…');
+ const previousPreviews = keepContent ? [...previewURLs] : [];
+ if (!keepContent) {
+  clearPreviews();
+  status(query ? '正在搜索私有档案…' : '正在读取档案…');
+ }
  try {
   const [view,keyEncoded] = (location.hash.slice(1) || 'home').split('/');
   const key = decodeURIComponent(keyEncoded || '');
@@ -471,7 +507,13 @@ async function render(query = '') {
    shortcut?.file ? await archiveDocument(s,shortcut.file) :
    view==='archive' ? archive(s,key) :
    view==='file' ? await archiveDocument(s,key) : await home(s);
-  if (current===generation && session===s) $('content').replaceChildren(result);
+  if (current===generation && session===s) {
+   $('content').replaceChildren(result);
+   for (const url of previousPreviews) {
+    URL.revokeObjectURL(url);
+    previewURLs.delete(url);
+   }
+  }
  } catch (error) {
   if (current===generation && session===s) {
    if (error.status===401) {
@@ -502,6 +544,9 @@ function savedToken() {
  try { return sessionStorage.getItem(tokenKey) || localStorage.getItem(tokenKey) || ''; }
  catch { return ''; }
 }
+function persistentToken() {
+ try { return localStorage.getItem(tokenKey) || ''; } catch { return ''; }
+}
 function forgetToken() {
  for (const name of ['sessionStorage','localStorage']) {
   try { window[name].removeItem(tokenKey); } catch {}
@@ -517,6 +562,9 @@ function saveToken(token) {
  return true;
 }
 function disconnect() {
+ const persistent = persistentToken();
+ void deleteCache(session?.token);
+ if (persistent!==session?.token) void deleteCache(persistent);
  forgetToken();
  clearPreviews();
  generation++;
@@ -527,40 +575,91 @@ function disconnect() {
  $('disconnect').hidden=true;
  $('content').replaceChildren();
  $('query').value='';
+ activeQuery='';
  $('auth-status').textContent='';
  $('token').value='';
- $('retry').hidden=true;
+ $('sync-retry').hidden=true;
  $('token').focus();
+}
+function useIndex(s,index) {
+ s.ref=index.ref;
+ s.entries=new Map(index.entries);
+ s.reviews=[...s.entries.keys()].filter(path=>journal.test(path)).sort((a,b)=>reviewDate(b).localeCompare(reviewDate(a)));
+ return s;
+}
+async function loadIndex(s) {
+ try {
+  const data = await (await cached(s,indexKey))?.json();
+  if (typeof data?.ref==='string' && Array.isArray(data.entries)) return data;
+ } catch {}
+}
+async function latestIndex(s) {
+ const branch = await request(s,'/branches/main');
+ if (branch.commit.sha===s.ref) return;
+ const tree = await request(s,'/git/trees/' + branch.commit.commit.tree.sha + '?recursive=1');
+ if (tree.truncated) throw Error('仓库索引未完整返回。');
+ const entries = tree.tree.filter(entry=>entry.type==='blob' &&
+  !entry.path.split('/').some(part=>part.startsWith('.')) && (journal.test(entry.path) ||
+  files.includes(entry.path) || roots.includes(entry.path.split('/')[0]))).map(entry=>[entry.path,{sha:entry.sha,size:entry.size}]);
+ return {ref:branch.commit.sha,entries};
+}
+function showWorkspace() {
+ $('connect').hidden=true;
+ $('workspace').hidden=false;
+ $('disconnect').hidden=false;
 }
 async function connect(token, automatic = false) {
  const button = $('open-archive');
  if (button.disabled) return;
  button.disabled=true;
- $('retry').hidden=true;
- const s = {token,abort:new AbortController(),documents:new Map()};
- $('auth-status').textContent='正在连接 GitHub…';
+ $('sync-retry').hidden=true;
+ const s = automatic && session?.token===token ? session : {token,abort:new AbortController(),documents:new Map()};
+ session=s;
+ if (automatic) {
+  showWorkspace();
+  if (!s.entries) status('正在打开档案…');
+  $('session-status').textContent='正在检查 GitHub 更新…';
+ } else $('auth-status').textContent='正在连接 GitHub…';
+ let firstRender;
  try {
   if (!/^[\x21-\x7e]+$/.test(token)) throw Error('请输入有效的 GitHub 令牌。');
-  const branch = await request(s,'/branches/main');
-  s.ref=branch.commit.sha;
-  const tree = await request(s,'/git/trees/' + branch.commit.commit.tree.sha + '?recursive=1');
-  if (tree.truncated) throw Error('仓库索引未完整返回。');
-  s.entries = new Map(tree.tree.filter(entry=>entry.type==='blob' &&
-   !entry.path.split('/').some(part=>part.startsWith('.')) && (journal.test(entry.path) ||
-   files.includes(entry.path) || roots.includes(entry.path.split('/')[0]))).map(entry=>[entry.path,entry]));
-  s.reviews=[...s.entries.keys()].filter(path=>journal.test(path)).sort((a,b)=>reviewDate(b).localeCompare(reviewDate(a)));
-  session=s;
-  $('token').value='';
+  if (automatic && !s.entries && persistentToken()===token) {
+   await openCache(s);
+   const index = await loadIndex(s);
+   if (session!==s) return;
+   if (index) {
+    useIndex(s,index);
+    firstRender=render();
+   }
+  }
+  const index = await latestIndex(s);
+  if (session!==s) return;
+  const previousToken = persistentToken();
   const stored = automatic || saveToken(token);
-  $('connect').hidden=true;
-  $('workspace').hidden=false;
-  $('disconnect').hidden=false;
+  if (!automatic && previousToken && (previousToken!==token || persistentToken()!==token)) void deleteCache(previousToken);
+  if (!automatic && stored && persistentToken()===token) await openCache(s);
+  if (session!==s) return;
+  $('token').value='';
+  showWorkspace();
   $('session-status').textContent=stored ? '' : '浏览器阻止保存令牌，本次连接已打开。';
-  render();
+  if (index) {
+   if (s.cache) void remember(s,indexKey,Response.json(index));
+   await firstRender;
+   if (session!==s) return;
+   const keepContent = Boolean(s.entries);
+   session=useIndex({...s,documents:new Map()},index);
+   await render(activeQuery,keepContent);
+  }
  } catch (error) {
-  if (automatic && error.status===401) forgetToken();
-  $('auth-status').textContent=error.message;
-  $('retry').hidden=!savedToken();
+  if (session!==s) return;
+  if (automatic && ![401,404].includes(error.status)) {
+   $('session-status').textContent=(s.entries ? '正在使用本地缓存。' : '')+error.message;
+   if (!s.entries) status('档案暂时无法打开。');
+   $('sync-retry').hidden=false;
+  } else {
+   if (automatic) disconnect();
+   $('auth-status').textContent=error.message;
+  }
  }
  finally { button.disabled=false; }
 }
@@ -568,7 +667,7 @@ $('auth').addEventListener('submit',event=>{
  event.preventDefault();
  connect($('token').value.trim());
 });
-$('retry').addEventListener('click',()=>connect(savedToken(),true));
+$('sync-retry').addEventListener('click',()=>connect(savedToken(),true));
 $('nav').addEventListener('click',event=>{
  const view=event.target.closest('[data-view]')?.dataset.view;
  if (!view) return;
@@ -581,3 +680,4 @@ $('disconnect').addEventListener('click',disconnect);
 addEventListener('hashchange',()=>render());
 const existingToken = savedToken();
 if (existingToken) connect(existingToken,true);
+else $('connect').hidden=false;
