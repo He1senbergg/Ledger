@@ -19,6 +19,11 @@
     header p { margin-top: .7rem; font-size: 1.1rem; color: #4e6358; }
     ul { padding: 0; margin: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
     .card { display: grid; grid-template-columns: 3.5rem 1fr; align-items: start; gap: 1rem; height: 100%; padding: 1.45rem; color: inherit; text-decoration: none; background: #fafbf7; border: 1px solid #d0dace; border-radius: 1.2rem; }
+    .card.finance { background: #fffdfb; border-color: #e8d9d0; }
+    .card.finance:hover { background: #fff; border-color: #963e32; }
+    .card.finance:focus-visible { outline-color: #963e32; }
+    .card.finance .mark { background: #963e32; }
+    .card.finance .open { color: #963e32; }
     .card:hover { background: #fff; border-color: #62877a; }
     .card:focus-visible { outline: 3px solid #227563; outline-offset: 4px; }
     .mark { display: grid; place-items: center; aspect-ratio: 1; width: 100%; border-radius: .85rem; overflow: hidden; background: #193d35; color: #dce999; font: bold 2.25rem/1 Georgia, serif; }
@@ -41,7 +46,7 @@
           <span class="mark" aria-hidden="true"><img src="https://he1senbergg.github.io/TimeLedger-Web/timeledger.svg" alt=""></span>
           <div><h2>TimeLedger</h2><p class="description">登记到岗和离岗，查看每月工时。</p><span class="open">打开工时账本</span></div>
         </a></li>
-        <li><a class="card" href="https://he1senbergg.github.io/FinanceLedger-Web/">
+        <li><a class="card finance" href="https://he1senbergg.github.io/FinanceLedger-Web/">
           <span class="mark" aria-hidden="true"><img src="https://he1senbergg.github.io/FinanceLedger-Web/icon.svg" alt=""></span>
           <div><h2>FinanceLedger</h2><p class="description">记录收支，查看账户余额和投资收益。</p><span class="open">打开财务账本</span></div>
         </a></li>
