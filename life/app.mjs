@@ -2,13 +2,16 @@ const repo = 'He1senbergg/LifeLedger';
 const api = 'https://api.github.com/repos/' + repo;
 const decisionsPath = '人生决策记录.md';
 const planPath = '长期规划.md';
+const dietRoot = '饮食记录';
+const oldMealPlan = dietRoot + '/食堂点餐方案.md';
+const mealRecord = /^饮食记录\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
 const journal = /^每日复盘\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
 const roots = ['体检','租房','知乎文章','职业生涯总结','财务测算','饮食记录'];
 const tokenKey = 'lifeledger-token';
 const files = ['个人背景.md','个人背景索引.md',planPath,'财务状况概览.md','分析与复盘流程.md',decisionsPath];
 const shortcuts = {
  medical:{folder:'体检'},
- diet:{folder:'饮食记录'},
+ diet:{folder:dietRoot},
  zhihu:{folder:'知乎文章'},
  plan:{file:planPath},
  background:{file:'个人背景.md'},
@@ -374,6 +377,23 @@ function archivePaths(s,folder) {
 function archiveTitle(name) {
  return name.replace(/\.md$/i,'').replace(/^\d{1,3}(?:[_ .、-]+)(?=\S)/,'');
 }
+function dietRecords(s) {
+ const result = panel('饮食记录');
+ const records = archivePaths(s,dietRoot).flatMap(path=>{
+  const date = path.match(mealRecord)?.[1];
+  return date ? [{date,path}] : [];
+ }).sort((a,b)=>b.date.localeCompare(a.date));
+ for (const {date,path} of records) result.append(item(date,internal('file',path)));
+ if (!records.length) result.append(element('p','暂无每日饮食记录。','muted'));
+ if (s.entries.has(oldMealPlan)) {
+  const history = panel('历史方案');
+  history.append(item('华为食堂点餐方案（已过期）',internal('file',oldMealPlan)));
+  const layout = element('div','','stack');
+  layout.append(result,history);
+  return layout;
+ }
+ return result;
+}
 function appendArchiveRoots(result,s) {
  for (const root of roots) {
   const count = archivePaths(s,root).length;
@@ -384,6 +404,7 @@ function archive(s,key) {
  const parts = key.split('/');
  const result = panel(key ? archiveTitle(parts.at(-1)) : '个人档案');
  if (key) {
+  if (key===dietRoot) return dietRecords(s);
   const paths = archivePaths(s,key);
   if (!roots.includes(parts[0]) || !paths.length) throw Error('找不到该档案分类。');
   result.append(link('返回上一级',internal('archive',parts.slice(0,-1).join('/'))));
@@ -462,7 +483,9 @@ async function render(query = '') {
 }
 async function archiveDocument(s,path) {
  const parts = path.split('/');
- const back = link('返回档案',internal('archive',parts.slice(0,-1).join('/')));
+ const isDiet = parts[0]===dietRoot;
+ const back = isDiet ? link('返回饮食记录',internal('diet')) :
+  link('返回档案',internal('archive',parts.slice(0,-1).join('/')));
  if (previewType(path)) {
   if (!s.entries.has(path)) throw Error('当前版本中找不到此文件。');
   const article = panel(archiveTitle(parts.at(-1)));
