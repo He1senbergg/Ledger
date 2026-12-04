@@ -360,9 +360,13 @@ async function decisions(s,key) {
  }
  return result;
 }
+function archivePaths(s,folder) {
+ return [...s.entries.keys()].filter(path=>path.startsWith(folder+'/') &&
+  !path.split('/').slice(0,-1).some(part=>/^(img|images)$/i.test(part)));
+}
 function appendArchiveRoots(result,s) {
  for (const root of roots) {
-  const count = [...s.entries.keys()].filter(path=>path.startsWith(root+'/')).length;
+  const count = archivePaths(s,root).length;
   if (count) result.append(item(root,internal('archive',root),count + ' 个文件'));
  }
 }
@@ -370,18 +374,19 @@ function archive(s,key) {
  const parts = key.split('/');
  const result = panel(key ? parts.at(-1) : '个人档案');
  if (key) {
-  const paths = [...s.entries.keys()].filter(path=>path.startsWith(key + '/'));
+  const paths = archivePaths(s,key);
   if (!roots.includes(parts[0]) || !paths.length) throw Error('找不到该档案分类。');
   result.append(link('返回上一级',internal('archive',parts.slice(0,-1).join('/'))));
-  const folders = new Set(), documents = [];
-  for (const path of paths.sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}))) {
+  const entries = new Map();
+  for (const path of paths) {
    const [name,child] = path.slice(key.length+1).split('/');
-   if (child) folders.add(name);
-   else documents.push([name,path]);
+   if (!entries.has(name)) entries.set(name,{path,folder:Boolean(child)});
   }
-  for (const name of folders) result.append(item(name,internal('archive',key+'/'+name),'文件夹'));
-  for (const [name,path] of documents) {
-   if (path.endsWith('.md')) result.append(item(name.slice(0,-3),internal('file',path)));
+  const names = [...entries.keys()].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));
+  for (const name of names) {
+   const {path,folder} = entries.get(name);
+   if (folder) result.append(item(name,internal('archive',key+'/'+name),'文件夹'));
+   else if (path.endsWith('.md')) result.append(item(name.slice(0,-3),internal('file',path)));
    else if (previewType(path)) result.append(item(name,internal('file',path)));
    else result.append(item(name,contentLink(path),'在 GitHub 查看'));
   }
