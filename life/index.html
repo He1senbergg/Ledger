@@ -9,7 +9,7 @@
  <title>LifeLedger · 复盘与决策</title>
  <link rel="icon" href="./icon.svg" type="image/svg+xml">
  <link rel="stylesheet" href="./style.css?v=preview">
- <script type="module" src="./app.mjs?v=diet-timeline"></script>
+ <script type="module" src="./app.mjs?v=cache-first"></script>
 </head>
 <body>
  <header class="top">
@@ -17,7 +17,7 @@
   <div class="session"><a href="../">Ledger 总入口</a><button id="disconnect" type="button" hidden>断开连接</button></div>
  </header>
  <main>
-  <section id="connect" class="login">
+  <section id="connect" class="login" hidden>
    <h1>复盘与决策</h1>
    <p>查看你的每日复盘、人生决策和个人档案。</p>
    <form id="auth" autocomplete="off">
@@ -26,12 +26,12 @@
     <p><label><input id="remember" type="checkbox" checked> 在此浏览器记住令牌</label></p>
     <p class="muted">令牌需要私有 LifeLedger 仓库的 Contents 读取权限。取消勾选后，只在当前标签页会话中记住。</p>
    </form>
-   <button id="retry" type="button" hidden>使用已保存的令牌重试</button>
    <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">创建 GitHub 令牌</a>
    <p id="auth-status" role="status"></p>
   </section>
   <section id="workspace" hidden>
    <p id="session-status" role="status"></p>
+   <button id="sync-retry" type="button" hidden>重试检查更新</button>
    <nav id="nav" aria-label="LifeLedger">
     <button type="button" data-view="home" aria-current="page">首页</button>
     <button type="button" data-view="reviews">复盘</button>
