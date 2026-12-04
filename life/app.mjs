@@ -8,6 +8,7 @@ const tokenKey = 'lifeledger-token';
 const files = ['个人背景.md','个人背景索引.md',planPath,'财务状况概览.md','分析与复盘流程.md',decisionsPath];
 const shortcuts = {
  medical:{folder:'体检'},
+ diet:{folder:'饮食记录'},
  zhihu:{folder:'知乎文章'},
  plan:{file:planPath},
  background:{file:'个人背景.md'},
