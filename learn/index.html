@@ -6,13 +6,20 @@
   <meta name="description" content="用四象限安排待学事项，随时回看已完成的学习。">
   <title>LearnLedger · 学习账本</title>
   <link rel="icon" href="../openai-blossom.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=sync-dialog">
   <script type="module" src="./board-sync.mjs"></script>
 </head>
 <body>
   <main>
     <header>
-      <a class="back" href="../">← Ledger</a>
+      <div class="topbar">
+        <a class="back" href="../">← Ledger</a>
+        <button class="sync-trigger" id="open-sync" type="button" aria-haspopup="dialog">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span>GitHub 同步</span>
+          <span class="sync-state" id="sync-state">仅本地</span>
+        </button>
+      </div>
       <div class="intro">
         <div><h1>LearnLedger</h1><p>学习计划 · 四象限</p></div>
         <p class="summary" id="summary" aria-live="polite"></p>
@@ -23,23 +30,60 @@
       <summary id="archive-title">历史学习记录</summary>
       <ul id="archive-list"></ul>
     </details>
-    <p class="status" id="startup">学习看板正在加载。如果四象限没有出现，请刷新页面并确认浏览器允许 JavaScript。</p><p class="status" id="status" role="status"></p>
-    <details class="archive sync">
-      <summary>GitHub 同步</summary>
-      <p id="sync-message" role="status">仅保存在当前浏览器</p>
+    <p class="status" id="startup">学习看板正在加载。如果四象限没有出现，请刷新页面并确认浏览器允许 JavaScript。</p>
+    <p class="status" id="status" role="status"></p>
+  </main>
+
+  <dialog class="sync-dialog" id="sync-dialog" aria-labelledby="sync-title">
+    <header class="sync-header">
+      <div>
+        <h2 id="sync-title">GitHub 同步</h2>
+        <p>私人仓库 · LearnLedger-Data</p>
+      </div>
+      <button type="button" class="sync-close" id="close-sync" aria-label="关闭同步设置">×</button>
+    </header>
+    <div class="sync-body">
+      <p class="sync-message" id="sync-message" role="status">仅保存在当前浏览器</p>
       <form id="connect">
-        <label>GitHub 令牌<input name="token" type="password" autocomplete="off" required></label>
+        <label class="sync-token">GitHub 令牌<input name="token" type="password" autocomplete="off" spellcheck="false" required></label>
         <label class="remember"><input name="remember" type="checkbox">在当前浏览器记住令牌</label>
         <div class="sync-actions">
-          <button type="submit">连接私有仓库</button>
-          <button type="button" id="sync-now" hidden>立即同步</button>
-          <button type="button" id="disconnect" hidden>断开同步</button>
+          <button class="primary" type="submit">连接仓库</button>
         </div>
       </form>
-      <p>令牌需对 LearnLedger-Data 有 Contents 读写权限。请在要同步的浏览器里各连接一次。</p>
-    </details>
-    <footer>事项先保存在当前浏览器。连接 GitHub 后可跨浏览器同步。</footer>
-  </main>
+      <p class="sync-help">令牌需要此仓库的 Contents 读写权限。</p>
+      <div class="sync-actions" id="sync-connected">
+        <button class="primary" type="button" id="sync-now" hidden>立即同步</button>
+        <button class="sync-disconnect" type="button" id="disconnect" hidden>断开同步</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    const syncDialog = document.querySelector("#sync-dialog");
+    const syncMessage = document.querySelector("#sync-message");
+    const syncForm = document.querySelector("#connect");
+    const syncHelp = document.querySelector(".sync-help");
+    const syncState = document.querySelector("#sync-state");
+    const connected = document.querySelector("#sync-connected");
+    const disconnectSync = document.querySelector("#disconnect");
+    function renderSyncStatus() {
+      const message = syncMessage.textContent;
+      const local = disconnectSync.hidden;
+      const ready = message.startsWith("已同步") || message.startsWith("已保存到本地");
+      const busy = message.startsWith("正在连接");
+      syncState.textContent = local ? "仅本地" : ready ? "已连接" : busy ? "连接中" : "待检查";
+      syncState.dataset.tone = ready ? "ready" : !local && !busy ? "attention" : "";
+      syncForm.hidden = syncHelp.hidden = !local && (ready || busy);
+      connected.hidden = local;
+    }
+    document.querySelector("#open-sync").addEventListener("click", () => syncDialog.showModal());
+    document.querySelector("#close-sync").addEventListener("click", () => syncDialog.close());
+    const syncObserver = new MutationObserver(renderSyncStatus);
+    syncObserver.observe(syncMessage, { childList: true });
+    syncObserver.observe(disconnectSync, { attributes: true, attributeFilter: ["hidden"] });
+    renderSyncStatus();
+  </script>
 
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="task-form">

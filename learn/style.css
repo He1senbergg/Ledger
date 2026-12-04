@@ -59,7 +59,24 @@ textarea { resize: vertical; }
 .primary { background: #193d35; color: white; border-color: #193d35; }
 .primary:hover { background: #285749; }
 @media (max-width: 38rem) { .board { grid-template-columns: 1fr; } }
-.sync form { margin-block: .65rem; }
-.sync p { color: #455f54; font-size: .875rem; margin-top: .5rem; }
-.sync .remember { display: flex; align-items: center; gap: .45rem; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.sync-trigger { display: inline-flex; align-items: center; gap: .5rem; padding: .38rem .55rem .38rem .72rem; border-color: #cbd8cb; border-radius: 2rem; background: #f7faf4; font-size: .8125rem; font-weight: 650; color: #31594b; }
+.sync-dot { width: .45rem; height: .45rem; flex: none; border-radius: 50%; background: #728a7b; }
+.sync-trigger:has([data-tone="ready"]) .sync-dot { background: #267356; }
+.sync-trigger:has([data-tone="attention"]) .sync-dot { background: #9a5d18; }
+.sync-state { padding: .06rem .43rem; border-radius: 1rem; background: #e7ede4; color: #435d50; font-size: .75rem; white-space: nowrap; }
+.sync-state[data-tone="ready"] { background: #deefe3; color: #205941; }
+.sync-state[data-tone="attention"] { background: #f6ead6; color: #805115; }
+.sync-dialog { width: min(100% - 2rem, 27rem); padding: 0; overflow: auto; box-shadow: 0 1rem 3rem #122c2633; }
+.sync-header { display: flex; align-items: start; justify-content: space-between; gap: .75rem; padding: 1.1rem 1.25rem; background: #e3efe4; border-bottom: 1px solid #d3e2d4; }
+.sync-header h2 { font-size: 1.25rem; line-height: 1.35; }
+.sync-header p, .sync-help { font-size: .8125rem; color: #455f54; margin-top: .25rem; }
+.sync-close { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; padding: 0; border-color: transparent; background: transparent; font-size: 1.35rem; line-height: 1; }
+.sync-body { display: grid; gap: .9rem; padding: 1.1rem 1.25rem 1.25rem; }
+.sync-message { padding: .52rem .68rem; border-radius: .45rem; background: #eef3eb; color: #31594b; font-size: .875rem; }
+.sync-token { font-size: .875rem; font-weight: 650; }
+.sync-token input { font-weight: 400; }
+.remember { display: flex; align-items: center; gap: .55rem; font-size: .875rem; }
+.remember input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: #175b47; }
 .sync-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.sync-disconnect { background: transparent; }
