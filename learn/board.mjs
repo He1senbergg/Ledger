@@ -183,3 +183,4 @@ window.addEventListener("storage", (event) => {
 
 loadTasks();
 loadArchive();
+document.querySelector("#startup").hidden = true;
