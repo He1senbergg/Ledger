@@ -3,72 +3,68 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="用四象限安排待学事项，随时回看已完成的学习。">
   <title>LearnLedger · 学习账本</title>
   <link rel="icon" href="../openai-blossom.svg" type="image/svg+xml">
-  <style>
-    :root { font: 16px/1.5 system-ui, "Microsoft YaHei", sans-serif; color: #1f342e; background: #edf0e7; }
-    * { box-sizing: border-box; }
-    body { margin: 0; }
-    main { width: min(100% - 2rem, 60rem); margin: auto; padding: clamp(2rem, 7vw, 5rem) 0; }
-    a { color: #145d4d; }
-    h1 { font-size: clamp(2.7rem, 9vw, 5rem); letter-spacing: -.065em; line-height: 1; margin: .65rem 0; }
-    h2, h3, p { margin: 0; }
-    header p, .meta, .hint { color: #4e6358; }
-    .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: 1rem; margin-top: 2rem; }
-    section { background: #fafbf7; border: 1px solid #d0dace; border-radius: 1.2rem; padding: 1.25rem; }
-    form, label { display: grid; gap: .35rem; }
-    form { gap: .85rem; margin-top: 1rem; }
-    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .75rem; }
-    input, textarea, button { font: inherit; }
-    input, textarea { width: 100%; min-width: 0; border: 1px solid #91a397; border-radius: .5rem; padding: .5rem .65rem; color: inherit; background: white; }
-    textarea { resize: vertical; }
-    button { padding: .45rem .75rem; border: 1px solid #145d4d; border-radius: .5rem; color: #145d4d; background: transparent; cursor: pointer; }
-    button[type="submit"] { background: #193d35; color: white; }
-    :focus-visible { outline: 3px solid #227563; outline-offset: 2px; }
-    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-    .hint, .meta, #status { font-size: .875rem; }
-    #status:empty { display: none; }
-    #records { list-style: none; padding: 0; margin: 1rem 0 0; }
-    #records li { border-top: 1px solid #d0dace; padding: 1rem 0; overflow-wrap: anywhere; }
-    #records li:last-child { padding-bottom: 0; }
-    #records p { margin: .35rem 0; white-space: pre-wrap; }
-    #records .actions { margin-top: .65rem; }
-    @media (max-width: 42rem) { .layout { grid-template-columns: 1fr; } }
-  </style>
+  <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
   <main>
     <header>
-      <a href="../">← Ledger</a>
-      <h1>LearnLedger</h1>
-      <p>学习账本</p>
+      <a class="back" href="../">← Ledger</a>
+      <div class="intro">
+        <div><h1>LearnLedger</h1><p>学习计划 · 四象限</p></div>
+        <p class="summary" id="summary" aria-live="polite"></p>
+      </div>
     </header>
-    <div class="layout">
-      <section aria-labelledby="form-title">
-        <h2 id="form-title">新增记录</h2>
-        <form id="entry-form">
-          <label>学习主题<input name="topic" required maxlength="120"></label>
-          <div class="fields">
-            <label>日期<input name="date" type="date" required></label>
-            <label>时长（分钟）<input name="minutes" type="number" min="1" max="1440" required></label>
-          </div>
-          <label>收获或产出<textarea name="outcome" rows="3" maxlength="4000"></textarea></label>
-          <label>下一步<textarea name="next" rows="2" maxlength="4000"></textarea></label>
-          <div class="actions">
-            <button type="submit">保存记录</button>
-            <button type="button" id="cancel" hidden>取消编辑</button>
-          </div>
-          <p id="status" role="status"></p>
-          <p class="hint">记录保存在当前浏览器。</p>
-        </form>
-      </section>
-      <section aria-labelledby="records-title">
-        <h2 id="records-title">学习记录</h2>
-        <p class="meta" id="summary"></p>
-        <ul id="records"></ul>
-      </section>
-    </div>
+    <div class="board" id="board" aria-label="学习事项四象限"></div>
+    <details class="archive" id="archive" hidden>
+      <summary id="archive-title">历史学习记录</summary>
+      <ul id="archive-list"></ul>
+    </details>
+    <p class="status" id="status" role="status"></p>
+    <footer>学习事项保存在当前浏览器。</footer>
   </main>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="task-form">
+      <h2 id="editor-title">添加学习事项</h2>
+      <label>学习事项<input name="title" required maxlength="120" autofocus></label>
+      <label>所属象限<select name="quadrant" required></select></label>
+      <label>备注<textarea name="notes" rows="4" maxlength="4000" placeholder="链接、学习目标或完成标准"></textarea></label>
+      <p id="editor-error" role="status"></p>
+      <div class="dialog-actions">
+        <button class="remove" type="button" id="remove" hidden>删除事项</button>
+        <button type="button" id="cancel">取消</button>
+        <button class="primary" type="submit">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="quadrant-template">
+    <section class="quadrant">
+      <div class="quadrant-header">
+        <div><h2></h2><p class="axes"></p></div>
+        <button class="add" type="button">＋ 添加</button>
+      </div>
+      <div class="pending">
+        <p class="empty">暂无待学事项</p>
+        <ul class="pending-list"></ul>
+      </div>
+      <details class="completed" hidden>
+        <summary></summary>
+        <ul class="completed-list"></ul>
+      </details>
+    </section>
+  </template>
+
+  <template id="task-template">
+    <li class="task">
+      <input type="checkbox" class="toggle">
+      <div class="task-body"><h3></h3><p></p></div>
+      <button class="edit" type="button">编辑</button>
+    </li>
+  </template>
 </body>
 </html>
