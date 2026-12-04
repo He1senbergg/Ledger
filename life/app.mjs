@@ -6,7 +6,13 @@ const journal = /^每日复盘\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
 const roots = ['体检','租房','知乎文章','职业生涯总结','财务测算','饮食记录'];
 const tokenKey = 'lifeledger-token';
 const files = ['个人背景.md','个人背景索引.md',planPath,'财务状况概览.md','分析与复盘流程.md',decisionsPath];
-const views = {home:'首页',reviews:'每日复盘',decisions:'人生决策',archive:'档案'};
+const shortcuts = {
+ medical:{folder:'体检'},
+ zhihu:{folder:'知乎文章'},
+ plan:{file:planPath},
+ background:{file:'个人背景.md'},
+ finance:{file:'财务状况概览.md'},
+};
 const $ = id => document.getElementById(id);
 let session, generation = 0;
 const previewURLs = new Set();
@@ -362,7 +368,10 @@ async function decisions(s,key) {
 }
 function archivePaths(s,folder) {
  return [...s.entries.keys()].filter(path=>path.startsWith(folder+'/') &&
-  !path.split('/').slice(0,-1).some(part=>/^(img|images)$/i.test(part)));
+  !path.split('/').slice(0,-1).some(part=>/^(img|images|图片)$/i.test(part)));
+}
+function archiveTitle(name) {
+ return name.replace(/\.md$/i,'').replace(/^\d{1,3}(?:[_ .、-]+)(?=\S)/,'');
 }
 function appendArchiveRoots(result,s) {
  for (const root of roots) {
@@ -372,7 +381,7 @@ function appendArchiveRoots(result,s) {
 }
 function archive(s,key) {
  const parts = key.split('/');
- const result = panel(key ? parts.at(-1) : '个人档案');
+ const result = panel(key ? archiveTitle(parts.at(-1)) : '个人档案');
  if (key) {
   const paths = archivePaths(s,key);
   if (!roots.includes(parts[0]) || !paths.length) throw Error('找不到该档案分类。');
@@ -385,15 +394,14 @@ function archive(s,key) {
   const names = [...entries.keys()].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));
   for (const name of names) {
    const {path,folder} = entries.get(name);
-   if (folder) result.append(item(name,internal('archive',key+'/'+name),'文件夹'));
-   else if (path.endsWith('.md')) result.append(item(name.slice(0,-3),internal('file',path)));
-   else if (previewType(path)) result.append(item(name,internal('file',path)));
-   else result.append(item(name,contentLink(path),'在 GitHub 查看'));
+   const title = archiveTitle(name);
+   if (folder) result.append(item(title,internal('archive',key+'/'+name),'文件夹'));
+   else if (path.endsWith('.md') || previewType(path)) result.append(item(title,internal('file',path)));
+   else result.append(item(title,contentLink(path),'在 GitHub 查看'));
   }
  } else {
   for (const path of files.filter(path=>path!==decisionsPath && s.entries.has(path))) result.append(item(path.slice(0,-3),internal('file',path)));
   appendArchiveRoots(result,s);
-  result.append(item('FinanceLedger · 财务账本','https://he1senbergg.github.io/FinanceLedger-Web/'));
  }
  return result;
 }
@@ -426,13 +434,19 @@ async function render(query = '') {
  try {
   const [view,keyEncoded] = (location.hash.slice(1) || 'home').split('/');
   const key = decodeURIComponent(keyEncoded || '');
+  const shortcut = Object.hasOwn(shortcuts,view) ? shortcuts[view] : undefined;
+  const relatedShortcut = ['archive','file'].includes(view) && Object.entries(shortcuts).find(([,target])=>
+   target.file===key || (target.folder && (key===target.folder || key.startsWith(target.folder+'/'))));
+  const activeView = relatedShortcut ? relatedShortcut[0] : view==='file' ? 'archive' : view;
   for (const button of $('nav').querySelectorAll('button')) {
-   if (!query && button.dataset.view===(view==='file'?'archive':view)) button.setAttribute('aria-current','page');
+   if (!query && button.dataset.view===activeView) button.setAttribute('aria-current','page');
    else button.removeAttribute('aria-current');
   }
   const result = query ? await search(s,query) :
    view==='reviews' ? await reviews(s,key) :
    view==='decisions' ? await decisions(s,key) :
+   shortcut?.folder ? archive(s,shortcut.folder) :
+   shortcut?.file ? await archiveDocument(s,shortcut.file) :
    view==='archive' ? archive(s,key) :
    view==='file' ? await archiveDocument(s,key) : await home(s);
   if (current===generation && session===s) $('content').replaceChildren(result);
@@ -450,13 +464,13 @@ async function archiveDocument(s,path) {
  const back = link('返回档案',internal('archive',parts.slice(0,-1).join('/')));
  if (previewType(path)) {
   if (!s.entries.has(path)) throw Error('当前版本中找不到此文件。');
-  const article = panel(parts.at(-1));
+  const article = panel(archiveTitle(parts.at(-1)));
   article.prepend(back);
   article.append(preview(path,parts.at(-1)));
   return article;
  }
  const text = await read(s,path);
- const article = source(firstTitle(text,parts.at(-1).replace(/\.md$/,'')),text,path);
+ const article = source(firstTitle(text,archiveTitle(parts.at(-1))),text,path);
  article.prepend(back);
  return article;
 }
@@ -533,7 +547,7 @@ $('auth').addEventListener('submit',event=>{
 $('retry').addEventListener('click',()=>connect(savedToken(),true));
 $('nav').addEventListener('click',event=>{
  const view=event.target.closest('[data-view]')?.dataset.view;
- if (!view || !Object.hasOwn(views,view)) return;
+ if (!view) return;
  $('query').value='';
  const target=internal(view);
  if (location.hash===target) render(); else location.hash=target;
