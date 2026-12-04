@@ -1,4 +1,4 @@
-:root{color-scheme:light;--ink:#382821;--muted:#69544b;--accent:#963e32;--paper:#fffdfb;--line:#e8d9d0;--tint:#f7efea;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif;background:#fbf7f4;color:var(--ink)}
+:root{color-scheme:light;--ink:#24332f;--muted:#4e6358;--accent:#1e4039;--paper:#fafbf7;--line:#d0dace;--tint:#e9ede2;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif;background:#f4f5f0;color:var(--ink)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0}
@@ -8,7 +8,7 @@ button{cursor:pointer;border:1px solid var(--line);border-radius:.55rem;padding:
 button:hover{background:var(--tint)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .primary{background:var(--accent);border-color:var(--accent);color:white;white-space:nowrap}
-.primary:hover{background:#773026}
+.primary:hover{background:#193d35}
 input,select{border:1px solid var(--line);border-radius:.55rem;padding:.48rem .7rem;background:var(--paper);min-width:0}
 .top{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.85rem max(1rem,calc((100vw - 67rem)/2));background:var(--paper);border-bottom:1px solid var(--line)}
 .brand,.session{display:flex;align-items:center;gap:.7rem}
