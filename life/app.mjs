@@ -4,6 +4,7 @@ const decisionsPath = '人生决策记录.md';
 const planPath = '长期规划.md';
 const journal = /^每日复盘\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
 const roots = ['体检','租房','知乎文章','职业生涯总结','财务测算','饮食记录'];
+const tokenKey = 'lifeledger-token';
 const files = ['个人背景.md','个人背景索引.md',planPath,'财务状况概览.md','分析与复盘流程.md',decisionsPath];
 const views = {home:'首页',reviews:'每日复盘',decisions:'人生决策',archive:'档案'};
 const $ = id => document.getElementById(id);
@@ -39,7 +40,11 @@ async function request(s, suffix) {
   if (error.name === 'AbortError') throw error;
   throw Error('无法连接 GitHub，请检查网络后重试。');
  }
- if (response.status === 401) throw Error('GitHub 令牌无效或已过期。');
+ if (response.status === 401) {
+  const error = Error('GitHub 令牌无效或已过期。');
+  error.status = 401;
+  throw error;
+ }
  if (response.status === 404) throw Error('无法读取 LifeLedger，请确认令牌已授权该私有仓库。');
  if (response.status === 403 || response.status === 429) throw Error('GitHub 拒绝读取，请检查 Contents 读取权限或稍后重试。');
  if (!response.ok) throw Error('GitHub 读取失败（' + response.status + '）。');
@@ -203,7 +208,9 @@ async function home(s) {
  const current = panel('当前规划');
  const focus = sections(plan).find(part => /当前目标/.test(part.title));
  current.append(item(firstTitle(plan,'长期规划'),internal('file',planPath),'',focus?.body.split('\n').find(line=>line.trim().startsWith('- '))?.replace(/^\s*-\s+/,'') || '查看当前目标与阶段安排'));
- sidebar.append(follow,current);layout.append(recent,sidebar);
+ const collections = panel('内容存档');
+ appendArchiveRoots(collections,s);
+ sidebar.append(follow,current,collections);layout.append(recent,sidebar);
  return layout;
 }
 async function reviews(s, key) {
@@ -261,18 +268,33 @@ async function decisions(s,key) {
  }
  return result;
 }
+function appendArchiveRoots(result,s) {
+ for (const root of roots) {
+  const count = [...s.entries.keys()].filter(path=>path.startsWith(root+'/')).length;
+  if (count) result.append(item(root,internal('archive',root),count + ' 个文件'));
+ }
+}
 function archive(s,key) {
- const result = panel(key || '个人档案');
+ const parts = key.split('/');
+ const result = panel(key ? parts.at(-1) : '个人档案');
  if (key) {
-  if (!roots.includes(key)) throw Error('找不到该档案分类。');
-  result.append(link('返回档案',internal('archive')));
-  for (const path of [...s.entries.keys()].filter(path=>path.startsWith(key + '/')).sort()) {
-   if (path.endsWith('.md')) result.append(item(path.slice(key.length+1),internal('file',path)));
-   else result.append(item(path.slice(key.length+1),contentLink(path)));
+  const paths = [...s.entries.keys()].filter(path=>path.startsWith(key + '/'));
+  if (!roots.includes(parts[0]) || !paths.length) throw Error('找不到该档案分类。');
+  result.append(link('返回上一级',internal('archive',parts.slice(0,-1).join('/'))));
+  const folders = new Set(), documents = [];
+  for (const path of paths.sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}))) {
+   const [name,child] = path.slice(key.length+1).split('/');
+   if (child) folders.add(name);
+   else documents.push([name,path]);
+  }
+  for (const name of folders) result.append(item(name,internal('archive',key+'/'+name),'文件夹'));
+  for (const [name,path] of documents) {
+   if (path.endsWith('.md')) result.append(item(name.slice(0,-3),internal('file',path)));
+   else result.append(item(name,contentLink(path),'在 GitHub 查看'));
   }
  } else {
   for (const path of files.filter(path=>path!==decisionsPath && s.entries.has(path))) result.append(item(path.slice(0,-3),internal('file',path)));
-  for (const root of roots) if ([...s.entries.keys()].some(path=>path.startsWith(root+'/'))) result.append(item(root,internal('archive',root)));
+  appendArchiveRoots(result,s);
   result.append(item('FinanceLedger · 财务账本','https://he1senbergg.github.io/FinanceLedger-Web/'));
  }
  return result;
@@ -313,13 +335,44 @@ async function render(query = '') {
    view==='reviews' ? await reviews(s,key) :
    view==='decisions' ? await decisions(s,key) :
    view==='archive' ? archive(s,key) :
-   view==='file' ? source(key.split('/').at(-1),await read(s,key),key) : await home(s);
+   view==='file' ? await archiveDocument(s,key) : await home(s);
   if (current===generation && session===s) $('content').replaceChildren(result);
  } catch (error) {
-  if (current===generation && session===s) status(error.message);
+  if (current===generation && session===s) {
+   if (error.status===401) {
+    disconnect();
+    $('auth-status').textContent=error.message;
+   } else status(error.message);
+  }
  }
 }
+async function archiveDocument(s,path) {
+ const text = await read(s,path);
+ const parts = path.split('/');
+ const article = source(firstTitle(text,parts.at(-1).replace(/\.md$/,'')),text,path);
+ article.prepend(link('返回档案',internal('archive',parts.slice(0,-1).join('/'))));
+ return article;
+}
+function savedToken() {
+ try { return sessionStorage.getItem(tokenKey) || localStorage.getItem(tokenKey) || ''; }
+ catch { return ''; }
+}
+function forgetToken() {
+ for (const name of ['sessionStorage','localStorage']) {
+  try { window[name].removeItem(tokenKey); } catch {}
+ }
+}
+function saveToken(token) {
+ forgetToken();
+ try {
+  const storage = $('remember').checked ? localStorage : sessionStorage;
+  storage.setItem(tokenKey,token);
+ }
+ catch { return false; }
+ return true;
+}
 function disconnect() {
+ forgetToken();
  generation++;
  session?.abort.abort();
  session=null;
@@ -330,14 +383,14 @@ function disconnect() {
  $('query').value='';
  $('auth-status').textContent='';
  $('token').value='';
+ $('retry').hidden=true;
  $('token').focus();
 }
-$('auth').addEventListener('submit',async event=>{
- event.preventDefault();
- const button = event.currentTarget.querySelector('button');
+async function connect(token, automatic = false) {
+ const button = $('open-archive');
+ if (button.disabled) return;
  button.disabled=true;
- const token = $('token').value.trim();
- $('token').value='';
+ $('retry').hidden=true;
  const s = {token,abort:new AbortController(),documents:new Map()};
  $('auth-status').textContent='正在连接 GitHub…';
  try {
@@ -346,17 +399,30 @@ $('auth').addEventListener('submit',async event=>{
   s.ref=branch.commit.sha;
   const tree = await request(s,'/git/trees/' + branch.commit.commit.tree.sha + '?recursive=1');
   if (tree.truncated) throw Error('仓库索引未完整返回。');
-  s.entries = new Map(tree.tree.filter(entry=>entry.type==='blob' && (journal.test(entry.path) ||
+  s.entries = new Map(tree.tree.filter(entry=>entry.type==='blob' &&
+   !entry.path.split('/').some(part=>part.startsWith('.')) && (journal.test(entry.path) ||
    files.includes(entry.path) || roots.includes(entry.path.split('/')[0]))).map(entry=>[entry.path,entry]));
   s.reviews=[...s.entries.keys()].filter(path=>journal.test(path)).sort((a,b)=>reviewDate(b).localeCompare(reviewDate(a)));
   session=s;
+  $('token').value='';
+  const stored = automatic || saveToken(token);
   $('connect').hidden=true;
   $('workspace').hidden=false;
   $('disconnect').hidden=false;
+  $('session-status').textContent=stored ? '' : '浏览器阻止保存令牌，本次连接已打开。';
   render();
- } catch (error) { $('auth-status').textContent=error.message; }
+ } catch (error) {
+  if (automatic && error.status===401) forgetToken();
+  $('auth-status').textContent=error.message;
+  $('retry').hidden=!savedToken();
+ }
  finally { button.disabled=false; }
+}
+$('auth').addEventListener('submit',event=>{
+ event.preventDefault();
+ connect($('token').value.trim());
 });
+$('retry').addEventListener('click',()=>connect(savedToken(),true));
 $('nav').addEventListener('click',event=>{
  const view=event.target.closest('[data-view]')?.dataset.view;
  if (!view || !Object.hasOwn(views,view)) return;
@@ -367,3 +433,5 @@ $('nav').addEventListener('click',event=>{
 $('search').addEventListener('submit',event=>{event.preventDefault(); const query=$('query').value.trim(); if(query)render(query);});
 $('disconnect').addEventListener('click',disconnect);
 addEventListener('hashchange',()=>render());
+const existingToken = savedToken();
+if (existingToken) connect(existingToken,true);
