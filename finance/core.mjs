@@ -1,0 +1,80 @@
+import {isInvestment,isValuation,assetOf,accountOfAsset,kindLabel} from './finance.mjs';
+export const KINDS=['支出','收入','其它','-','投资支出','投资余额','国债支出','国债余额','历史净额','未分类'];
+export const ACCOUNTS=['微信','支付宝','中行','招行','建行','微众','现金','校园卡','莫奈卡','日元现金','ICOCA','理财余额','国债余额','历史未记录','公积金','补充公积金'];
+export function validateRecord(r){
+ if(!r || typeof r.id!=='string'||!r.id||typeof r.version!=='string')throw Error('记录缺少编号或版本');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||Number.isNaN(Date.parse(r.date+'T00:00:00Z'))||new Date(r.date+'T00:00:00Z').toISOString().slice(0,10)!==r.date)throw Error('日期无效');
+ if(typeof r.amount!=='number'||!Number.isFinite(r.amount)||Math.abs(r.amount)>1e12)throw Error('金额无效');
+ if(!['CNY','USD','JPY','GBP','HKD','EUR'].includes(r.currency))throw Error('币种无效');
+ for(const k of ['kind','category','description','account'])if(typeof r[k]!=='string'||r[k].length>10000)throw Error('字段无效：'+k);
+ if(r.tags!==undefined&&(!Array.isArray(r.tags)||r.tags.length>12||r.tags.some(t=>typeof t!=='string'||!t.trim()||t.length>80)))throw Error('标签无效');
+ if(r.investment!==undefined){const i=r.investment;if(!i||!['fund','bond','gold'].includes(i.asset)||!['buy','sell','valuation','dividend'].includes(i.action))throw Error('投资信息无效');if(i.market!=null&&!['cn','us'].includes(i.market))throw Error('投资市场无效');for(const field of ['breakdown','breakdownPartial'])if(i[field]!=null){if(!Array.isArray(i[field])||i[field].length>100)throw Error('平台拆分无效');const keys=new Set();for(const p of i[field]){const key=p.market+'|'+p.platform;if(!['cn','us',...(field==='breakdownPartial'?['mixed']:[])].includes(p.market)||typeof p.platform!=='string'||!p.platform.trim()||p.platform.length>80||!Number.isFinite(p.value)||p.value<0||p.value>1e12||keys.has(key))throw Error('平台拆分无效');keys.add(key);}if(Math.abs(i[field].reduce((n,p)=>n+p.value,0)-r.amount)>.011)throw Error('平台拆分之和须等于总估值');if(i.action!=='valuation'||i.asset!=='fund')throw Error('平台拆分只能用于股票估值');}if(i.positionRemainingValue!=null&&(!Number.isFinite(i.positionRemainingValue)||i.positionRemainingValue<0))throw Error('平台剩余估值无效');if(i.remainingValue!=null&&(!Number.isFinite(i.remainingValue)||i.remainingValue<0))throw Error('剩余估值无效');if(i.costSold!=null&&(!Number.isFinite(i.costSold)||i.costSold<0))throw Error('卖出本金无效');}
+ return r;
+}
+export function validateLedger(d){
+ if(!d||d.schema!==1||!Array.isArray(d.records)||d.records.length>100000)throw Error('不是支持的账本文件');
+ const ids=new Set; for(const r of d.records){validateRecord(r);if(ids.has(r.id))throw Error('账本含重复编号');ids.add(r.id);} return d;
+}
+export function mergePending(remote,pending){
+ validateLedger(remote); const records=new Map(remote.records.map(r=>[r.id,r])); const conflicts=[]; const applied=[];
+ for(const op of pending){validateRecord(op.record);const current=records.get(op.record.id);
+  if(current?.version===op.record.version){applied.push(op.record.id);continue;}
+  if((current?.version??null)!==op.baseVersion){conflicts.push({id:op.record.id,local:op.record,remote:current??null,baseVersion:op.baseVersion});continue;}
+  records.set(op.record.id,op.record);applied.push(op.record.id);
+ }
+ return {ledger:{...remote,records:[...records.values()]},conflicts,applied};
+}
+export function visibleRecords(ledger,pending){const m=new Map(ledger.records.map(r=>[r.id,r]));for(const p of pending)m.set(p.record.id,p.record);return [...m.values()].filter(r=>!r.deleted);}
+export function queueRecord(state,record,old){
+ record={...record,orderAt:old?.orderAt||old?.updatedAt||record.orderAt||record.updatedAt};
+ const first=state.pending.find(p=>p.record.id===record.id);
+ if(first&&first.record.version!==old?.version)throw Error('这笔记录已在另一个窗口修改，请重新打开后编辑。');
+ const baseVersion=first?first.baseVersion:old?.version??null;
+ return {...state,pending:state.pending.filter(p=>p.record.id!==record.id).concat({baseVersion,record})};
+}
+export function acknowledge(state,ledger,ops,metaOps,lastSync){
+ const processed=new Map(ops.map(o=>[o.record.id,o]));
+ const pending=state.pending.filter(o=>processed.get(o.record.id)?.record.version!==o.record.version).map(o=>{const done=processed.get(o.record.id);return done&&o.baseVersion===done.baseVersion?{...o,baseVersion:done.record.version}:o;});
+ const pendingMeta={...state.pendingMeta};for(const[k,v]of Object.entries(metaOps)){if(JSON.stringify(pendingMeta[k])===JSON.stringify(v))delete pendingMeta[k];else if(k.startsWith('project:')&&pendingMeta[k]&&pendingMeta[k]._baseVersion===v._baseVersion)pendingMeta[k]={...pendingMeta[k],_baseVersion:v.version};}
+ return {...state,ledger,pending,pendingMeta,lastSync};
+}
+export function totals(records,currency='CNY'){
+ let income=0,expense=0,investment=0,legacyNet=0;const cents=v=>Math.round(v*100);
+ for(const r of records){if(r.deleted||r.currency!==currency)continue;
+  if(['收入','其它'].includes(r.kind))income-=cents(r.amount);
+  if(r.kind==='支出')expense+=cents(r.amount);
+  if(isInvestment(r))investment+=cents(r.amount);
+  if(r.kind==='历史净额')legacyNet+=cents(r.amount);
+ }return {income:income/100,expense:expense/100,investment:investment/100,legacyNet:legacyNet/100,net:(income-expense-investment)/100};
+}
+export function accountBalances(ledger,records,month,asOf=null){
+ const openings=(ledger.snapshots??[]).filter(s=>s.position==='opening'),last=openings.reduce((latest,s)=>!latest||s.month>latest.month?s:latest,null),snapshot=openings.find(s=>s.month===month)||(last&&month>last.month?last:null); if(!snapshot)return [];
+ const map=new Map(snapshot.balances.map(b=>[b.account.replace(/\s*\(\$\)/g,'').trim(),{...b,account:b.account.replace(/\s*\(\$\)/g,'').trim()}]));
+ for(const account of ['公积金','补充公积金'])if(!map.has(account)){const prior=records.filter(r=>!r.deleted&&r.account===account&&r.date<snapshot.month+'-01');map.set(account,{account,currency:'CNY',amount:Math.round(prior.reduce((n,r)=>n-r.amount,0)*100)/100});}
+ // Gold was absent from the old monthly snapshots. Rebuild this holding only, without adding it twice.
+ let gold=0;for(const r of records.filter(r=>!r.deleted&&r.date<snapshot.month+'-01'&&r.investment?.asset==='gold').sort((a,b)=>a.date.localeCompare(b.date)||(a.source?.row??1e9)-(b.source?.row??1e9))){if(isValuation(r))gold=r.amount;else if(isInvestment(r)){if(r.investment.action==='buy')gold+=r.amount;else if(r.investment.remainingValue!=null)gold=r.investment.remainingValue;}}
+ if(gold)map.set('黄金余额',{account:'黄金余额',currency:'CNY',amount:gold});
+ const rs=records.filter(r=>!r.deleted&&r.date>=snapshot.month+'-01'&&r.date.slice(0,7)<=month&&(!asOf||r.date<=asOf)).sort((a,b)=>a.date.localeCompare(b.date)||((a.source?.row??1e9)-(b.source?.row??1e9))||(a.orderAt||a.updatedAt).localeCompare(b.orderAt||b.updatedAt));
+ for(const r of rs)applyBalanceRecord(map,r);
+ return [...map.values()];
+}
+export function applyBalanceRecord(map,r){
+  if(isValuation(r)){const key=accountOfAsset[assetOf(r)];map.set(key,{account:key,currency:r.currency,amount:r.amount});return;}
+  if(isInvestment(r)){const key=accountOfAsset[assetOf(r)],b=map.get(key)||{account:key,currency:r.currency,amount:0};if(r.investment?.remainingValue!=null)b.amount=r.investment.remainingValue;else if(r.investment?.action!=='dividend')b.amount=Math.round((b.amount+r.amount)*100)/100;map.set(key,b);}
+  if(['公积金','补充公积金'].includes(r.account)&&!map.has(r.account))map.set(r.account,{account:r.account,currency:r.currency,amount:0});
+  const b=map.get(r.account);if(b&&b.currency===r.currency)b.amount=Math.round((b.amount-r.amount)*100)/100;
+}
+export function currencyBalances(balances){
+ const totals=new Map();
+ for(const b of balances){const total=totals.get(b.currency)||{currency:b.currency,cents:0,accounts:0};total.cents+=Math.round(b.amount*100);total.accounts++;totals.set(b.currency,total);}
+ const order=['CNY','USD','JPY','GBP','HKD','EUR'];
+ return [...totals.values()].sort((a,b)=>order.indexOf(a.currency)-order.indexOf(b.currency)).map(({currency,cents,accounts})=>({currency,amount:cents/100,accounts}));
+}
+export function csv(records){
+ const safe=v=>{let s=String(v??'');if(/^[=+@\t\r]/.test(s)||(/^\-/.test(s)&&Number.isNaN(Number(s))))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
+ const rows=[['日期','类型','类1','类2 / 备注','账户','币种','原始金额（支出正、入账负）','来源文件','来源月份','来源行','标签','投资资产','投资动作','卖出后估值'],...records.filter(r=>!r.deleted).map(r=>[r.date,kindLabel(r.kind),r.category,r.description,r.account,r.currency,r.amount,r.source?.file,r.source?.sheet,r.source?.row,(r.tags||[]).join('，'),r.investment?.asset,r.investment?.action,r.investment?.remainingValue])];
+ return '\ufeff'+rows.map(r=>r.map(safe).join(',')).join('\r\n');
+}
+
+// Validate the entire batch before returning a new state; preserve original sync bases.
+export function queueRecordBatch(state,changes){const current=new Map(state.ledger.records.map(r=>[r.id,r])),pending=new Map(state.pending.map(p=>[p.record.id,p]));for(const p of pending.values())current.set(p.record.id,p.record);for(const {record,old} of changes){if(current.get(old.id)?.version!==old.version)throw Error('选中的流水已发生变化，请重新选择后再试。');validateLedger({schema:1,records:[record]});}for(const {record,old}of changes)pending.set(record.id,{baseVersion:pending.has(record.id)?pending.get(record.id).baseVersion:old.version,record:{...record,orderAt:old.orderAt||old.updatedAt}});return {...state,pending:[...pending.values()]};}
