@@ -59,3 +59,7 @@ textarea { resize: vertical; }
 .primary { background: #193d35; color: white; border-color: #193d35; }
 .primary:hover { background: #285749; }
 @media (max-width: 38rem) { .board { grid-template-columns: 1fr; } }
+.sync form { margin-block: .65rem; }
+.sync p { color: #455f54; font-size: .875rem; margin-top: .5rem; }
+.sync .remember { display: flex; align-items: center; gap: .45rem; }
+.sync-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

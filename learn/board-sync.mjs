@@ -1,10 +1,12 @@
+import { boardKey, readBoard, writeBoard, startSync } from "./sync.mjs";
+
 const quadrants = [
   { id: "now", title: "优先学", axes: "重要 · 紧急" },
   { id: "plan", title: "计划学", axes: "重要 · 不紧急" },
   { id: "quick", title: "快速补", axes: "不重要 · 紧急" },
   { id: "later", title: "有空再学", axes: "不重要 · 不紧急" },
 ];
-const storageKey = "learnledger.tasks.v1";
+let syncLocalChange = () => {};
 const board = document.querySelector("#board");
 const summary = document.querySelector("#summary");
 const status = document.querySelector("#status");
@@ -65,9 +67,11 @@ function render(tasks) {
 
 function update(change) {
   try {
-    const updated = change(readList(storageKey));
-    localStorage.setItem(storageKey, JSON.stringify(updated));
+    const boardState = readBoard();
+    const updated = change(boardState.tasks);
+    writeBoard({ ...boardState, tasks: updated });
     render(updated);
+    syncLocalChange();
     return true;
   } catch {
     const message = "保存失败，请检查浏览器的存储设置。";
@@ -146,7 +150,7 @@ remove.addEventListener("click", () => {
 
 function loadTasks() {
   try {
-    render(readList(storageKey));
+    render(readBoard().tasks);
   } catch {
     status.textContent = "无法读取浏览器中的学习事项。";
   }
@@ -177,10 +181,11 @@ function loadArchive() {
 }
 
 window.addEventListener("storage", (event) => {
-  if (event.key === storageKey || event.key === null) loadTasks();
+  if (event.key === boardKey || event.key === null) loadTasks();
   if (event.key === "learnledger.entries.v1" || event.key === null) loadArchive();
 });
 
 loadTasks();
 loadArchive();
+syncLocalChange = startSync(render);
 document.querySelector("#startup").hidden = true;
