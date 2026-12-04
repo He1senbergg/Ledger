@@ -9,6 +9,8 @@ const files = ['个人背景.md','个人背景索引.md',planPath,'财务状况�
 const views = {home:'首页',reviews:'每日复盘',decisions:'人生决策',archive:'档案'};
 const $ = id => document.getElementById(id);
 let session, generation = 0;
+const previewURLs = new Set();
+const previewTypes = {pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif'};
 
 function element(tag, text, className) {
  const el = document.createElement(tag);
@@ -54,13 +56,67 @@ function read(s, path) {
  if (!s.entries.has(path)) return Promise.reject(Error('当前版本中找不到此文件。'));
  if (!s.documents.has(path)) {
   const pending = (async () => {
-   const blob = await request(s, '/git/blobs/' + s.entries.get(path).sha);
-   if (blob.encoding !== 'base64') throw Error('无法读取 Markdown 文件。');
-   return new TextDecoder().decode(Uint8Array.from(atob(blob.content.replace(/\s/g,'')), c => c.charCodeAt(0)));
+   return new TextDecoder().decode(await readBytes(s,path));
   })().catch(error => { s.documents.delete(path); throw error; });
   s.documents.set(path, pending);
  }
  return s.documents.get(path);
+}
+async function readBytes(s,path) {
+ const entry = s.entries.get(path);
+ if (!entry) throw Error('当前版本中找不到此文件。');
+ const blob = await request(s,'/git/blobs/' + entry.sha);
+ if (blob.encoding !== 'base64') throw Error('无法读取此文件。');
+ return Uint8Array.from(atob(blob.content.replace(/\s/g,'')), c=>c.charCodeAt(0));
+}
+function previewType(path) {
+ const extension = path.split('.').at(-1).toLowerCase();
+ return Object.hasOwn(previewTypes,extension) ? previewTypes[extension] : '';
+}
+function clearPreviews() {
+ for (const url of previewURLs) URL.revokeObjectURL(url);
+ previewURLs.clear();
+}
+function preview(path,label) {
+ const s = session, current = generation;
+ const type = previewType(path), pdf = type === 'application/pdf';
+ const container = element('span','','file-preview');
+ container.append(element('span','正在加载预览…','muted'));
+ readBytes(s,path).then(bytes=>{
+  if (s!==session || current!==generation) return;
+  if (pdf && new TextDecoder().decode(bytes.subarray(0,5)) !== '%PDF-') throw Error('文件格式不是 PDF。');
+  const url = URL.createObjectURL(new Blob([bytes],{type}));
+  previewURLs.add(url);
+  const media = element(pdf ? 'iframe' : 'img');
+  if (pdf) media.title=label;
+  else {
+   media.alt=label;
+   media.addEventListener('error',()=>container.replaceChildren(element('span','图片无法显示。','muted')));
+  }
+  media.src=url;
+  container.replaceChildren(media);
+  if (pdf) {
+   const download = link('下载 PDF',url);
+   download.download=path.split('/').at(-1);
+   container.append(download);
+  }
+ }).catch(error=>{
+  if (s===session && current===generation) container.replaceChildren(element('span','预览失败：'+error.message,'muted'));
+ });
+ return container;
+}
+function resolveImage(destination,path) {
+ if (destination.startsWith('//')) return '';
+ const folders = path.split('/').slice(0,-1);
+ const base = 'https://archive.invalid/';
+ for (let depth=folders.length; depth>=0; depth--) {
+  const directory = folders.slice(0,depth).map(encodeURIComponent).join('/');
+  const target = new URL(destination.replace(/^\//,''),base+(directory ? directory+'/' : ''));
+  if (target.origin!=='https://archive.invalid') return '';
+  const candidate = decodeURIComponent(target.pathname.slice(1));
+  if (previewType(candidate).startsWith('image/') && session.entries.has(candidate)) return candidate;
+ }
+ return '';
 }
 function sections(text) {
  const lines = text.replace(/\r/g,'').split('\n');
@@ -81,8 +137,8 @@ function recorded(body) {
 }
 function decisionRecords(text) {
  return sections(text).flatMap(part => {
-  const match = part.title.match(/^(D-\d+)(?:-S\d+)?\b/);
-  return match ? [{...part, group:match[1], date:recorded(part.body), path:decisionsPath}] : [];
+  const match = part.title.match(/^((D-\d+)(?:-S\d+)?)\b/);
+  return match ? [{...part, id:match[1], group:match[2], date:recorded(part.body), path:decisionsPath}] : [];
  });
 }
 function journalRecords(text, path, date) {
@@ -102,7 +158,7 @@ async function mapLimit(items, callback) {
  return result;
 }
 function appendInline(parent, text, path) {
- const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g;
+ const pattern = /(`[^`]+`|\*\*[^*]+\*\*|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\))/g;
  let offset = 0;
  for (const match of text.matchAll(pattern)) {
   parent.append(text.slice(offset,match.index));
@@ -110,14 +166,23 @@ function appendInline(parent, text, path) {
   if (value.startsWith('`')) parent.append(element('code',value.slice(1,-1)));
   else if (value.startsWith('**')) parent.append(element('strong',value.slice(2,-2)));
   else {
-   const [,label,destination] = value.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+   const [,image,label,destination] = value.match(/^(!?)\[([^\]]*)\]\(([^)]+)\)$/);
    let url;
    try {
+    if (image) {
+     const attachment = resolveImage(destination,path);
+     if (attachment) {
+      parent.append(preview(attachment,label || attachment.split('/').at(-1)));
+      offset = match.index + value.length;
+      continue;
+     }
+    }
     const base = contentLink(path);
     const target = new URL(destination,base);
     if (target.protocol === 'https:') url = target.href;
    } catch {}
-   parent.append(url ? link(label,url,true) : document.createTextNode(label));
+   const name = label || (image ? '查看原图' : destination);
+   parent.append(url ? link(name,url,true) : document.createTextNode(name));
   }
   offset = match.index + value.length;
  }
@@ -197,7 +262,7 @@ async function home(s) {
  const layout = element('div','','layout'), sidebar = element('div','','stack');
  const recent = panel('最近记录');
  for (const entry of [...decisions,...reviews.flat()].sort(recentOrder).slice(0,12)) {
-  recent.append(item(entry.title,entry.group ? internal('decisions',entry.group) : internal('reviews',entry.path),
+  recent.append(item(entry.title,entry.group ? internal('decisions',entry.id) : internal('reviews',entry.path),
    entry.date ? '记录于 ' + entry.date : '记录日期未标注'));
  }
  const follow = panel('待回看');
@@ -245,9 +310,17 @@ async function decisions(s,key) {
  const groups = decisionGroups(records);
  const result = element('section');
  if (key) {
-  const group = groups.get(key);
+  const parent = key.replace(/-S\d+$/,'');
+  const group = groups.get(parent);
   if (!group) throw Error('找不到该决策。');
   result.append(link('返回决策列表',internal('decisions')));
+  if (key!==parent) {
+   const entry = group.find(record=>record.id===key);
+   if (!entry) throw Error('找不到该细分决策。');
+   result.append(item('查看大决策',internal('decisions',parent)));
+   result.append(source(entry.title,entry.body,entry.path,entry.line,entry.date ? '记录于 ' + entry.date : '记录日期未标注'));
+   return result;
+  }
   const first = group[0];
   result.append(element('h1',first.title,'section-title'));
   for (const [index, entry] of group.entries()) {
@@ -262,7 +335,26 @@ async function decisions(s,key) {
   }
  } else {
   const list = panel('按决策查看');
-  for (const [id, entries] of groups) list.append(item(entries[0].title,internal('decisions',id),entries.length + ' 条记录'));
+  for (const [id, entries] of groups) {
+   const [first,...children] = entries;
+   const href = internal('decisions',id);
+   if (!children.length) {
+    list.append(item(first.title,href));
+    continue;
+   }
+   const card = element('details','','decision-card');
+   const summary = element('summary');
+   summary.append(link(first.title,href),element('span',children.length+' 条细分决策','muted'));
+   card.append(summary);
+   const childrenList = element('ul');
+   for (const entry of children) {
+    const child = element('li');
+    child.append(link(entry.title,internal('decisions',entry.id)));
+    childrenList.append(child);
+   }
+   card.append(childrenList);
+   list.append(card);
+  }
   if (!groups.size) list.append(element('p','暂无决策。','muted'));
   result.append(list);
  }
@@ -290,6 +382,7 @@ function archive(s,key) {
   for (const name of folders) result.append(item(name,internal('archive',key+'/'+name),'文件夹'));
   for (const [name,path] of documents) {
    if (path.endsWith('.md')) result.append(item(name.slice(0,-3),internal('file',path)));
+   else if (previewType(path)) result.append(item(name,internal('file',path)));
    else result.append(item(name,contentLink(path),'在 GitHub 查看'));
   }
  } else {
@@ -306,7 +399,7 @@ async function search(s, query) {
  const matched = text => terms.every(term => text.toLocaleLowerCase().includes(term));
  const hits = await mapLimit(paths, async path => {
   const text = await read(s,path);
-  if (path===decisionsPath) return decisionRecords(text).filter(entry=>matched(entry.title+'\n'+entry.body)).map(entry=>[entry.title,internal('decisions',entry.group),entry.date,entry.body]);
+  if (path===decisionsPath) return decisionRecords(text).filter(entry=>matched(entry.title+'\n'+entry.body)).map(entry=>[entry.title,internal('decisions',entry.id),entry.date,entry.body]);
   if (journal.test(path)) return journalRecords(text,path,reviewDate(path)).filter(entry=>matched(entry.title+'\n'+entry.body)).map(entry=>[entry.title,internal('reviews',path),entry.date,entry.body]);
   return matched(path+'\n'+text) ? [[firstTitle(text,path),internal('file',path),path,text]] : [];
  });
@@ -323,6 +416,7 @@ async function render(query = '') {
  const s = session;
  if (!s) return;
  const current = ++generation;
+ clearPreviews();
  status(query ? '正在搜索私有档案…' : '正在读取档案…');
  try {
   const [view,keyEncoded] = (location.hash.slice(1) || 'home').split('/');
@@ -347,10 +441,18 @@ async function render(query = '') {
  }
 }
 async function archiveDocument(s,path) {
- const text = await read(s,path);
  const parts = path.split('/');
+ const back = link('返回档案',internal('archive',parts.slice(0,-1).join('/')));
+ if (previewType(path)) {
+  if (!s.entries.has(path)) throw Error('当前版本中找不到此文件。');
+  const article = panel(parts.at(-1));
+  article.prepend(back);
+  article.append(preview(path,parts.at(-1)));
+  return article;
+ }
+ const text = await read(s,path);
  const article = source(firstTitle(text,parts.at(-1).replace(/\.md$/,'')),text,path);
- article.prepend(link('返回档案',internal('archive',parts.slice(0,-1).join('/'))));
+ article.prepend(back);
  return article;
 }
 function savedToken() {
@@ -373,6 +475,7 @@ function saveToken(token) {
 }
 function disconnect() {
  forgetToken();
+ clearPreviews();
  generation++;
  session?.abort.abort();
  session=null;
