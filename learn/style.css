@@ -1,8 +1,8 @@
 :root {
   color-scheme: light;
   font: 16px/1.55 system-ui, "Microsoft YaHei", sans-serif;
-  color: #233831;
-  background: #eef1e9;
+  color: #253950;
+  background: #eaf1fa;
 }
 * { box-sizing: border-box; }
 body, h1, h2, h3, p, ul { margin: 0; }
@@ -10,15 +10,15 @@ main { width: min(100% - 2rem, 68rem); margin: auto; padding: clamp(2rem, 6vw, 5
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 3px solid #217767;
+  outline: 3px solid #3069a5;
   outline-offset: 3px;
 }
 [hidden] { display: none !important; }
-.back { color: #31594b; text-decoration: none; font-weight: 650; }
+.back { color: #284b76; text-decoration: none; font-weight: 650; }
 .back:hover { text-decoration: underline; }
 .intro { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: .75rem 1.5rem; margin: .9rem 0 1.6rem; }
 h1 { font-size: clamp(2.8rem, 8vw, 5.5rem); line-height: .99; letter-spacing: -.075em; }
-.intro p { color: #455f54; margin-top: .55rem; }
+.intro p { color: #46617f; margin-top: .55rem; }
 .summary { font-size: .9rem; font-weight: 650; }
 .board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .quadrant { --accent: #8a392b; --tint: #f8e8df; background: #fcfdf9; border: 1px solid #d3dcd2; border-radius: 1.1rem; overflow: hidden; display: flex; flex-direction: column; }
@@ -56,8 +56,8 @@ input:not([type="checkbox"]), select, textarea { width: 100%; min-width: 0; colo
 textarea { resize: vertical; }
 .dialog-actions { display: flex; justify-content: end; gap: .55rem; }
 .remove { margin-inline-end: auto; color: #8a392b; }
-.primary { background: #193d35; color: white; border-color: #193d35; }
-.primary:hover { background: #285749; }
+.primary { background: #284b76; color: white; border-color: #284b76; }
+.primary:hover { background: #315d91; }
 @media (max-width: 38rem) { .board { grid-template-columns: 1fr; } }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .sync-trigger { display: inline-flex; align-items: center; gap: .5rem; padding: .38rem .55rem .38rem .72rem; border-color: #cbd8cb; border-radius: 2rem; background: #f7faf4; font-size: .8125rem; font-weight: 650; color: #31594b; }
