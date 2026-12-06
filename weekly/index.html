@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>WeeklyLedger</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header class="top"><a href="../">← Ledger</a><button id="connect" type="button">GitHub 同步</button></header>
+<main>
+  <section class="hero"><h1><a href="./">WeeklyLedger</a></h1><p>AI Infra 与 Agent Harness 周报</p><p id="stats" hidden></p></section>
+  <p id="status" role="status">连接私有数据仓后即可阅读周报。</p>
+  <section id="library" hidden>
+    <nav class="filters" aria-label="报告分类">
+      <button data-topic="all">全部</button><button data-topic="ai-infra">AI Infra</button><button data-topic="agent">Agent Harness</button><button data-topic="saved">收藏</button><a href="#biren">壁仞追踪</a>
+      <input id="search" type="search" aria-label="搜索报告" placeholder="搜索标题、标签或期数">
+    </nav>
+    <div class="layout">
+      <aside><details id="archive-panel" open><summary>历史归档</summary><nav id="archive" aria-label="历史归档"></nav></details></aside>
+      <article id="report" aria-label="周报正文"></article>
+      <aside id="reading" hidden><details open><summary>本期目录</summary><nav id="toc" aria-label="本期目录"></nav></details><label id="progress-label" for="progress">阅读进度</label><progress id="progress" max="100" value="0"></progress></aside>
+    </div>
+  </section>
+</main>
+<dialog id="connection">
+  <form id="credentials">
+    <h2>连接私有数据仓</h2>
+    <p>使用仅授权 WeeklyLedger-data 的 GitHub 细粒度令牌，Contents 选只读即可。</p>
+    <label>GitHub 令牌 <input name="token" type="password" autocomplete="off" spellcheck="false" required></label>
+    <p id="connection-status" role="status"></p>
+    <div class="actions"><button type="submit">连接</button><button id="disconnect" type="button">断开连接</button><button id="close" type="button">关闭</button></div>
+  </form>
+</dialog>
+</body>
+</html>
