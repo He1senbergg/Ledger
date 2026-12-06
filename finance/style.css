@@ -105,3 +105,5 @@ main,main>section,.panel,.form-grid,.form-grid>*,.metrics,.metrics>*,.project-ca
  #sidebar{padding-block:14px}
  #sidebar nav{margin-top:18px}
 }
+
+@media(min-width:900px){#milestoneDisclosure>.form-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

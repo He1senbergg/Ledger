@@ -1,4 +1,4 @@
-const CACHE='ledger-finance-v7';
+const CACHE='ledger-finance-v8';
 const ASSETS=['./','./index.html','./style.css','./app.mjs?v=5','./sync-transport.mjs','./core.mjs','./fx.mjs','./projects.mjs','./history.mjs','./finance.mjs','./finance-ui.mjs','./investment-engine.mjs','./investment-ui.mjs','./investment-events.mjs','./data-store.mjs','./tags.mjs','./statistics.mjs','./statistics-ui.mjs','./icon.svg','./manifest.webmanifest'];
 const assetURLs=new Set(ASSETS.map(asset=>new URL(asset,self.location.href).origin+new URL(asset,self.location.href).pathname));
 self.addEventListener('install',event=>{
