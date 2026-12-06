@@ -31,9 +31,10 @@ export function createWealthUI(root, saveSettings) {
     return date.toISOString().slice(0, 7);
   };
   const targetLabel = value => value >= 1e8 ? (value / 1e8) + ' 亿' : (value / 1e4) + ' 万';
-  const monthDifference = (month, baseline) => {
-    if (month < 0 || baseline < 0) return '期内无法比较';
-    const difference = month - baseline;
+  const monthIndex = date => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  const monthDifference = (date, baseline) => {
+    if (!date || !baseline) return '期内无法比较';
+    const difference = monthIndex(date) - monthIndex(baseline);
     if (difference === 0) return '同月';
     return (difference > 0 ? '晚 ' : '早 ') + duration(Math.abs(difference));
   };
@@ -153,26 +154,23 @@ export function createWealthUI(root, saveSettings) {
     results.time.textContent = !spending ? '无需覆盖支出' : actual.crossing < 0 ? years + ' 年内未打平' : dateAt(actual.crossing);
     results.cashflow.textContent = '月生活预算 ' + yuan(spending) + ' · 首月新增储蓄 ' + yuan(saving) + '（含月公积金和年终奖折月）';
     const priceIndex = month => Math.pow(1 + inflation / 100, month / 12);
-    const nominalBalances = points => points.map((point, month) => point.assets * priceIndex(month) + restricted);
-    const configuredNominalBalances = nominalBalances(actual.points);
-    const flatRealRate = monthly(flatRate, inflation);
-    const reference = forecast(assets, spending, saving, flatRealRate, monthly(flatRate, 0), growth, cap.checked, months);
-    const referenceNominalBalances = nominalBalances(reference.points);
+    const configuredNominalBalances = actual.points.map((point, month) => point.assets * priceIndex(month) + restricted);
     const realBalances = actual.points.map((point, month) => point.assets + restricted / priceIndex(month));
     const milestoneDate = month => month < 0 ? notReached : month === 0 ? '当前已达到' : dateAt(month);
     table.replaceChildren(...snapshot.targets.map((target, index) => {
       const originalMonth = reachMonth(totalAssets, saving, flatRate / 100, target);
       const historicalDate = snapshot.realized[index];
       const nominalMonth = configuredNominalBalances.findIndex(balance => balance >= target);
-      const referenceMonth = referenceNominalBalances.findIndex(balance => balance >= target);
       const realMonth = realBalances.findIndex(balance => balance >= target);
       const originalDate = historicalDate ? '最早记录 ' + historicalDate
         : originalMonth === null ? '100 年内未达到' : milestoneDate(originalMonth);
+      const originalReachedDate = historicalDate ?? (originalMonth === null ? null : dateAt(originalMonth));
+      const nominalReachedDate = nominalMonth < 0 ? null : dateAt(nominalMonth);
       const row = document.createElement('tr');
       const columns = [
         [targetLabel(target), []],
         [originalDate, []],
-        [milestoneDate(nominalMonth), [monthDifference(nominalMonth, referenceMonth)]],
+        [milestoneDate(nominalMonth), [monthDifference(nominalReachedDate, originalReachedDate)]],
         [milestoneDate(realMonth), []]
       ];
       for (const [value, notes] of columns) {
