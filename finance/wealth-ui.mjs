@@ -1,6 +1,9 @@
 import {reachMonth} from './finance.mjs';
 
-export function createWealthUI(root) {
+const FORECAST_YEARS = 50;
+const FORECAST_MONTHS = FORECAST_YEARS * 12;
+
+export function createWealthUI(root, saveSettings) {
   let snapshot;
   const fields = [...root.querySelectorAll('input[type=number]')];
   const chart = root.querySelector('[data-chart]');
@@ -15,13 +18,21 @@ export function createWealthUI(root) {
   const scenarios = [...root.querySelectorAll('[data-scenario]')];
   const cap = root.querySelector('[data-cap]');
   const table = root.querySelector('[data-milestones]');
+  const saveButton = root.querySelector('[data-save-wealth]');
+  const saveStatus = root.querySelector('[data-wealth-save-status]');
+  const horizonLabel = root.querySelector('[data-wealth-horizon]');
+  const notReached = FORECAST_YEARS + ' 年内未达到';
+  let settingsKey;
+  let revision = 0;
+  let savedRevision = 0;
+  let savingSettings = false;
   const dateAt = month => {
     const date = new Date(snapshot.date + 'T00:00:00Z');
     date.setUTCDate(1);
     date.setUTCMonth(date.getUTCMonth() + month);
     return date.toISOString().slice(0, 7);
   };
-  const period = month => month < 0 ? '50 年内未达到' : month === 0 ? '当前已达到' : duration(month) + ' · ' + dateAt(month);
+  const period = month => month < 0 ? notReached : month === 0 ? '当前已达到' : duration(month) + ' · ' + dateAt(month);
   const targetLabel = value => value >= 1e8 ? (value / 1e8) + ' 亿' : (value / 1e4) + ' 万';
   let chartScale;
   const error = root.querySelector('[role=alert]');
@@ -35,7 +46,7 @@ export function createWealthUI(root) {
   function forecast(assets, spending, saving, realRate, nominalRate, growth, stopGrowth) {
     const points = [];
     let crossing = -1;
-    for (let month = 0; month <= 600; month++) {
+    for (let month = 0; month <= FORECAST_MONTHS; month++) {
       const output = assets * realRate;
       const monthlySaving = saving * Math.pow(1 + growth / 100, (stopGrowth ? Math.min(month, 60) : month) / 12);
       points.push({assets, output, nominal: assets * nominalRate, saving: monthlySaving});
@@ -75,6 +86,7 @@ export function createWealthUI(root) {
     if (!snapshot || snapshot.unavailable) return;
     const values = Object.fromEntries(fields.map(field => [field.name, field.valueAsNumber]));
     const invalid = fields.some(field => !field.validity.valid) || values.restricted > Math.max(0, snapshot.allocation[0].amount) || values.restricted > snapshot.total || values.targetCash + values.targetBond > 100 + 1e-9;
+    saveButton.disabled = invalid || savingSettings;
     table.hidden = invalid;
     error.hidden = !invalid;
     chart.hidden = invalid;
@@ -109,8 +121,7 @@ export function createWealthUI(root) {
       ' · 组合实际年回报 ' + percent(Math.expm1(12 * Math.log1p(realRate)));
     const nominalCrossing = actual.points.findIndex(point => spending > 0 && point.nominal >= spending - 1e-8);
     const compound = actual.points.findIndex(point => point.saving > 0 && point.output >= point.saving);
-    const when = month => month < 0 ? '50 年内未达到' : duration(month);
-    results.compound.textContent = compound < 0 ? when(compound) : dateAt(compound);
+    results.compound.textContent = compound < 0 ? notReached : dateAt(compound);
     results.compoundAssets.textContent = compound < 0 ? '' : '当月本金 ' + yuan(actual.points[compound].assets);
     results.comparison.textContent = '名义打平 ' + period(nominalCrossing) + ' · 实际打平 ' + period(actual.crossing) + '  ·  月支出少 ¥1,000，所需本金减少 ' +
       (spending > 1000 && Number.isFinite(target) ? yuan(target - threshold(spending - 1000, realRate)) : '—');
@@ -119,13 +130,13 @@ export function createWealthUI(root) {
     results.output.textContent = '当前实际月产出 ' + yuan(output);
     results.target.textContent = Number.isFinite(target) ? yuan(target) : '无打平本金';
     results.nominal.textContent = '名义打平本金 ' + (Number.isFinite(nominalTarget) ? yuan(nominalTarget) : '无解');
-    results.time.textContent = !spending ? '无需覆盖支出' : actual.crossing < 0 ? '测算期内未打平' : dateAt(actual.crossing);
+    results.time.textContent = !spending ? '无需覆盖支出' : actual.crossing < 0 ? FORECAST_YEARS + ' 年内未打平' : dateAt(actual.crossing);
     results.cashflow.textContent = '月生活预算 ' + yuan(spending) + ' · 原里程碑月新增 ' + yuan(milestoneSaving) + ' · 打平模型首月新增 ' + yuan(saving);
     table.replaceChildren(...snapshot.targets.map((target, index) => {
       const nominal = reachMonth(totalAssets, milestoneSaving, flatRate / 100, target);
       const real = actual.points.findIndex(point => point.assets >= target);
       const row = document.createElement('tr');
-      for (const value of [targetLabel(target), snapshot.realized[index] ? '最早记录 ' + snapshot.realized[index] : nominal === null ? '100 年内未达到' : nominal === 0 ? '当前已达到' : dateAt(nominal), real < 0 ? '测算期内未达到' : dateAt(real)]) {
+      for (const value of [targetLabel(target), snapshot.realized[index] ? '最早记录 ' + snapshot.realized[index] : nominal === null ? '100 年内未达到' : nominal === 0 ? '当前已达到' : dateAt(nominal), real < 0 ? notReached : dateAt(real)]) {
         row.append(document.createElement('td'));
         row.lastElementChild.textContent = value;
       }
@@ -133,8 +144,10 @@ export function createWealthUI(root) {
     }));
     results.efficiency.textContent = '当前综合实际年回报 ' + (assets ? percent(Math.expm1(12 * Math.log1p(output / assets))) : '—');
     const lastCrossing = Math.max(actual.crossing, nominalCrossing, mode === 'saving' ? compound : -1);
-    const desiredHorizon = lastCrossing < 0 ? 600 : Math.min(600, Math.max(60, Math.ceil((lastCrossing + 24) / 60) * 60));
+    const desiredHorizon = lastCrossing < 0 ? FORECAST_MONTHS : Math.min(FORECAST_MONTHS, Math.max(60, Math.ceil((lastCrossing + 24) / 60) * 60));
     const horizon = Math.min(actual.points.length - 1, desiredHorizon);
+    horizonLabel.textContent = '测算上限 ' + FORECAST_YEARS + ' 年 · 图表显示至 ' + dateAt(horizon) +
+      (actual.points.length - 1 < FORECAST_MONTHS ? ' · 本金不足时提前停止推演' : '');
     slider.max = horizon;
     view = {points: actual.points.slice(0, horizon + 1), spending, saving, crossing: actual.crossing, nominalCrossing, compound};
     draw();
@@ -235,11 +248,19 @@ export function createWealthUI(root) {
   new ResizeObserver(draw).observe(canvas);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
   const edited = new Set();
+  function markUnsaved() {
+    revision++;
+    saveStatus.textContent = '参数有未保存的修改。';
+  }
+  function showScenario() {
+    scenarios.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.scenario === scenario)));
+  }
   function applyScenario(key) {
     scenario = key;
     for (const key of ['salary', 'routine', 'annualBig', 'provident', 'bonus', 'flatRate']) edited.delete(key);
     applyDefaults();
-    scenarios.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.scenario === scenario)));
+    showScenario();
+    markUnsaved();
     slider.value = 0;
     update();
   }
@@ -264,11 +285,33 @@ export function createWealthUI(root) {
     });
   }
   fields.forEach((field, index) => {
-    field.addEventListener('input', () => edited.add(field.name));
-    parameterSliders[index].addEventListener('input', () => edited.add(field.name));
+    const change = () => { edited.add(field.name); markUnsaved(); };
+    field.addEventListener('input', change);
+    parameterSliders[index].addEventListener('input', change);
   });
   scenarios.forEach(button => button.addEventListener('click', () => applyScenario(button.dataset.scenario)));
-  cap.addEventListener('change', update);
+  cap.addEventListener('change', () => { markUnsaved(); update(); });
+  saveButton.addEventListener('click', async () => {
+    const savingRevision = revision;
+    const settings = {
+      values: Object.fromEntries(fields.map(field => [field.name, field.valueAsNumber])),
+      scenario,
+      stopGrowth: cap.checked
+    };
+    savingSettings = true;
+    saveButton.disabled = true;
+    try {
+      await saveSettings(settings);
+      settingsKey = JSON.stringify(settings);
+      savedRevision = savingRevision;
+      if (revision === savedRevision) saveStatus.textContent = '已保存到本机，随下次账本同步上传。';
+    } catch {
+      saveStatus.textContent = '保存失败，请重试。';
+    } finally {
+      savingSettings = false;
+      update();
+    }
+  });
   root.querySelector('[data-reset]').addEventListener('click', () => {
     fields.forEach(field => { field.value = field.defaultValue; });
     cap.checked = true;
@@ -278,12 +321,28 @@ export function createWealthUI(root) {
   return {
     render(next) {
       snapshot = next;
+      const nextSettingsKey = JSON.stringify(next.settings);
+      if (next.settings && nextSettingsKey !== settingsKey && revision === savedRevision && !savingSettings) {
+        settingsKey = nextSettingsKey;
+        scenario = next.settings.scenario === 'history' ? 'history' : 'saved';
+        cap.checked = next.settings.stopGrowth !== false;
+        edited.clear();
+        fields.forEach(field => {
+          const value = next.settings.values?.[field.name];
+          if (!Number.isFinite(value)) return;
+          field.value = value;
+          edited.add(field.name);
+        });
+        showScenario();
+        saveStatus.textContent = '已载入保存的测算参数。';
+      }
       const unavailable = root.querySelector('[data-wealth-unavailable]');
       unavailable.hidden = !next.unavailable;
       unavailable.textContent = next.unavailable || '';
       root.querySelector('[data-wealth-source]').textContent = next.unavailable ? '' :
         '账本流水截至 ' + next.date + ' · ' + next.allocation.map(item => item.name + ' ' + yuan(item.amount)).join(' · ');
       if (next.unavailable) {
+        saveButton.disabled = true;
         view = undefined;
         chart.hidden = true;
         table.replaceChildren();

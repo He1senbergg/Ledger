@@ -10,7 +10,7 @@ function formatMilestoneDuration(months){
 export function createFinanceUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let baselineKey='',amountNow=null,dateNow='',lastMeta={},planningSnapshot;
- const wealth=createWealthUI($('wealth-balance'));
+ const wealth=createWealthUI($('wealth-balance'),settings=>ctx.saveMeta('wealthAssumptions',settings));
  const forecastFields={salary:'forecastSalary',provident:'forecastProvident',bonus:'forecastBonus',expense:'forecastExpense',big:'forecastBig',rate:'forecastReturn'};
  const rateFormat=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:1,maximumFractionDigits:6});
  const forecastValues=()=>Object.fromEntries(Object.entries(forecastFields).map(([key,id])=>[key,Number($(id)?.value??lastMeta.forecastAssumptions?.[key]??0)]));
@@ -58,7 +58,7 @@ export function createFinanceUI(ctx){
   const points=(ctx.history?.()||[]).filter(p=>p.date<=dateNow);
   const realized=amounts.map(([,target])=>points.find(p=>p.amount!==null&&p.amount>=target)?.date);
   $('milestones').innerHTML=amounts.map(([name,target],index)=>{const hit=realized[index],months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约'+formatMilestoneDuration(months)+'）';}if(amountNow===null)when='暂无可用余额';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'最早记录达标 '+hit:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'% · 距目标 '+money(Math.max(0,target-amountNow))}</small></div>`;}).join('');
-  if(planningSnapshot)wealth.render({...planningSnapshot,saved:{salary,provident,bonus,expense,big,rate:annualPercent},targets:amounts.map(([,target])=>target),realized});
+  if(planningSnapshot)wealth.render({...planningSnapshot,saved:{salary,provident,bonus,expense,big,rate:annualPercent},settings:lastMeta.wealthAssumptions,targets:amounts.map(([,target])=>target),realized});
  }
  for(const id of Object.values(forecastFields)){
   const field=$(id);
