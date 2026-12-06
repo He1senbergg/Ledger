@@ -24,6 +24,11 @@
     .card.finance:focus-visible { outline-color: #963e32; }
     .card.finance .mark { background: #963e32; }
     .card.finance .open { color: #963e32; }
+    .card.weekly { background: #fffaff; border-color: #e1d3e8; }
+    .card.weekly:hover { background: #fff; border-color: #673881; }
+    .card.weekly:focus-visible { outline-color: #673881; }
+    .card.weekly .mark { background: #4c2863; }
+    .card.weekly .open { color: #673881; }
     .card:hover { background: #fff; border-color: #62877a; }
     .card:focus-visible { outline: 3px solid #227563; outline-offset: 4px; }
     .mark { display: grid; place-items: center; aspect-ratio: 1; width: 100%; border-radius: .85rem; overflow: hidden; background: #193d35; color: #dce999; font: bold 2.25rem/1 Georgia, serif; }
@@ -54,8 +59,8 @@
           <span class="mark" aria-hidden="true"><img src="./learn/icon.svg" alt=""></span>
           <div><h2>LearnLedger</h2><p class="description">用四象限安排接下来要学的事项，回看已完成的学习。</p><span class="open">打开学习账本</span></div>
         </a></li>
-        <li><a class="card" href="./weekly/" target="_blank" rel="noopener">
-          <span class="mark" aria-hidden="true">W</span>
+        <li><a class="card weekly" href="./weekly/" target="_blank" rel="noopener">
+          <span class="mark" aria-hidden="true"><img src="./weekly/icon.svg?v=1" alt=""></span>
           <div><h2>WeeklyLedger</h2><p class="description">浏览 AI Infra 与 Agent Harness 周报及历史归档。</p><span class="open">打开周报</span></div>
         </a></li>
       </ul>

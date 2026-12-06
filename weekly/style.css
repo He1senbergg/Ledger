@@ -1,18 +1,20 @@
-:root { color-scheme: light; font: 16px/1.65 system-ui, "Microsoft YaHei", sans-serif; color: #213630; background: #f2f5ef; --muted: #4b6259; --line: #d5dfd5; --green: #176451; --paper: #fffefa; }
+:root { color-scheme: light; font: 16px/1.65 system-ui, "Microsoft YaHei", sans-serif; color: #30223a; background: #f7f1fa; --muted: #62516d; --line: #e1d3e8; --accent: #673881; --paper: #fffaff; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 [hidden] { display: none !important; }
-a { color: var(--green); text-underline-offset: .2em; }
+a { color: var(--accent); text-underline-offset: .2em; }
 button, input { font: inherit; }
+input { accent-color: var(--accent); }
 button, input[type=search], input[type=password] { padding: .45rem .72rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); color: inherit; }
 button { cursor: pointer; }
-button[aria-pressed=true] { background: #193d35; color: white; }
-:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+button[aria-pressed=true] { background: #4c2863; color: white; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .top { display: flex; justify-content: space-between; align-items: center; padding: .8rem max(1rem, calc((100% - 94rem)/2)); border-bottom: 1px solid var(--line); background: var(--paper); }
 main { width: min(94rem, 100% - 2rem); margin: auto; padding-bottom: 4rem; }
 .hero { padding: clamp(1.25rem, 4vw, 3rem) 0 1rem; }
-.hero h1 { margin: 0; font-size: clamp(2.35rem, 7vw, 5.4rem); line-height: 1; letter-spacing: -.07em; }
-.hero h1 a { color: inherit; text-decoration: none; }
+.hero h1 { margin: 0; font-size: clamp(1.95rem, 7vw, 5.4rem); line-height: 1; letter-spacing: -.07em; }
+.hero h1 a { display: inline-flex; align-items: center; gap: .22em; color: inherit; text-decoration: none; }
+.hero h1 img { width: .77em; height: .77em; flex: none; }
 .hero p { color: var(--muted); margin: .7rem 0 0; }
 .filters, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
 .filters { margin: 0 0 1rem; }
@@ -23,7 +25,7 @@ aside { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: a
 summary { cursor: pointer; font-weight: 700; }
 #archive a, #toc a { display: block; padding: .5rem .4rem; overflow-wrap: anywhere; text-decoration: none; line-height: 1.35; }
 #archive a small { display: block; color: var(--muted); margin-top: .2rem; }
-#archive a[aria-current] { background: #e1eee6; border-radius: .4rem; }
+#archive a[aria-current] { background: #eedff5; border-radius: .4rem; }
 article { padding: clamp(1rem, 4vw, 3rem); overflow-wrap: anywhere; }
 article h1 { margin: .3rem 0 .7rem; font-size: clamp(1.75rem, 4vw, 2.9rem); line-height: 1.2; }
 article h2, article h3, article h4 { scroll-margin-top: 1rem; }
@@ -31,17 +33,19 @@ article h2, article h3, article h4 { scroll-margin-top: 1rem; }
 .table { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border-bottom: 1px solid var(--line); padding: .5rem; text-align: left; }
-pre { overflow: auto; background: #eef3ed; padding: .85rem; }
+pre { overflow: auto; background: #f3eaf7; padding: .85rem; }
 blockquote { border-left: .2rem solid var(--line); margin-left: 0; padding-left: 1rem; }
-progress { width: 100%; accent-color: var(--green); }
+progress { width: 100%; accent-color: var(--accent); }
 .chart { margin: 1.2rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: .6rem; }
 .chart figcaption { font-weight: 700; }
-.chart meter { width: 100%; accent-color: var(--green); }
+.chart meter { width: 100%; }
+.chart meter::-webkit-meter-optimum-value { background: var(--accent); }
+.chart meter::-moz-meter-bar { background: var(--accent); }
 .flow { display: flex; flex-wrap: wrap; gap: .5rem 1.7rem; padding-left: 1.2rem; }
 dialog { width: min(30rem, 100% - 2rem); color: inherit; border: 1px solid var(--line); border-radius: .9rem; }
 dialog input[type=password] { width: 100%; display: block; }
 dialog .remember { display: flex; align-items: center; gap: .45rem; margin-top: .75rem; }
-dialog::backdrop { background: #193d3580; }
+dialog::backdrop { background: #4c286380; }
 @media (max-width: 780px) {
   .layout { grid-template-columns: 1fr; }
   aside { position: static; max-height: none; }
