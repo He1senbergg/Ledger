@@ -31,6 +31,12 @@ export function createWealthUI(root, saveSettings) {
     return date.toISOString().slice(0, 7);
   };
   const targetLabel = value => value >= 1e8 ? (value / 1e8) + ' 亿' : (value / 1e4) + ' 万';
+  const monthDifference = (month, baseline) => {
+    if (month < 0 || baseline === null || baseline < 0) return '';
+    const difference = month - baseline;
+    if (difference === 0) return '同月';
+    return (difference > 0 ? '晚 ' : '早 ') + duration(Math.abs(difference));
+  };
   let chartScale;
   const error = root.querySelector('[role=alert]');
   const results = Object.fromEntries([...root.querySelectorAll('[data-result]')].map(node => [node.dataset.result, node]));
@@ -141,13 +147,31 @@ export function createWealthUI(root, saveSettings) {
     results.nominal.textContent = '名义打平本金 ' + (Number.isFinite(nominalTarget) ? yuan(nominalTarget) : '无解');
     results.time.textContent = !spending ? '无需覆盖支出' : actual.crossing < 0 ? years + ' 年内未打平' : dateAt(actual.crossing);
     results.cashflow.textContent = '月生活预算 ' + yuan(spending) + ' · 首月新增储蓄 ' + yuan(saving) + '（含月公积金和年终奖折月）';
+    const nominalBalances = actual.points.map((point, month) => point.assets * Math.pow(1 + inflation / 100, month / 12));
+    const milestoneDate = month => month < 0 ? notReached : month === 0 ? '当前已达到' : dateAt(month);
     table.replaceChildren(...snapshot.targets.map((target, index) => {
-      const nominal = reachMonth(totalAssets, saving, flatRate / 100, target);
-      const real = actual.points.findIndex(point => point.assets >= target);
+      const originalMonth = reachMonth(totalAssets, saving, flatRate / 100, target);
+      const historicalDate = snapshot.realized[index];
+      const nominalMonth = nominalBalances.findIndex(balance => balance >= target);
+      const realMonth = actual.points.findIndex(point => point.assets >= target);
+      const originalDate = historicalDate ? '最早记录 ' + historicalDate
+        : originalMonth === null ? '100 年内未达到' : milestoneDate(originalMonth);
       const row = document.createElement('tr');
-      for (const value of [targetLabel(target), snapshot.realized[index] ? '最早记录 ' + snapshot.realized[index] : nominal === null ? '100 年内未达到' : nominal === 0 ? '当前已达到' : dateAt(nominal), real < 0 ? notReached : dateAt(real)]) {
-        row.append(document.createElement('td'));
-        row.lastElementChild.textContent = value;
+      const columns = [
+        [targetLabel(target), ''],
+        [originalDate, ''],
+        [milestoneDate(nominalMonth), monthDifference(nominalMonth, historicalDate ? null : originalMonth)],
+        [milestoneDate(realMonth), monthDifference(realMonth, nominalMonth)]
+      ];
+      for (const [value, difference] of columns) {
+        const cell = row.insertCell();
+        cell.textContent = value;
+        if (difference) {
+          const note = document.createElement('small');
+          note.className = 'muted wealth-milestone-delta';
+          note.textContent = difference;
+          cell.append(note);
+        }
       }
       return row;
     }));
