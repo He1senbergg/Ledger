@@ -133,3 +133,4 @@ main,main>section,.panel,.form-grid,.form-grid>*,.metrics,.metrics>*,.project-ca
 #wealth-balance .wealth-faq summary{cursor:pointer;font-size:14px;font-weight:600}
 #wealth-balance .wealth-faq details p{margin:8px 0 0;font-size:13px;line-height:1.65}
 #wealth-balance .wealth-milestone-delta{display:block;margin-top:3px;white-space:nowrap}
+html[data-finance-restoring] #ledgerView{display:none}html[data-finance-restoring] #subtitle{min-height:1lh}
