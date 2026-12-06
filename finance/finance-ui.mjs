@@ -2,6 +2,10 @@ import {createInvestmentUI} from './investment-ui.mjs';
 import {createStatisticsUI} from './statistics-ui.mjs';
 import {combinedInvestment} from './statistics.mjs';
 import {allocation,investmentSummary,tagStats,tagsOf,savingBaseline,reachMonth,kindLabel} from './finance.mjs';
+function formatMilestoneDuration(months){
+ const years=Math.floor(months/12);
+ return (years ? years+'年' : '')+months%12+'月';
+}
 export function createFinanceUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let baselineKey='',amountNow=null,dateNow='',lastRecords=[],lastMeta={};
@@ -37,7 +41,7 @@ export function createFinanceUI(ctx){
   const amounts=[['50万',5e5],['100万',1e6],['200万',2e6],['500万',5e6],['1000万',1e7],['2000万',2e7],['5000万',5e7],['1亿',1e8]];
   $('forecastMonthly').textContent=`月均税后收入 ${money(income)}（含月公积金和年终奖折月）；每月新增资产 ${money(monthly)}；年收益假设 ${rateFormat.format(annualPercent)}%。`;
   const points=(ctx.history?.()||[]).filter(p=>p.date<=dateNow);
-  $('milestones').innerHTML=amounts.map(([name,target])=>{const hit=points.find(p=>p.amount!==null&&p.amount>=target),months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约 '+Math.ceil(months/12)+' 年）';}if(amountNow===null)when='等待汇率';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'最早记录达标 '+hit.date:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'%'} · 距目标 ${money(Math.max(0,target-(amountNow||0)))}</small></div>`;}).join('');
+  $('milestones').innerHTML=amounts.map(([name,target])=>{const hit=points.find(p=>p.amount!==null&&p.amount>=target),months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约'+formatMilestoneDuration(months)+'）';}if(amountNow===null)when='等待汇率';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'最早记录达标 '+hit.date:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'%'} · 距目标 ${money(Math.max(0,target-(amountNow||0)))}</small></div>`;}).join('');
  }
  for(const id of Object.values(forecastFields)){
   const field=$(id);
