@@ -107,3 +107,21 @@ main,main>section,.panel,.form-grid,.form-grid>*,.metrics,.metrics>*,.project-ca
 }
 
 @media(min-width:900px){#milestoneDisclosure>.form-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Asset planning */
+#wealth-balance{--wealth-actual:#276967;--wealth-nominal:#9a5b27;display:grid;gap:16px;min-width:0}
+#wealth-balance h2,#wealth-balance h3,#wealth-balance p{margin:0}
+#wealth-balance [hidden]{display:none}
+#wealth-balance .wealth-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px}
+#wealth-balance .wealth-metric{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+#wealth-balance .viz-stat-value{font-size:21px;font-weight:650;font-variant-numeric:tabular-nums;margin:6px 0}
+#wealth-balance .wealth-fields,#wealth-balance .model-formulas,#wealth-balance [data-chart]{display:grid;gap:10px;min-width:0}
+#wealth-balance .wealth-fields>div{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:12px;align-items:end}
+#wealth-balance input[type=range]{width:100%;accent-color:var(--primary-color);padding:0;min-height:36px}
+#wealth-balance .wealth-check{flex-direction:row;align-items:center}
+#wealth-balance button[aria-pressed=true]{background:var(--primary-color);color:white;border-color:var(--primary-color)}
+#wealth-balance canvas{width:100%;height:280px;display:block}
+#wealth-balance hr{width:100%;border:0;border-top:1px solid var(--line)}
+#wealth-balance .parameter-header{justify-content:space-between;align-items:center}
+#wealth-balance .table-wrap{overflow-x:auto}
+@media(max-width:560px){#wealth-balance .wealth-fields>div{grid-template-columns:minmax(0,1fr);gap:4px}}

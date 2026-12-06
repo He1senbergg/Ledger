@@ -2,13 +2,15 @@ import {createInvestmentUI} from './investment-ui.mjs';
 import {createStatisticsUI} from './statistics-ui.mjs';
 import {combinedInvestment} from './statistics.mjs';
 import {allocation,investmentSummary,tagStats,tagsOf,savingBaseline,reachMonth,kindLabel} from './finance.mjs';
+import {createWealthUI} from './wealth-ui.mjs';
 function formatMilestoneDuration(months){
  const years=Math.floor(months/12);
  return (years ? years+'年' : '')+months%12+'月';
 }
 export function createFinanceUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
- let baselineKey='',amountNow=null,dateNow='',lastRecords=[],lastMeta={};
+ let baselineKey='',amountNow=null,dateNow='',lastMeta={},planningSnapshot;
+ const wealth=createWealthUI($('wealth-balance'));
  const forecastFields={salary:'forecastSalary',provident:'forecastProvident',bonus:'forecastBonus',expense:'forecastExpense',big:'forecastBig',rate:'forecastReturn'};
  const rateFormat=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:1,maximumFractionDigits:6});
  const forecastValues=()=>Object.fromEntries(Object.entries(forecastFields).map(([key,id])=>[key,Number($(id)?.value??lastMeta.forecastAssumptions?.[key]??0)]));
@@ -22,18 +24,31 @@ export function createFinanceUI(ctx){
   const mobile=`<svg class="allocation-svg pie-mobile" viewBox="0 0 500 390" role="img" aria-label="${e(label)}"><g transform="translate(0 20)">${paths.join('')}</g>${mobileLabels}</svg>`;
   return mobile+`<svg class="allocation-svg pie-desktop" viewBox="0 0 500 310" role="img" aria-label="${e(label)}">${paths.join('')}${labels.map(({v,mid,right,y})=>{const x1=250+Math.cos(mid)*95,y1=155+Math.sin(mid)*95,x2=right?372:128,x3=right?487:13,anchor=right?'end':'start';return `<polyline points="${x1},${y1} ${x2},${y} ${x3},${y}" fill="none" stroke="${v.color||'#81917a'}"/><text x="${x3}" y="${y-18}" text-anchor="${anchor}" class="pie-name">${e(v.name)} ${(v.amount/total*100).toFixed(2)}%</text><text x="${x3}" y="${y-4}" text-anchor="${anchor}" class="pie-money">${e(money(v.amount))}</text>`;}).join('')}</svg>`;
  }
- function accounts(balances,records,ledger,rates,date){
+ function accounts(balances,rates){
   const a=allocation(balances,rates);$('assetAllocation').innerHTML=a.missing?'<p class="muted">等待完整汇率后显示分布。</p>':pie(a.items,a.total,'现金存款、国债、投资分布');
   $('assetAllocationRows').innerHTML=a.items.map(i=>`<div class="allocation-row"><span><i style="background:${i.color}"></i>${i.name}</span><strong>${a.missing?'—':e(money(i.amount))}</strong><span>${a.missing?'—':(i.share*100).toFixed(2)+'%'}</span></div>`).join('');
-  amountNow=a.missing?null:a.total;dateNow=date;lastRecords=records;lastMeta=ledger.meta||{};
+ }
+ function planning(balances,records,ledger,rates,date){
+  const a=allocation(balances,rates);
+  amountNow=!balances.length||a.missing?null:a.total;
+  dateNow=date;lastMeta=ledger.meta||{};loadForecast(lastMeta);
   const key=date+'|'+records.map(r=>r.version).join('|');if(key!==baselineKey){baselineKey=key;const b=savingBaseline(records.filter(r=>r.date<=date),date,ledger.meta);
    $('forecastBasis').textContent=b.months.length
     ? `历史参考 · 最近 ${b.months.length} 个完整月（${b.months[0]} 至 ${b.months.at(-1)}）：月工资收入 ${money(b.salary)}（中位数），月日常开销 ${money(b.routine)}（中位数），年度旅行 / 设备预算 ${money(b.annualBig)}（月均折年）。`
     : '历史参考：暂无完整月份的账本记录。';
    for(const[id,value]of [['forecastSalary',b.salary],['forecastExpense',b.routine],['forecastBig',b.annualBig]])if(!$(id).dataset.edited)$(id).value=value;
-  }if($('milestoneDisclosure').open)renderMilestones();
+   planningSnapshot={history:b};
+  }
+  const cash=Math.max(0,a.items[0].amount);
+  const provident=allocation(balances.filter(b=>['公积金','补充公积金'].includes(b.account)),rates).total;
+  const restricted=Math.min(cash,Math.max(0,provident));
+  const positive=[cash-restricted,...a.items.slice(1).map(item=>Math.max(0,item.amount))];
+  const available=positive.reduce((sum,value)=>sum+value,0);
+  planningSnapshot={...planningSnapshot,date,total:a.total,allocation:a.items,provident:restricted,
+   targetWeights:available?positive.slice(0,2).map(value=>value/available*100):[0,0],
+   unavailable:!balances.length?'暂无可用的账本余额。':a.missing?'等待完整汇率后计算财富动态平衡。':a.total<0?'账本总余额为负，暂无法预测打平时间。':''};
+  renderMilestones();
  }
- $('milestoneDisclosure').ontoggle=()=>{if($('milestoneDisclosure').open)renderMilestones();};
  function renderMilestones(){
   const {salary,provident,bonus,expense,big,rate:annualPercent}=forecastValues();
   const income=salary+provident+bonus/12;
@@ -41,7 +56,9 @@ export function createFinanceUI(ctx){
   const amounts=[['50万',5e5],['100万',1e6],['200万',2e6],['500万',5e6],['1000万',1e7],['2000万',2e7],['5000万',5e7],['1亿',1e8]];
   $('forecastMonthly').textContent=`月均税后收入 ${money(income)}（含月公积金和年终奖折月）；每月新增资产 ${money(monthly)}；年收益假设 ${rateFormat.format(annualPercent)}%。`;
   const points=(ctx.history?.()||[]).filter(p=>p.date<=dateNow);
-  $('milestones').innerHTML=amounts.map(([name,target])=>{const hit=points.find(p=>p.amount!==null&&p.amount>=target),months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约'+formatMilestoneDuration(months)+'）';}if(amountNow===null)when='等待汇率';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'最早记录达标 '+hit.date:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'%'} · 距目标 ${money(Math.max(0,target-(amountNow||0)))}</small></div>`;}).join('');
+  const realized=amounts.map(([,target])=>points.find(p=>p.amount!==null&&p.amount>=target)?.date);
+  $('milestones').innerHTML=amounts.map(([name,target],index)=>{const hit=realized[index],months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约'+formatMilestoneDuration(months)+'）';}if(amountNow===null)when='暂无可用余额';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'最早记录达标 '+hit:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'% · 距目标 '+money(Math.max(0,target-amountNow))}</small></div>`;}).join('');
+  if(planningSnapshot)wealth.render({...planningSnapshot,saved:{salary,provident,bonus,expense,big,rate:annualPercent},targets:amounts.map(([,target])=>target),realized});
  }
  for(const id of Object.values(forecastFields)){
   const field=$(id);
@@ -65,5 +82,5 @@ export function createFinanceUI(ctx){
  }
  const investmentUI=createInvestmentUI(ctx);
  const statisticsUI=createStatisticsUI(ctx);
- return {accounts:(...args)=>{loadForecast(args[2].meta||{});accounts(...args);},investments:(_balances,records,date)=>investmentUI.render(records,date),openSplit:investmentUI.openSplit,statistics:statisticsUI.render,pie};
+ return {accounts,planning,investments:(_balances,records,date)=>investmentUI.render(records,date),openSplit:investmentUI.openSplit,statistics:statisticsUI.render,pie};
 }
