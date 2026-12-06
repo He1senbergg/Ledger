@@ -167,10 +167,7 @@ export function createWealthUI(root, saveSettings) {
       const columns = [
         [targetLabel(target), []],
         [originalDate, []],
-        [milestoneDate(nominalMonth), [
-          '配置：' + monthDifference(nominalMonth, referenceMonth),
-          '通胀：' + monthDifference(realMonth, nominalMonth)
-        ]],
+        [milestoneDate(nominalMonth), ['配置：' + monthDifference(nominalMonth, referenceMonth)]],
         [milestoneDate(realMonth), []]
       ];
       for (const [value, notes] of columns) {
