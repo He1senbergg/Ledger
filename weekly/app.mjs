@@ -129,13 +129,18 @@ function simulator() {
   report.append(figure);
 }
 
+function savedProgress(item) {
+  const state = reading[item.id];
+  return state?.contentRevision === item.contentRevision ? (state?.progress ?? 0) : 0;
+}
+
 function updateProgress(value) {
   $("progress").value = value;
   $("progress-label").textContent = "阅读进度 " + value + "%";
 }
 
 function renderReport(item, markdown, data) {
-  active = item.id;
+  active = item;
   const title = element("h1", item.title);
   const meta = element("p", item.date + " · " + topics[item.topic] + " · 公开来源历史摘编");
   meta.className = "meta";
@@ -170,7 +175,7 @@ function renderReport(item, markdown, data) {
     link.href = "#report/" + item.id + "/" + heading.id;
     toc.append(link);
   }
-  updateProgress(reading[item.id]?.progress ?? 0);
+  updateProgress(savedProgress(item));
   $("reading").hidden = false;
 }
 
@@ -184,7 +189,7 @@ async function route() {
   const hash = location.hash.slice(1);
   const match = /^report\/(.+\/W\d\d)(?:\/((?:section|extra)-\d+|sources))?$/.exec(hash);
   const id = match?.[1];
-  if (id && active === id) {
+  if (id && active?.id === id) {
     jump(match[2]);
     return;
   }
@@ -233,10 +238,10 @@ for (const button of document.querySelectorAll("[data-topic]")) {
   button.addEventListener("click", () => {
     topic = button.dataset.topic;
     for (const filter of document.querySelectorAll("[data-topic]")) filter.setAttribute("aria-pressed", filter === button);
-    listReports(active);
+    listReports(active?.id);
   });
 }
-$("search").addEventListener("input", () => listReports(active));
+$("search").addEventListener("input", () => listReports(active?.id));
 window.addEventListener("hashchange", route);
 window.addEventListener("scroll", () => {
   if (!active) return;
@@ -244,7 +249,7 @@ window.addEventListener("scroll", () => {
   if (bounds.top >= innerHeight) return;
   const value = Math.round(100 * Math.max(0, Math.min(1, (innerHeight - bounds.top) / bounds.height)));
   updateProgress(value);
-  if (value > (reading[active]?.progress ?? 0)) save(active, { progress: value });
+  if (value > savedProgress(active)) save(active.id, { progress: value, contentRevision: active.contentRevision });
 }, { passive: true });
 
 function disconnect(message = "连接私有数据仓后即可阅读周报。") {
