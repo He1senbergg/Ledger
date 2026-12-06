@@ -1,6 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="15" fill="#4c2863"/>
-  <path fill="#fbf4ff" d="M19 13h18l10 10v24a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4V17a4 4 0 0 1 4-4Z"/>
-  <path fill="#d8aef3" d="M37 13v10h10Z"/>
-  <path fill="none" stroke="#683984" stroke-linecap="round" stroke-width="4" d="M23 29h10m-10 7h16m-16 7h16"/>
+  <text x="32" y="45" text-anchor="middle" fill="#fbf4ff" font-family="Georgia, serif" font-size="38" font-weight="bold">W</text>
 </svg>
