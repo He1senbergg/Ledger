@@ -63,6 +63,7 @@ export function createWealthUI(root) {
     range.step = step;
     range.value = field.value;
     range.setAttribute('aria-label', field.parentElement.firstChild.textContent + '滑杆');
+    range.setAttribute('aria-describedby', field.getAttribute('aria-describedby'));
     const wrapper = document.createElement('div');
     field.parentElement.after(wrapper);
     wrapper.append(field.parentElement, range);
@@ -146,7 +147,9 @@ export function createWealthUI(root) {
     const marker = compareSaving ? compound : crossing;
     const baselineLabel = compareSaving ? '新增储蓄' : '月支出';
     chart.querySelector('[data-nominal-legend]').hidden = compareSaving;
-    chart.querySelector('[data-baseline]').textContent = compareSaving ? '┄ 新增储蓄' : '┄ 月支出 ' + yuan(baseline);
+    chart.querySelector('[data-baseline]').textContent = compareSaving
+      ? '┄ 新增储蓄 · 每月存下的钱'
+      : '┄ 月支出 ' + yuan(baseline) + ' · 日常开销＋大项月均';
     const month = Math.min(Number(slider.value), points.length - 1);
     const selected = points[month];
     const efficiency = selected.assets ? percent(Math.expm1(12 * Math.log1p(selected.output / selected.assets))) : '—';

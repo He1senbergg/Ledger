@@ -125,3 +125,10 @@ main,main>section,.panel,.form-grid,.form-grid>*,.metrics,.metrics>*,.project-ca
 #wealth-balance .parameter-header{justify-content:space-between;align-items:center}
 #wealth-balance .table-wrap{overflow-x:auto}
 @media(max-width:560px){#wealth-balance .wealth-fields>div{grid-template-columns:minmax(0,1fr);gap:4px}}
+
+#wealth-balance .wealth-hint{display:block;color:var(--muted);font-size:12px;font-weight:400;line-height:1.45}
+#wealth-balance .wealth-fields>div{align-items:center}
+#wealth-balance .wealth-growth-cap{display:grid;gap:4px}
+#wealth-balance .wealth-faq details{border-top:1px solid var(--line);padding:10px 0}
+#wealth-balance .wealth-faq summary{cursor:pointer;font-size:14px;font-weight:600}
+#wealth-balance .wealth-faq details p{margin:8px 0 0;font-size:13px;line-height:1.65}

@@ -30,37 +30,40 @@
       <button type="button" class="secondary" data-mode="spending" aria-pressed="true">月产出与支出</button>
       <button type="button" class="secondary" data-mode="saving" aria-pressed="false">理财回报与新增储蓄</button>
     </div>
-    <div class="muted small">目标配置轨迹 · 元/月 · 按账本起点购买力</div>
+    <div class="muted small">账本起点＝最新账本余额作为第 0 个月本金，预测从这里按目标配置开始。纵轴为元/月。</div>
     <canvas role="img" aria-label="名义月产出、实际月产出与月支出的打平轨迹"></canvas>
-    <div class="button-row small"><span><b style="color:var(--wealth-actual)">━</b> 实际月产出</span><span data-nominal-legend><b style="color:var(--wealth-nominal)">┄</b> 名义月产出</span><span data-baseline>┄ 月支出</span></div>
+    <div class="button-row small"><span><b style="color:var(--wealth-actual)">━</b> 实际月产出 · 扣通胀</span><span data-nominal-legend><b style="color:var(--wealth-nominal)">┄</b> 名义月产出 · 未扣通胀</span><span data-baseline>┄ 月支出</span></div>
     <label class="form-label"><span data-slice aria-live="polite"></span><input class="form-range" type="range" min="0" max="180" value="0" aria-label="选择观察月份"></label>
   </div>
   <hr>
   <div class="button-row parameter-header"><h3>模型参数</h3><button type="button" class="secondary" data-reset>恢复默认</button></div>
   <div class="wealth-fields">
-    <label class="form-label">从现金中扣除的暂不可用本金（元）<input class="form-control" type="number" name="restricted" min="0" max="1000000000" step="any" required value="0"></label>
-    <label class="form-label">月税后工资（元）<input class="form-control" type="number" name="salary" min="0" max="1000000000" step="any" required value="0"></label>
-    <label class="form-label">月公积金收入（元）<input class="form-control" type="number" name="provident" min="0" max="1000000000" step="any" required value="0"></label>
-    <label class="form-label">税后年终奖（元）<input class="form-control" type="number" name="bonus" min="0" max="1000000000" step="any" required value="0"></label>
-    <label class="form-label">月日常开销（元）<input class="form-control" type="number" name="routine" min="0" max="1000000000" step="any" required value="0"></label>
-    <label class="form-label">年度旅行和设备预算（元）<input class="form-control" type="number" name="annualBig" min="0" max="1000000000" step="any" required value="0"></label>
-    <label class="form-label">新增储蓄实际年增长（%）<input class="form-control" type="number" name="growth" min="-20" max="30" step="any" required value="0"></label>
-    <label class="form-label">原里程碑名义年回报（%）<input class="form-control" type="number" name="flatRate" min="-50" max="50" step="any" required value="0"></label>
-    <label class="form-label">现金名义年回报（%）<input class="form-control" type="number" name="cash" min="-50" max="50" step="any" required value="1.5"></label>
-    <label class="form-label">国债名义年回报（%）<input class="form-control" type="number" name="bond" min="-50" max="50" step="any" required value="3"></label>
-    <label class="form-label">投资名义年回报（%）<input class="form-control" type="number" name="investment" min="-50" max="50" step="any" required value="6"></label>
-    <label class="form-label">年通胀（%）<input class="form-control" type="number" name="inflation" min="-10" max="30" step="any" required value="2"></label>
+    <label class="form-label">从现金中扣除的暂不可用本金（元）<input class="form-control" type="number" name="restricted" min="0" max="1000000000" step="any" required value="0" aria-describedby="wealth-hint-restricted"><small id="wealth-hint-restricted" class="wealth-hint">从账本现金中扣除预留或暂不可用的钱。</small></label>
+    <label class="form-label">月税后工资（元）<input class="form-control" type="number" name="salary" min="0" max="1000000000" step="any" required value="0" aria-describedby="wealth-hint-salary"><small id="wealth-hint-salary" class="wealth-hint">每月到手工资，计入可存的钱。</small></label>
+    <label class="form-label">月公积金收入（元）<input class="form-control" type="number" name="provident" min="0" max="1000000000" step="any" required value="0" aria-describedby="wealth-hint-provident"><small id="wealth-hint-provident" class="wealth-hint">计入原里程碑，打平测算按不可用处理。</small></label>
+    <label class="form-label">税后年终奖（元）<input class="form-control" type="number" name="bonus" min="0" max="1000000000" step="any" required value="0" aria-describedby="wealth-hint-bonus"><small id="wealth-hint-bonus" class="wealth-hint">填全年到手奖金，模型除以 12。</small></label>
+    <label class="form-label">月日常开销（元）<input class="form-control" type="number" name="routine" min="0" max="1000000000" step="any" required value="0" aria-describedby="wealth-hint-routine"><small id="wealth-hint-routine" class="wealth-hint">每月固定的日常生活预算。</small></label>
+    <label class="form-label">年度旅行和设备预算（元）<input class="form-control" type="number" name="annualBig" min="0" max="1000000000" step="any" required value="0" aria-describedby="wealth-hint-annualBig"><small id="wealth-hint-annualBig" class="wealth-hint">填全年预算，除以 12 后加进月支出。</small></label>
+    <label class="form-label">新增储蓄实际年增长（%）<input class="form-control" type="number" name="growth" min="-20" max="30" step="any" required value="0" aria-describedby="wealth-hint-growth"><small id="wealth-hint-growth" class="wealth-hint">每月可存金额每年增长多少，按购买力计。</small></label>
+    <label class="form-label">原里程碑名义年回报（%）<input class="form-control" type="number" name="flatRate" min="-50" max="50" step="any" required value="0" aria-describedby="wealth-hint-flatRate"><small id="wealth-hint-flatRate" class="wealth-hint">仅用于下方原里程碑一列。</small></label>
+    <label class="form-label">现金名义年回报（%）<input class="form-control" type="number" name="cash" min="-50" max="50" step="any" required value="1.5" aria-describedby="wealth-hint-cash"><small id="wealth-hint-cash" class="wealth-hint">现金的预计年回报，未扣通胀。</small></label>
+    <label class="form-label">国债名义年回报（%）<input class="form-control" type="number" name="bond" min="-50" max="50" step="any" required value="3" aria-describedby="wealth-hint-bond"><small id="wealth-hint-bond" class="wealth-hint">国债的预计年回报，未扣通胀。</small></label>
+    <label class="form-label">投资名义年回报（%）<input class="form-control" type="number" name="investment" min="-50" max="50" step="any" required value="6" aria-describedby="wealth-hint-investment"><small id="wealth-hint-investment" class="wealth-hint">投资的预计年回报，未扣通胀。</small></label>
+    <label class="form-label">年通胀（%）<input class="form-control" type="number" name="inflation" min="-10" max="30" step="any" required value="2" aria-describedby="wealth-hint-inflation"><small id="wealth-hint-inflation" class="wealth-hint">用来把账面回报折成购买力回报。</small></label>
   </div>
   <section class="model-formulas">
     <h3>目标配置</h3>
-    <p class="muted small">默认沿用当前可参与本金的持仓比例。修改比例只影响未来预测，当前覆盖率继续按账本实际持仓计算。</p>
+    <p class="muted small">默认沿用可参与本金的持仓比例。调整后只重算未来预测，当前覆盖率仍按实际持仓计算。</p>
     <div class="wealth-fields">
-      <label class="form-label">目标现金占比（%）<input class="form-control" type="number" name="targetCash" min="0" max="100" step="any" required value="0"></label>
-      <label class="form-label">目标国债占比（%）<input class="form-control" type="number" name="targetBond" min="0" max="100" step="any" required value="0"></label>
+      <label class="form-label">目标现金占比（%）<input class="form-control" type="number" name="targetCash" min="0" max="100" step="any" required value="0" aria-describedby="wealth-hint-targetCash"><small id="wealth-hint-targetCash" class="wealth-hint">每 100 元预测本金中计划留作现金的比例。</small></label>
+      <label class="form-label">目标国债占比（%）<input class="form-control" type="number" name="targetBond" min="0" max="100" step="any" required value="0" aria-describedby="wealth-hint-targetBond"><small id="wealth-hint-targetBond" class="wealth-hint">扣掉现金和国债后，剩余比例算作投资。</small></label>
     </div>
     <p class="small" data-result="targetMix"></p>
   </section>
-  <label class="wealth-check"><input class="form-check-input" type="checkbox" data-cap checked><span class="form-check-label">新增储蓄增长五年后停止</span></label>
+  <div class="wealth-growth-cap">
+    <label class="wealth-check"><input type="checkbox" data-cap checked aria-describedby="wealth-cap-hint"><span>新增储蓄增长五年后停止</span></label>
+    <p id="wealth-cap-hint" class="wealth-hint">五年后按当时金额继续每月存。增长率为 0% 时，此选项没有影响。</p>
+  </div>
   <div class="small tabular-nums" data-result="comparison"></div>
   <div role="alert" class="notice" hidden>请检查输入。暂不可用本金不能超过现金余额，目标现金和国债占比之和不能超过 100%。</div>
 
@@ -71,15 +74,32 @@
     <div class="table-wrap"><table class="table table-sm"><thead><tr><th>目标</th><th>原里程碑 · 名义总余额</th><th>新模型 · 实际可参与本金</th></tr></thead><tbody data-milestones></tbody></table></div>
   </section>
   <hr>
-  <section class="model-formulas" aria-labelledby="wealth-formulas">
-    <h3 id="wealth-formulas">模型是怎么算的？</h3>
-    <p><strong>当前持仓</strong>　分别用账本现金、国债和投资余额乘各自实际月回报率，再相加。暂不可用本金从现金中扣除。</p>
-    <p><strong>目标配置</strong>　投资占比 = 100% − 现金占比 − 国债占比。预测从同一笔可参与本金出发，假设从起点配置到目标比例，此后每月按目标比例计算回报。收益率同时用于当前持仓和目标配置。</p>
-    <p><strong>扣除通胀</strong>　实际月回报率 = [(1 + 名义年回报率) ÷ (1 + 年通胀率)]<sup>1/12</sup> − 1。名义曲线用同一条目标配置本金轨迹，令通胀为 0 来计算名义月回报率。</p>
-    <p><strong>月产出与覆盖率</strong>　月产出 = 现金本金 × 现金月回报率 + 投资本金 × 投资月回报率。实际覆盖率 = 实际月产出 ÷ 月支出。</p>
-    <p><strong>打平本金</strong>　月支出 ÷ 目标组合月回报率。组合月回报率是三类资产各自的月回报率按目标占比加权。支出为正且组合回报率不为正时，没有可打平的本金。</p>
-    <p><strong>支出与储蓄</strong>　月生活预算 = 月日常开销 + 年度旅行和设备预算 ÷ 12。保持收入假设不变时，修改月生活预算会同时改变储蓄和打平门槛。</p>
-    <p><strong>打平时间</strong>　每月用「本月本金 + 实际月产出 + 月末新增储蓄」滚动计算下月本金。月产出首次达到支出线的月份就是打平时间。新增储蓄可按实际增长率递增。预计新增资产含公积金，打平轨迹新增储蓄剔除月公积金收入。年终奖和大项预算都折算到每月。实际回报为恒定情景，未模拟市场波动。</p>
+  <section class="model-formulas wealth-faq" aria-labelledby="wealth-formulas">
+    <h3 id="wealth-formulas">模型问答</h3>
+    <details>
+      <summary>三类资产的月产出和当前覆盖率怎么算？</summary>
+      <p>基数来自最新账本的现金、国债和投资余额。暂不可用本金先从现金扣除。各类本金分别乘以自己的实际月回报率，三项相加就是实际月产出；再除以月支出，就是当前覆盖率。</p>
+      <p>实际月回报率 = [(1 + 名义年回报率) ÷ (1 + 年通胀率)]<sup>1/12</sup> − 1。现金 1.5%、国债 3%、投资 6% 和通胀 2% 是可调的初始假设。比如 2% 通胀下，现金的实际月回报约为 −0.041%，每 10 万元现金每月约减少 41 元购买力。</p>
+    </details>
+    <details>
+      <summary>图表里的纵轴、账本起点和两条产出线怎么看？</summary>
+      <p>横轴是时间，纵轴是元/月。账本起点用最新的可参与本金作为第 0 个月。之后每月把实际产出与新增储蓄加进本金。移动下方滑杆或点图，可查看某月的本金和产出。</p>
+      <p>实线是扣除通胀后的月产出，虚线是用同一笔预测本金、按未扣通胀的回报率计算的月产出。月支出线是日常开销加上年度大项预算的月均金额。实线首次碰到支出线，就是保购买力的打平月份。切到「理财回报与新增储蓄」可以看实际月产出何时追上当月储蓄。</p>
+    </details>
+    <details>
+      <summary>为什么图表起点的产出和顶部卡片可能不同？</summary>
+      <p>顶部按账本实际持仓算。图表从第 0 个月起，就把同一笔可参与本金按目标配置测算。例如现金 20%、国债 30%，其余 50% 算投资。调比例会改变组合回报和打平日期，账本余额与当前覆盖率不会随之变化。</p>
+    </details>
+    <details>
+      <summary>月支出、新增储蓄和五年停止增长是什么关系？</summary>
+      <p>月支出 = 月日常开销 + 年度旅行和设备预算 ÷ 12。打平模型的首月新增储蓄 = 月税后工资 + 税后年终奖 ÷ 12 − 月支出。月公积金只计入原里程碑的新增资产。</p>
+      <p>如果首月存 10,000 元，实际年增长填 3%，勾选后第五年达到约 11,593 元/月，以后继续按该金额存。不勾选则继续增长，到第十年约为 13,439 元/月。增长率为 0% 时，每月储蓄额固定。</p>
+    </details>
+    <details>
+      <summary>打平本金和日期，跟原来的资产里程碑有什么区别？</summary>
+      <p>目标配置的三类实际月回报率按占比加权，得到组合实际月回报率。打平本金 = 月支出 ÷ 组合实际月回报率。支出为正且组合实际月回报率不为正时，没有有限的打平本金。模型按月累积，第一次达到打平线的月份就是预测日期。</p>
+      <p>原里程碑用全账户余额、固定月新增和单一名义回报预测达到 50 万、100 万等金额的日期。新模型用可参与本金和目标配置计算实际购买力，两列日期因此可能不同。</p>
+    </details>
   </section>
 </section>
 </section>
@@ -89,5 +109,5 @@
 <section id="conflictsPanel" class="panel" hidden><h2>同一笔账在两端被修改</h2><p class="muted">请选择要保留的版本，其他修改不会受影响。</p><div id="conflicts"></div></section>
 </main>
 <dialog id="providentEditor"><form id="providentForm"><div class="dialog-head"><h2 id="providentTitle">公积金缴存 / 提取</h2><button type="button" id="closeProvident" class="icon-button" aria-label="关闭公积金记账">×</button></div><p class="muted small">适用于开始保留公积金余额之后。旧账中仅记录提取到中行的流水保持原样，不需要追补。</p><div class="form-grid"><label>日期<input name="date" type="date" required></label><label>操作<select name="action"><option value="deposit">缴存到账（收入）</option><option value="withdraw">提取到银行卡（账户往来）</option></select></label><label>公积金账户<select name="account"><option>公积金</option><option>补充公积金</option></select></label><label>金额（CNY）<input name="amount" type="number" min="0.01" step="0.01" required inputmode="decimal" placeholder="填写正数即可"></label><label id="providentBankLabel" class="wide" hidden>提取到哪张银行卡<select name="bank"></select></label><label class="wide">备注<input name="note" placeholder="缴存总额以实际到账为准"></label></div><p id="providentPreview" class="muted"></p><p id="providentError" role="status"></p><div class="dialog-actions"><button type="button" id="deleteProvident" class="danger" hidden>删除这组记录</button><button type="submit" id="saveProvident" class="primary">保存</button></div></form></dialog><dialog id="editor"><form id="recordForm"><div class="dialog-head"><h2 id="editorTitle">记一笔</h2><button type="button" id="closeEditor" class="icon-button" aria-label="关闭">×</button></div><button type="button" id="recordProvident" class="secondary provident-entry">公积金缴存 / 提取</button><div class="form-grid"><label>日期<input name="date" type="date" required></label><label>类型<select name="kind" required></select></label><label>金额<input name="amount" type="number" step="0.01" required inputmode="decimal"></label><label>币种<select name="currency"><option>CNY</option><option>USD</option><option>JPY</option><option>GBP</option><option>HKD</option><option>EUR</option></select></label><label>账户<select name="account" id="accountOptions" required></select></label><label>类1 / 事项<input name="category" list="categoryOptions" placeholder="如：晚饭、工资"></label><label class="wide">标签（逗号分隔，首个用于分类统计）<input name="tags" list="tagOptions" placeholder="如：饮食，工作日"><small>2025-06起可自动建议；可手动修改。<button type="button" id="editorManageTags" class="secondary">管理标签</button><div id="tagPicker" class="tag-picker"></div></small></label><fieldset id="investmentFields" class="wide" hidden><legend>投资信息</legend><div class="form-grid"><label>资产<select name="investmentAsset"><option value="cn">A股</option><option value="us">美股</option><option value="fund">历史股票合并（未拆分）</option><option value="bond">国债</option><option value="gold">黄金</option></select></label><label>动作<select name="investmentAction"><option value="buy">买入</option><option value="sell">卖出 / 赎回</option><option value="valuation">更新持仓估值</option><option value="dividend">现金分红</option></select></label><label>平台<select name="investmentPlatform" aria-label="投资平台"></select></label><label data-sell-only>本平台该类资产卖出后剩余市值<input name="remainingValue" type="number" min="0" step="0.01" placeholder="部分卖出必填；清仓填0"></label><label data-sell-only>本次卖出对应本金（可选）<input name="costSold" type="number" min="0" step="0.01"></label><label class="check" data-sell-only><input name="investmentClosed" type="checkbox">全部卖出 / 清仓</label></div><p class="muted small wide">平台只填一个名称。股票首次拆分请先到投资收益 → 更新平台持仓估值。卖出“清仓”仅指此平台此类资产。</p></fieldset><label class="wide">类2 / 备注<textarea name="description" rows="3" placeholder="补充说明"></textarea></label></div><datalist id="tagOptions"></datalist><p id="amountHint" class="muted small"></p><p id="sourceHint" class="muted small"></p><div class="dialog-actions"><button id="delete" type="button" class="danger" hidden>删除这笔</button><button type="submit" class="primary">保存</button><button id="saveAnother" type="button" class="secondary">保存并再记一笔</button></div></form></dialog>
-<dialog id="splitEditor"><form id="splitForm"><div class="dialog-head"><h2>各平台持仓估值 · CNY</h2><button type="button" id="closeSplit" class="icon-button" aria-label="关闭平台估值">×</button></div><label>估值日期<input id="splitDate" type="date" required></label><p id="splitReference" class="muted small"></p><p class="muted small">首次请完整填写同一天的A股、美股及国债市值；未知项不要按本金猜。已有数字是上次估值延续，更新时请核对；无需逐个基金填写，平台内同类资产合计即可。保存只更新持仓，不扣现金。股票行移除后该项按0汇总；国债整行移除表示本次不更新国债，清仓请填0。股票和国债分开保存，不重复计入总余额。</p><div id="splitRows"></div><button type="button" id="splitAdd" class="secondary">＋ 平台 / 资产类别</button><p id="splitError" role="status"></p><div class="dialog-actions"><button type="submit" id="splitSave" class="primary">保存全部平台估值</button></div></form></dialog><datalist id="investmentPlatformOptions"><option>博时</option><option>支付宝</option><option>微众</option><option>中行</option></datalist><dialog id="bulkTagEditor"><form id="bulkTagForm"><div class="dialog-head"><h2>批量修改标签</h2><button type="button" id="closeBulkTags" class="icon-button" aria-label="关闭批量修改">×</button></div><p id="bulkScope"></p><label>操作<select id="bulkTagMode"><option value="add">追加标签（保留已有，追加到末尾）</option><option value="remove">移除指定标签</option><option value="primary">设为主标签（其他标签保留）</option><option value="replace">替换全部标签</option><option value="clear">清空全部标签</option></select></label><div id="bulkTagFields"><label>标签（逗号分隔）<input id="bulkTagInput" placeholder="点下方标签可添加或取消"></label><div id="bulkTagPicker" class="tag-picker"></div></div><p id="bulkPreview" class="muted small"></p><p id="bulkError" role="status"></p><div class="dialog-actions"><button type="submit" id="bulkSave" class="primary">应用到选中流水</button></div></form></dialog><dialog id="tagManager"><div class="dialog-head"><h2>标签管理</h2><button type="button" id="closeTags" class="icon-button" aria-label="关闭标签管理">×</button></div><p class="muted small">首个标签用于分类统计，其余标签用于筛选。删除仅停用标签，历史记录和金额保留，可随时恢复；改名会同步更新历史显示。</p><label>搜索标签<input id="tagSearch" placeholder="名称或说明"></label><div id="tagManagerList"></div><form id="tagEditForm"><h3 id="tagEditTitle">新增标签</h3><label>名称<input id="tagName" maxlength="40" required></label><label>用途说明<input id="tagDescription" maxlength="200" placeholder="什么记录适合使用这个标签"></label><div class="dialog-actions"><button type="submit" class="primary">保存标签</button><button type="button" id="newTag" class="secondary">新增标签</button></div><p id="tagError" role="status"></p></form></dialog><datalist id="categoryOptions"></datalist><div id="toast" role="status" hidden></div><script type="module" src="./app.mjs?v=6"></script>
+<dialog id="splitEditor"><form id="splitForm"><div class="dialog-head"><h2>各平台持仓估值 · CNY</h2><button type="button" id="closeSplit" class="icon-button" aria-label="关闭平台估值">×</button></div><label>估值日期<input id="splitDate" type="date" required></label><p id="splitReference" class="muted small"></p><p class="muted small">首次请完整填写同一天的A股、美股及国债市值；未知项不要按本金猜。已有数字是上次估值延续，更新时请核对；无需逐个基金填写，平台内同类资产合计即可。保存只更新持仓，不扣现金。股票行移除后该项按0汇总；国债整行移除表示本次不更新国债，清仓请填0。股票和国债分开保存，不重复计入总余额。</p><div id="splitRows"></div><button type="button" id="splitAdd" class="secondary">＋ 平台 / 资产类别</button><p id="splitError" role="status"></p><div class="dialog-actions"><button type="submit" id="splitSave" class="primary">保存全部平台估值</button></div></form></dialog><datalist id="investmentPlatformOptions"><option>博时</option><option>支付宝</option><option>微众</option><option>中行</option></datalist><dialog id="bulkTagEditor"><form id="bulkTagForm"><div class="dialog-head"><h2>批量修改标签</h2><button type="button" id="closeBulkTags" class="icon-button" aria-label="关闭批量修改">×</button></div><p id="bulkScope"></p><label>操作<select id="bulkTagMode"><option value="add">追加标签（保留已有，追加到末尾）</option><option value="remove">移除指定标签</option><option value="primary">设为主标签（其他标签保留）</option><option value="replace">替换全部标签</option><option value="clear">清空全部标签</option></select></label><div id="bulkTagFields"><label>标签（逗号分隔）<input id="bulkTagInput" placeholder="点下方标签可添加或取消"></label><div id="bulkTagPicker" class="tag-picker"></div></div><p id="bulkPreview" class="muted small"></p><p id="bulkError" role="status"></p><div class="dialog-actions"><button type="submit" id="bulkSave" class="primary">应用到选中流水</button></div></form></dialog><dialog id="tagManager"><div class="dialog-head"><h2>标签管理</h2><button type="button" id="closeTags" class="icon-button" aria-label="关闭标签管理">×</button></div><p class="muted small">首个标签用于分类统计，其余标签用于筛选。删除仅停用标签，历史记录和金额保留，可随时恢复；改名会同步更新历史显示。</p><label>搜索标签<input id="tagSearch" placeholder="名称或说明"></label><div id="tagManagerList"></div><form id="tagEditForm"><h3 id="tagEditTitle">新增标签</h3><label>名称<input id="tagName" maxlength="40" required></label><label>用途说明<input id="tagDescription" maxlength="200" placeholder="什么记录适合使用这个标签"></label><div class="dialog-actions"><button type="submit" class="primary">保存标签</button><button type="button" id="newTag" class="secondary">新增标签</button></div><p id="tagError" role="status"></p></form></dialog><datalist id="categoryOptions"></datalist><div id="toast" role="status" hidden></div><script type="module" src="./app.mjs?v=7"></script>
 </body></html>
