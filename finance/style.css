@@ -106,7 +106,7 @@ main,main>section,.panel,.form-grid,.form-grid>*,.metrics,.metrics>*,.project-ca
  #sidebar nav{margin-top:18px}
 }
 
-@media(min-width:900px){#milestoneDisclosure>.form-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:900px){#milestoneForecast>.form-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 /* Asset planning */
 #wealth-balance{--wealth-actual:#276967;--wealth-nominal:#9a5b27;display:grid;gap:16px;min-width:0}
