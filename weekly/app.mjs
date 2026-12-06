@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const archive = $("archive");
 const report = $("report");
 const connection = $("connection");
+const tokenKey = "weeklyledger-token";
 let session, routeRequest, library, active;
 let topic = "all";
 let reading = {};
@@ -266,16 +267,34 @@ function disconnect(message = "连接私有数据仓后即可阅读周报。") {
 
 $("connect").addEventListener("click", () => connection.showModal());
 $("close").addEventListener("click", () => connection.close());
+function storedToken(storageName) {
+  try { return window[storageName].getItem(tokenKey) ?? ""; } catch { return ""; }
+}
+
+function clearToken() {
+  for (const name of ["sessionStorage", "localStorage"]) {
+    try { window[name].removeItem(tokenKey); } catch {}
+  }
+}
+
 $("disconnect").addEventListener("click", () => {
+  clearToken();
   disconnect();
+  $("credentials").reset();
   $("connection-status").textContent = "";
   connection.close();
 });
-$("credentials").addEventListener("submit", async (event) => {
+
+$("credentials").addEventListener("submit", (event) => {
   event.preventDefault();
-  const field = event.currentTarget.elements.token;
-  const token = field.value.trim();
-  field.value = "";
+  const { token, remember } = event.currentTarget.elements;
+  const value = token.value.trim();
+  if (!value) return;
+  token.value = "";
+  connect(value, remember.checked);
+});
+
+async function connect(token, remember) {
   disconnect("正在验证 GitHub 连接…");
   const controller = new AbortController();
   const candidate = { token, controller };
@@ -293,6 +312,10 @@ $("credentials").addEventListener("submit", async (event) => {
     library = index.reports.filter(({ id, topic }) => reportId.test(id) && id.startsWith(topic + "/")).sort((a, b) => b.date.localeCompare(a.date));
     $("library").hidden = $("stats").hidden = false;
     $("status").hidden = true;
+    if (remember !== undefined) {
+      clearToken();
+      try { window[remember ? "localStorage" : "sessionStorage"].setItem(tokenKey, token); } catch {}
+    }
     $("connection-status").textContent = "已连接。";
     connection.close();
     route();
@@ -301,4 +324,9 @@ $("credentials").addEventListener("submit", async (event) => {
     disconnect(error.message);
     $("connection-status").textContent = error.message;
   }
-});
+}
+
+const rememberedToken = storedToken("localStorage");
+const savedToken = storedToken("sessionStorage") || rememberedToken;
+$("credentials").elements.remember.checked = Boolean(rememberedToken);
+if (savedToken) connect(savedToken);

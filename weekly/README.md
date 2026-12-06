@@ -1,10 +1,10 @@
 # WeeklyLedger
 
-GitHub Pages publishes this directory as part of Ledger. The public code has no report payload. Readers connect directly to the private He1senbergg/WeeklyLedger-data repository using a fine-grained GitHub token restricted to that repository with Contents read access. The token remains in memory for the open page. Progress, read status and favorites stay in the current browser. Disconnect clears report content and credentials from the page.
+GitHub Pages publishes this directory as part of Ledger. The public code has no report payload. Readers connect directly to the private He1senbergg/WeeklyLedger-data repository using a fine-grained GitHub token restricted to that repository with Contents read access. By default the token is stored for the current tab session. Selecting “在此浏览器记住令牌” stores it in this browser and reconnects on new tabs and later visits. Progress, read status and favorites stay in the current browser. Disconnect clears report content and credentials from the page.
 
 ## Report links
 
-Use https://he1senbergg.github.io/Ledger/weekly/#report/ai-infra/2026/W49 or replace the final three components with the exact entry ID from the private index. Opening a link before connecting retains the requested report through the connection step. A new tab asks for the read token. Never include a token in any link.
+Use https://he1senbergg.github.io/Ledger/weekly/#report/ai-infra/2026/W49 or replace the final three components with the exact entry ID from the private index. Opening a link before connecting retains the requested report through the connection step. A new tab reconnects automatically when the token is remembered in this browser. Never include a token in any link.
 
 ## Publishing
 

@@ -39,7 +39,8 @@ progress { width: 100%; accent-color: var(--green); }
 .chart meter { width: 100%; accent-color: var(--green); }
 .flow { display: flex; flex-wrap: wrap; gap: .5rem 1.7rem; padding-left: 1.2rem; }
 dialog { width: min(30rem, 100% - 2rem); color: inherit; border: 1px solid var(--line); border-radius: .9rem; }
-dialog input { width: 100%; display: block; }
+dialog input[type=password] { width: 100%; display: block; }
+dialog .remember { display: flex; align-items: center; gap: .45rem; margin-top: .75rem; }
 dialog::backdrop { background: #193d3580; }
 @media (max-width: 780px) {
   .layout { grid-template-columns: 1fr; }

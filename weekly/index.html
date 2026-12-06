@@ -6,8 +6,8 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>WeeklyLedger</title>
-<link rel="stylesheet" href="style.css">
-<script type="module" src="app.mjs"></script>
+<link rel="stylesheet" href="style.css?v=20261206-1">
+<script type="module" src="app.mjs?v=20261206-1"></script>
 </head>
 <body>
 <header class="top"><a href="../">← Ledger</a><button id="connect" type="button">GitHub 同步</button></header>
@@ -31,6 +31,7 @@
     <h2>连接私有数据仓</h2>
     <p>使用仅授权 WeeklyLedger-data 的 GitHub 细粒度令牌，Contents 选只读即可。</p>
     <label>GitHub 令牌 <input name="token" type="password" autocomplete="off" spellcheck="false" required></label>
+    <label class="remember"><input name="remember" type="checkbox"> 在此浏览器记住令牌</label>
     <p id="connection-status" role="status"></p>
     <div class="actions"><button type="submit">连接</button><button id="disconnect" type="button">断开连接</button><button id="close" type="button">关闭</button></div>
   </form>
