@@ -46,7 +46,7 @@ export function createWealthUI(root, saveSettings) {
     if (month === 0) return '配置起点';
     const years = Math.floor(month / 12);
     const months = month % 12;
-    return [years && years + ' 年', months && months + (years ? ' 月' : ' 个月')].filter(Boolean).join(' ');
+    return [years && years + ' 年', months && months + ' 月'].filter(Boolean).join(' ');
   };
   const monthly = (annual, inflation) => Math.expm1((Math.log1p(annual / 100) - Math.log1p(inflation / 100)) / 12);
   const portfolioOutput = (holdings, rates) => holdings.reduce((sum, amount, index) => sum + amount * rates[index], 0);
