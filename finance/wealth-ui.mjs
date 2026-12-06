@@ -112,8 +112,7 @@ export function createWealthUI(root, saveSettings) {
     const totalAssets = snapshot.total;
     const assets = totalAssets - restricted;
     const spending = routine + annualBig / 12;
-    const saving = salary + bonus / 12 - spending;
-    const milestoneSaving = saving + provident;
+    const saving = salary + provident + bonus / 12 - spending;
     const nominalRates = [cash, bond, investment].map(rate => monthly(rate, 0));
     const realRates = [cash, bond, investment].map(rate => monthly(rate, inflation));
     const actualHoldings = snapshot.allocation.map(item => item.amount);
@@ -141,9 +140,9 @@ export function createWealthUI(root, saveSettings) {
     results.target.textContent = Number.isFinite(target) ? yuan(target) : '无打平本金';
     results.nominal.textContent = '名义打平本金 ' + (Number.isFinite(nominalTarget) ? yuan(nominalTarget) : '无解');
     results.time.textContent = !spending ? '无需覆盖支出' : actual.crossing < 0 ? years + ' 年内未打平' : dateAt(actual.crossing);
-    results.cashflow.textContent = '月生活预算 ' + yuan(spending) + ' · 原里程碑月新增 ' + yuan(milestoneSaving) + ' · 打平模型首月新增 ' + yuan(saving);
+    results.cashflow.textContent = '月生活预算 ' + yuan(spending) + ' · 首月新增储蓄 ' + yuan(saving) + '（含月公积金和年终奖折月）';
     table.replaceChildren(...snapshot.targets.map((target, index) => {
-      const nominal = reachMonth(totalAssets, milestoneSaving, flatRate / 100, target);
+      const nominal = reachMonth(totalAssets, saving, flatRate / 100, target);
       const real = actual.points.findIndex(point => point.assets >= target);
       const row = document.createElement('tr');
       for (const value of [targetLabel(target), snapshot.realized[index] ? '最早记录 ' + snapshot.realized[index] : nominal === null ? '100 年内未达到' : nominal === 0 ? '当前已达到' : dateAt(nominal), real < 0 ? notReached : dateAt(real)]) {
