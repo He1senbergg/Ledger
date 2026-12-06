@@ -1,7 +1,6 @@
 import {reachMonth} from './finance.mjs';
 
-const FORECAST_YEARS = 50;
-const FORECAST_MONTHS = FORECAST_YEARS * 12;
+const HOLDING_DEFAULTS = new Set(['restricted', 'targetCash', 'targetBond']);
 
 export function createWealthUI(root, saveSettings) {
   let snapshot;
@@ -21,7 +20,6 @@ export function createWealthUI(root, saveSettings) {
   const saveButton = root.querySelector('[data-save-wealth]');
   const saveStatus = root.querySelector('[data-wealth-save-status]');
   const horizonLabel = root.querySelector('[data-wealth-horizon]');
-  const notReached = FORECAST_YEARS + ' 年内未达到';
   let settingsKey;
   let revision = 0;
   let savedRevision = 0;
@@ -32,7 +30,6 @@ export function createWealthUI(root, saveSettings) {
     date.setUTCMonth(date.getUTCMonth() + month);
     return date.toISOString().slice(0, 7);
   };
-  const period = month => month < 0 ? notReached : month === 0 ? '当前已达到' : duration(month) + ' · ' + dateAt(month);
   const targetLabel = value => value >= 1e8 ? (value / 1e8) + ' 亿' : (value / 1e4) + ' 万';
   let chartScale;
   const error = root.querySelector('[role=alert]');
@@ -43,10 +40,10 @@ export function createWealthUI(root, saveSettings) {
   const monthly = (annual, inflation) => Math.expm1((Math.log1p(annual / 100) - Math.log1p(inflation / 100)) / 12);
   const portfolioOutput = (holdings, rates) => holdings.reduce((sum, amount, index) => sum + amount * rates[index], 0);
   const threshold = (spending, rate) => spending <= 0 ? 0 : rate > 0 ? spending / rate : Infinity;
-  function forecast(assets, spending, saving, realRate, nominalRate, growth, stopGrowth) {
+  function forecast(assets, spending, saving, realRate, nominalRate, growth, stopGrowth, months) {
     const points = [];
     let crossing = -1;
-    for (let month = 0; month <= FORECAST_MONTHS; month++) {
+    for (let month = 0; month <= months; month++) {
       const output = assets * realRate;
       const monthlySaving = saving * Math.pow(1 + growth / 100, (stopGrowth ? Math.min(month, 60) : month) / 12);
       points.push({assets, output, nominal: assets * nominalRate, saving: monthlySaving});
@@ -62,7 +59,7 @@ export function createWealthUI(root, saveSettings) {
     provident: [0, 20000, 100], bonus: [0, 300000, 1000], routine: [0, 30000, 100],
     annualBig: [0, 200000, 500], growth: [-10, 15, 0.1], flatRate: [-5, 20, 0.1],
     cash: [-5, 15, 0.1], bond: [-5, 15, 0.1], targetCash: [0, 100, 0.1], targetBond: [0, 100, 0.1],
-    investment: [-5, 20, 0.1], inflation: [-5, 15, 0.1]
+    investment: [-5, 20, 0.1], inflation: [-5, 15, 0.1], years: [1, 100, 1]
   };
   const parameterSliders = fields.map(field => {
     const range = document.createElement('input');
@@ -82,23 +79,36 @@ export function createWealthUI(root, saveSettings) {
     return range;
   });
   let view;
+  const readValues = () => Object.fromEntries(fields.map(field => [field.name, field.valueAsNumber]));
+  function parameterError(values) {
+    const invalidField = fields.find(field => !field.validity.valid);
+    if (invalidField) return '请检查「' + invalidField.parentElement.firstChild.textContent + '」的输入范围。';
+    if (values.targetCash + values.targetBond > 100 + 1e-9) return '目标现金和国债占比之和不能超过 100%。';
+    return '';
+  }
   function update() {
-    if (!snapshot || snapshot.unavailable) return;
-    const values = Object.fromEntries(fields.map(field => [field.name, field.valueAsNumber]));
-    const invalid = fields.some(field => !field.validity.valid) || values.restricted > Math.max(0, snapshot.allocation[0].amount) || values.restricted > snapshot.total || values.targetCash + values.targetBond > 100 + 1e-9;
-    saveButton.disabled = invalid || savingSettings;
-    table.hidden = invalid;
-    error.hidden = !invalid;
-    chart.hidden = invalid;
+    const values = readValues();
+    const available = snapshot && !snapshot.unavailable;
+    const problem = parameterError(values) || (available &&
+      (values.restricted > Math.max(0, snapshot.allocation[0].amount) || values.restricted > snapshot.total)
+      ? '暂不可用本金超过当前可用现金或总余额，调整后可继续测算。' : '');
+    saveButton.disabled = savingSettings;
+    table.hidden = !available || Boolean(problem);
+    error.textContent = problem;
+    error.hidden = !problem;
+    chart.hidden = !available || Boolean(problem);
     fields.forEach((field, index) => {
       if (field.validity.valid) parameterSliders[index].value = field.value;
     });
-    if (invalid) {
+    if (!available || problem) {
       view = undefined;
       Object.values(results).forEach(node => { node.textContent = '—'; });
       return;
     }
-    const {restricted, salary, provident, bonus, routine, annualBig, growth, flatRate, cash, bond, investment, inflation, targetCash, targetBond} = values;
+    const {restricted, salary, provident, bonus, routine, annualBig, growth, flatRate, cash, bond, investment, inflation, targetCash, targetBond, years} = values;
+    const months = years * 12;
+    const notReached = years + ' 年内未达到';
+    const period = month => month < 0 ? notReached : month === 0 ? '当前已达到' : duration(month) + ' · ' + dateAt(month);
     const totalAssets = snapshot.total;
     const assets = totalAssets - restricted;
     const spending = routine + annualBig / 12;
@@ -114,7 +124,7 @@ export function createWealthUI(root, saveSettings) {
     const currentOutput = portfolioOutput(actualHoldings, realRates);
     results.holdingsOutput.textContent = '当前持仓实际月产出 · ' + snapshot.allocation.map((item, index) =>
       item.name + ' ' + yuan(actualHoldings[index] * realRates[index])).join(' · ');
-    const actual = forecast(assets, spending, saving, realRate, nominalRate, growth, cap.checked);
+    const actual = forecast(assets, spending, saving, realRate, nominalRate, growth, cap.checked, months);
     const target = threshold(spending, realRate);
     const nominalTarget = threshold(spending, nominalRate);
     results.targetMix.textContent = '目标现金 ' + percent(targetWeights[0]) + ' · 国债 ' + percent(targetWeights[1]) + ' · 投资 ' + percent(targetWeights[2]) +
@@ -130,7 +140,7 @@ export function createWealthUI(root, saveSettings) {
     results.output.textContent = '当前实际月产出 ' + yuan(output);
     results.target.textContent = Number.isFinite(target) ? yuan(target) : '无打平本金';
     results.nominal.textContent = '名义打平本金 ' + (Number.isFinite(nominalTarget) ? yuan(nominalTarget) : '无解');
-    results.time.textContent = !spending ? '无需覆盖支出' : actual.crossing < 0 ? FORECAST_YEARS + ' 年内未打平' : dateAt(actual.crossing);
+    results.time.textContent = !spending ? '无需覆盖支出' : actual.crossing < 0 ? years + ' 年内未打平' : dateAt(actual.crossing);
     results.cashflow.textContent = '月生活预算 ' + yuan(spending) + ' · 原里程碑月新增 ' + yuan(milestoneSaving) + ' · 打平模型首月新增 ' + yuan(saving);
     table.replaceChildren(...snapshot.targets.map((target, index) => {
       const nominal = reachMonth(totalAssets, milestoneSaving, flatRate / 100, target);
@@ -143,13 +153,11 @@ export function createWealthUI(root, saveSettings) {
       return row;
     }));
     results.efficiency.textContent = '当前综合实际年回报 ' + (assets ? percent(Math.expm1(12 * Math.log1p(output / assets))) : '—');
-    const lastCrossing = Math.max(actual.crossing, nominalCrossing, mode === 'saving' ? compound : -1);
-    const desiredHorizon = lastCrossing < 0 ? FORECAST_MONTHS : Math.min(FORECAST_MONTHS, Math.max(60, Math.ceil((lastCrossing + 24) / 60) * 60));
-    const horizon = Math.min(actual.points.length - 1, desiredHorizon);
-    horizonLabel.textContent = '测算上限 ' + FORECAST_YEARS + ' 年 · 图表显示至 ' + dateAt(horizon) +
-      (actual.points.length - 1 < FORECAST_MONTHS ? ' · 本金不足时提前停止推演' : '');
+    const horizon = actual.points.length - 1;
+    horizonLabel.textContent = '测算上限 ' + years + ' 年 · 图表显示至 ' + dateAt(horizon) +
+      (horizon < months ? ' · 本金不足，推演提前停止' : '');
     slider.max = horizon;
-    view = {points: actual.points.slice(0, horizon + 1), spending, saving, crossing: actual.crossing, nominalCrossing, compound};
+    view = {points: actual.points, spending, saving, crossing: actual.crossing, nominalCrossing, compound};
     draw();
   }
   function draw() {
@@ -265,7 +273,7 @@ export function createWealthUI(root, saveSettings) {
     update();
   }
   function applyDefaults() {
-    if (!snapshot || snapshot.unavailable) return;
+    if (!snapshot) return;
     const key = scenario;
     const historical = key === 'history';
     const {saved, history} = snapshot;
@@ -275,11 +283,12 @@ export function createWealthUI(root, saveSettings) {
       annualBig: historical ? history.annualBig : saved.big,
       provident: saved.provident ?? 0,
       bonus: saved.bonus ?? 0,
-      flatRate: saved.rate,
-      restricted: snapshot.provident,
-      targetCash: snapshot.targetWeights[0],
-      targetBond: snapshot.targetWeights[1]
+      flatRate: saved.rate
     };
+    if (!snapshot.unavailable) {
+      inputs.restricted = snapshot.provident;
+      [inputs.targetCash, inputs.targetBond] = snapshot.targetWeights;
+    }
     fields.forEach(field => {
       if (field.name in inputs && !edited.has(field.name)) field.value = inputs[field.name];
     });
@@ -292,9 +301,20 @@ export function createWealthUI(root, saveSettings) {
   scenarios.forEach(button => button.addEventListener('click', () => applyScenario(button.dataset.scenario)));
   cap.addEventListener('change', () => { markUnsaved(); update(); });
   saveButton.addEventListener('click', async () => {
+    const values = readValues();
+    const problem = parameterError(values);
+    if (problem) {
+      saveStatus.textContent = '未保存。' + problem;
+      return;
+    }
+    if (!snapshot || snapshot.unavailable) {
+      for (const key of HOLDING_DEFAULTS) {
+        if (!edited.has(key)) delete values[key];
+      }
+    }
     const savingRevision = revision;
     const settings = {
-      values: Object.fromEntries(fields.map(field => [field.name, field.valueAsNumber])),
+      values,
       scenario,
       stopGrowth: cap.checked
     };
@@ -304,9 +324,9 @@ export function createWealthUI(root, saveSettings) {
       await saveSettings(settings);
       settingsKey = JSON.stringify(settings);
       savedRevision = savingRevision;
-      if (revision === savedRevision) saveStatus.textContent = '已保存到本机，随下次账本同步上传。';
-    } catch {
-      saveStatus.textContent = '保存失败，请重试。';
+      if (revision === savedRevision) saveStatus.textContent = '已保存到本机。其他设备会在账本同步后收到；也可手动点「同步账本」。';
+    } catch (error) {
+      saveStatus.textContent = '保存失败。' + (error.message || '请重试。');
     } finally {
       savingSettings = false;
       update();
@@ -341,14 +361,6 @@ export function createWealthUI(root, saveSettings) {
       unavailable.textContent = next.unavailable || '';
       root.querySelector('[data-wealth-source]').textContent = next.unavailable ? '' :
         '账本流水截至 ' + next.date + ' · ' + next.allocation.map(item => item.name + ' ' + yuan(item.amount)).join(' · ');
-      if (next.unavailable) {
-        saveButton.disabled = true;
-        view = undefined;
-        chart.hidden = true;
-        table.replaceChildren();
-        Object.values(results).forEach(node => { node.textContent = '—'; });
-        return;
-      }
       applyDefaults();
       update();
     }
