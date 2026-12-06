@@ -42,7 +42,12 @@ export function createWealthUI(root, saveSettings) {
   const results = Object.fromEntries([...root.querySelectorAll('[data-result]')].map(node => [node.dataset.result, node]));
   const yuan = value => '¥' + Math.round(value).toLocaleString('zh-CN');
   const percent = value => (value * 100).toFixed(2) + '%';
-  const duration = month => month === 0 ? '配置起点' : [Math.floor(month / 12) && Math.floor(month / 12) + ' 年', month % 12 && month % 12 + ' 个月'].filter(Boolean).join(' ');
+  const duration = month => {
+    if (month === 0) return '配置起点';
+    const years = Math.floor(month / 12);
+    const months = month % 12;
+    return [years && years + ' 年', months && months + (years ? ' 月' : ' 个月')].filter(Boolean).join(' ');
+  };
   const monthly = (annual, inflation) => Math.expm1((Math.log1p(annual / 100) - Math.log1p(inflation / 100)) / 12);
   const portfolioOutput = (holdings, rates) => holdings.reduce((sum, amount, index) => sum + amount * rates[index], 0);
   const threshold = (spending, rate) => spending <= 0 ? 0 : rate > 0 ? spending / rate : Infinity;
