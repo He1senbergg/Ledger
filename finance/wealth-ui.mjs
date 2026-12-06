@@ -32,7 +32,7 @@ export function createWealthUI(root, saveSettings) {
   };
   const targetLabel = value => value >= 1e8 ? (value / 1e8) + ' 亿' : (value / 1e4) + ' 万';
   const monthDifference = (month, baseline) => {
-    if (month < 0 || baseline === null || baseline < 0) return '';
+    if (month < 0 || baseline < 0) return '期内无法比较';
     const difference = month - baseline;
     if (difference === 0) return '同月';
     return (difference > 0 ? '晚 ' : '早 ') + duration(Math.abs(difference));
@@ -147,26 +147,36 @@ export function createWealthUI(root, saveSettings) {
     results.nominal.textContent = '名义打平本金 ' + (Number.isFinite(nominalTarget) ? yuan(nominalTarget) : '无解');
     results.time.textContent = !spending ? '无需覆盖支出' : actual.crossing < 0 ? years + ' 年内未打平' : dateAt(actual.crossing);
     results.cashflow.textContent = '月生活预算 ' + yuan(spending) + ' · 首月新增储蓄 ' + yuan(saving) + '（含月公积金和年终奖折月）';
-    const nominalBalances = actual.points.map((point, month) => point.assets * Math.pow(1 + inflation / 100, month / 12));
+    const priceIndex = month => Math.pow(1 + inflation / 100, month / 12);
+    const nominalBalances = points => points.map((point, month) => point.assets * priceIndex(month) + restricted);
+    const configuredNominalBalances = nominalBalances(actual.points);
+    const flatRealRate = monthly(flatRate, inflation);
+    const reference = forecast(assets, spending, saving, flatRealRate, monthly(flatRate, 0), growth, cap.checked, months);
+    const referenceNominalBalances = nominalBalances(reference.points);
+    const realBalances = actual.points.map((point, month) => point.assets + restricted / priceIndex(month));
     const milestoneDate = month => month < 0 ? notReached : month === 0 ? '当前已达到' : dateAt(month);
     table.replaceChildren(...snapshot.targets.map((target, index) => {
       const originalMonth = reachMonth(totalAssets, saving, flatRate / 100, target);
       const historicalDate = snapshot.realized[index];
-      const nominalMonth = nominalBalances.findIndex(balance => balance >= target);
-      const realMonth = actual.points.findIndex(point => point.assets >= target);
+      const nominalMonth = configuredNominalBalances.findIndex(balance => balance >= target);
+      const referenceMonth = referenceNominalBalances.findIndex(balance => balance >= target);
+      const realMonth = realBalances.findIndex(balance => balance >= target);
       const originalDate = historicalDate ? '最早记录 ' + historicalDate
         : originalMonth === null ? '100 年内未达到' : milestoneDate(originalMonth);
       const row = document.createElement('tr');
       const columns = [
-        [targetLabel(target), ''],
-        [originalDate, ''],
-        [milestoneDate(nominalMonth), monthDifference(nominalMonth, historicalDate ? null : originalMonth)],
-        [milestoneDate(realMonth), monthDifference(realMonth, nominalMonth)]
+        [targetLabel(target), []],
+        [originalDate, []],
+        [milestoneDate(nominalMonth), [
+          '配置：' + monthDifference(nominalMonth, referenceMonth),
+          '通胀：' + monthDifference(realMonth, nominalMonth)
+        ]],
+        [milestoneDate(realMonth), []]
       ];
-      for (const [value, difference] of columns) {
+      for (const [value, notes] of columns) {
         const cell = row.insertCell();
         cell.textContent = value;
-        if (difference) {
+        for (const difference of notes) {
           const note = document.createElement('small');
           note.className = 'muted wealth-milestone-delta';
           note.textContent = difference;
