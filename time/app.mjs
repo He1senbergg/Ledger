@@ -1,5 +1,10 @@
 import {blank,today,dates,duration,isWork,stats,plan,validate,baseline,validDate,isPendingToday,checkoutToday} from './core.mjs?v=20261204-2';
-const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),hours=n=>(n/60).toFixed(2)+' h';
+const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function hours(minutes) {
+  const rounded = Math.round(Math.abs(minutes));
+  const sign = minutes < 0 && rounded ? '−' : '';
+  return sign + Math.floor(rounded / 60) + ' h ' + String(rounded % 60).padStart(2, '0') + ' min';
+}
 let state;try{state=JSON.parse(localStorage.getItem('wl-state'))||{db:blank(),pending:{},base:{}};validate(state.db);}catch{throw Error('本地数据异常，请先保留浏览器数据并联系维护者。');}
 let conflictRemote={}; let token=sessionStorage.getItem('wl-token')||localStorage.getItem('wl-token')||'',busy=false;
 const previousRepo = localStorage.getItem('wl-repo');
