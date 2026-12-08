@@ -17,7 +17,8 @@ export function createFinanceUI(ctx){
  function pie(items,total,label){
   const parts=items.filter(item=>item.amount>0);
   if(!parts.length||total<=0||items.some(item=>item.amount<0))return '<p class="muted">当前没有可绘制的资产分布，请查看金额明细。</p>';
-  const width=520,height=Math.max(266,46+parts.length*43);
+  const gap=55;
+  const width=520,height=Math.max(280,56+(parts.length-1)*gap);
   const centerX=width/2,centerY=height/2,radius=88;
   const point=value=>[centerX+radius*Math.cos(value),centerY+radius*Math.sin(value)];
   const callouts=[];
@@ -31,18 +32,28 @@ export function createFinanceUI(ctx){
    if(parts.length===1)return `<circle cx="${centerX}" cy="${centerY}" r="${radius}" fill="${item.color}">${title}</circle>`;
    return `<path d="M${centerX},${centerY} L${point(start)} A${radius},${radius} 0 ${angle-start>Math.PI?1:0},1 ${point(angle)} Z" fill="${item.color}" stroke="white" stroke-opacity=".65" stroke-width="1.2">${title}</path>`;
   });
+  let leftCount=callouts.filter(callout=>callout.side===-1).length;
+  const nearVertical=callouts.filter(callout=>Math.abs(callout.x-centerX)<=radius*.25)
+   .sort((a,b)=>Math.abs(a.x-centerX)-Math.abs(b.x-centerX));
+  for(const callout of nearVertical){
+   const imbalance=2*leftCount-callouts.length;
+   if(Math.abs(imbalance)<2||callout.side!==-Math.sign(imbalance))continue;
+   leftCount+=callout.side;
+   callout.side*=-1;
+   callout.exitY=centerY+Math.sign(callout.y-centerY)*(radius+8);
+  }
   const labels=[-1,1].flatMap(side=>{
-   const rows=callouts.filter(callout=>callout.side===side).sort((a,b)=>a.y-b.y);
-   const gap=43;
+   const rows=callouts.filter(callout=>callout.side===side).sort((a,b)=>(a.exitY??a.y)-(b.exitY??b.y));
    let nextY=44;
-   return rows.map(({item,x,y},index)=>{
-    const rowY=Math.max(nextY,Math.min(y,height-12-gap*(rows.length-1-index)));
+   return rows.map(({item,x,y,exitY=y},index)=>{
+    const rowY=Math.max(nextY,Math.min(exitY,height-12-gap*(rows.length-1-index)));
     nextY=rowY+gap;
     const edgeX=centerX+side*92, elbowX=centerX+side*108, endX=side===1?width-12:12;
     const anchor=side===1?'end':'start';
     const heading=`${item.name} ${(item.share*100).toFixed(2)}%`;
     const fit=item.name.length>5?' textLength="134" lengthAdjust="spacingAndGlyphs"':'';
-    return `<polyline points="${x},${y} ${edgeX},${y} ${elbowX},${rowY} ${endX},${rowY}" fill="none" stroke="${item.color}" stroke-width="1.5"/><text x="${endX}" y="${rowY-25}" text-anchor="${anchor}" fill="currentColor" font-size="16" font-weight="600"${fit}>${e(heading)}</text><text x="${endX}" y="${rowY-7}" text-anchor="${anchor}" fill="currentColor" font-size="15">${e(money(item.amount))}</text>`;
+    const start=exitY===y?`${x},${y}`:`${x},${y} ${x},${exitY}`;
+    return `<polyline points="${start} ${edgeX},${exitY} ${elbowX},${rowY} ${endX},${rowY}" fill="none" stroke="${item.color}" stroke-width="1.5"/><text x="${endX}" y="${rowY-25}" text-anchor="${anchor}" fill="currentColor" font-size="16" font-weight="600"${fit}>${e(heading)}</text><text x="${endX}" y="${rowY-7}" text-anchor="${anchor}" fill="currentColor" font-size="15">${e(money(item.amount))}</text>`;
    });
   });
   return `<svg class="allocation-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${e(label)}">${slices.join('')}${labels.join('')}</svg>`;
