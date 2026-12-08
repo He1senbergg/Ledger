@@ -17,16 +17,31 @@ export function createFinanceUI(ctx){
  function pie(items,total,label){
   const parts=items.filter(item=>item.amount>0);
   if(!parts.length||total<=0||items.some(item=>item.amount<0))return '<p class="muted">当前没有可绘制的资产分布，请查看金额明细。</p>';
+  const centerX=280,centerY=120,radius=100;
+  const point=value=>[centerX+radius*Math.cos(value),centerY+radius*Math.sin(value)];
+  const callouts=[];
   let angle=-Math.PI/2;
   const slices=parts.map(item=>{
    const title=`<title>${e(item.name)} ${(item.share*100).toFixed(2)}% · ${e(money(item.amount))}</title>`;
-   if(parts.length===1)return `<circle cx="120" cy="120" r="112" fill="${item.color}">${title}</circle>`;
    const start=angle;
    angle+=item.amount/total*Math.PI*2;
-   const point=value=>`${120+112*Math.cos(value)},${120+112*Math.sin(value)}`;
-   return `<path d="M120,120 L${point(start)} A112,112 0 ${angle-start>Math.PI?1:0},1 ${point(angle)} Z" fill="${item.color}">${title}</path>`;
+   const [x,y]=point(parts.length===1?0:(start+angle)/2);
+   callouts.push({item,x,y,side:x<centerX?-1:1});
+   if(parts.length===1)return `<circle cx="${centerX}" cy="${centerY}" r="${radius}" fill="${item.color}">${title}</circle>`;
+   return `<path d="M${centerX},${centerY} L${point(start)} A${radius},${radius} 0 ${angle-start>Math.PI?1:0},1 ${point(angle)} Z" fill="${item.color}">${title}</path>`;
   });
-  return `<svg class="allocation-svg" viewBox="0 0 240 240" role="img" aria-label="${e(label)}">${slices.join('')}</svg>`;
+  const labels=[-1,1].flatMap(side=>{
+   const rows=callouts.filter(callout=>callout.side===side).sort((a,b)=>a.y-b.y);
+   const gap=28;
+   let nextY=22;
+   return rows.map(({item,x,y},index)=>{
+    const rowY=Math.max(nextY,Math.min(y,218-gap*(rows.length-1-index)));
+    nextY=rowY+gap;
+    const edgeX=centerX+side*104, elbowX=centerX+side*123, endX=centerX+side*137;
+    return `<polyline points="${x},${y} ${edgeX},${y} ${elbowX},${rowY} ${endX},${rowY}" fill="none" stroke="${item.color}" stroke-width="1.5"/><text x="${endX+side*7}" y="${rowY}" dominant-baseline="middle" text-anchor="${side===1?'start':'end'}" fill="#382821" font-size="16" font-weight="600">${e(item.name)}</text>`;
+   });
+  });
+  return `<svg class="allocation-svg" viewBox="0 0 560 240" role="img" aria-label="${e(label)}">${slices.join('')}${labels.join('')}</svg>`;
  }
  function accounts(balances,rates){
   const a=allocation(balances,rates,true);
