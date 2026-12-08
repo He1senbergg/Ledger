@@ -49,7 +49,7 @@ export function splitStockBalances(balances,holdings){
 }
 export function allocation(balances,rates={},detailed=false){
  const categories=detailed
-  ? [['cash','现金存款','#466c59'],['bond','国债','#8e71b5'],['cn','A股','#d15a55'],['us','美股','#437fbd'],['fund','股票（待拆分）','#d2a44d'],['gold','黄金','#b88b24'],['provident','公积金','#a33b72']]
+  ? [['cash','现金存款','#5c796d'],['bond','国债','#74618d'],['cn','A股','#a28143'],['us','美股','#607d9a'],['fund','股票（待拆分）','#8c7a5b'],['gold','黄金','#b8a46d'],['provident','公积金','#a56d60']]
   : [['cash','现金存款','#466c59'],['bond','国债','#8e71b5'],['fund','投资','#d2a44d']];
  const groups=Object.fromEntries(categories.map(([key])=>[key,0]));
  const detailKeys={'A股':'cn','美股':'us','股票（待拆分）':'fund','黄金余额':'gold','公积金':'provident','补充公积金':'provident'};
