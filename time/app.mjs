@@ -3,7 +3,11 @@ const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,
 function hours(minutes) {
   const rounded = Math.round(Math.abs(minutes));
   const sign = minutes < 0 && rounded ? '−' : '';
-  return sign + Math.floor(rounded / 60) + ' h ' + String(rounded % 60).padStart(2, '0') + ' min';
+  const wholeHours = Math.floor(rounded / 60);
+  const remainingMinutes = rounded % 60;
+  if (!wholeHours) return sign + remainingMinutes + ' min';
+  if (!remainingMinutes) return sign + wholeHours + ' h';
+  return sign + wholeHours + ' h ' + String(remainingMinutes).padStart(2, '0') + ' min';
 }
 let state;try{state=JSON.parse(localStorage.getItem('wl-state'))||{db:blank(),pending:{},base:{}};validate(state.db);}catch{throw Error('本地数据异常，请先保留浏览器数据并联系维护者。');}
 let conflictRemote={}; let token=sessionStorage.getItem('wl-token')||localStorage.getItem('wl-token')||'',busy=false;
