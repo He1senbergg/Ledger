@@ -14,19 +14,25 @@ export function createFinanceUI(ctx){
  const forecastFields={salary:'forecastSalary',provident:'forecastProvident',bonus:'forecastBonus',expense:'forecastExpense',big:'forecastBig',rate:'forecastReturn'};
  const rateFormat=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:1,maximumFractionDigits:6});
  const forecastValues=()=>Object.fromEntries(Object.entries(forecastFields).map(([key,id])=>[key,Number($(id)?.value??lastMeta.forecastAssumptions?.[key]??0)]));
- const colors=['#466c59','#d2a44d','#8e71b5','#e48064','#5f91b3','#8ba762','#bc7c9e','#879390'];
  function pie(items,total,label){
-  if(!items.length||total<=0||items.some(i=>i.amount<0))return '<p class="muted">当前没有可绘制的正余额；负值请查看明细。</p>';
-  let angle=-Math.PI/2;const parts=items.filter(i=>i.amount>0),labels=[];
-  const paths=parts.map((v,index)=>{const a=angle,b=angle+v.amount/total*Math.PI*2;angle=b;const x=t=>250+Math.cos(t)*102,y=t=>155+Math.sin(t)*102,mid=(a+b)/2,right=Math.cos(mid)>=0;labels.push({v,index,mid,right,y:155+Math.sin(mid)*130});return b-a>Math.PI*2-.001?`<circle cx="250" cy="155" r="102" fill="${v.color||colors[index%colors.length]}"/>`:`<path d="M250,155 L${x(a)},${y(a)} A102,102 0 ${b-a>Math.PI?1:0},1 ${x(b)},${y(b)} Z" fill="${v.color||colors[index%colors.length]}" stroke="white" stroke-width="2"/>`;});
-  for(const right of [false,true]){const side=labels.filter(l=>l.right===right).sort((a,b)=>a.y-b.y);side.forEach((l,i)=>l.y=Math.max(35,Math.min(263,l.y),i?side[i-1].y+46:0));if(side.at(-1)?.y>273){const shift=side.at(-1).y-273;side.forEach(l=>l.y-=shift);}}
-  const mobileLabels=labels.map(({v,mid,index})=>{const slot=index===0?{x:487,y:60,anchor:'end'}:index===1?{x:250,y:350,anchor:'middle'}:{x:13,y:60,anchor:'start'};const x1=250+Math.cos(mid)*93,y1=175+Math.sin(mid)*93;return `<polyline points="${index===1?`${x1},${y1} 140,292 140,364 360,364`:`${x1},${y1} ${index===0?385:115},${slot.y+9} ${slot.x},${slot.y+9}`}" fill="none" stroke="${v.color||'#81917a'}"/><text x="${slot.x}" y="${slot.y-29}" text-anchor="${slot.anchor}" class="pie-name">${e(v.name)} ${(v.amount/total*100).toFixed(2)}%</text><text x="${slot.x}" y="${slot.y-3}" text-anchor="${slot.anchor}" class="pie-money">${e(money(v.amount))}</text>`;}).join('');
-  const mobile=`<svg class="allocation-svg pie-mobile" viewBox="0 0 500 390" role="img" aria-label="${e(label)}"><g transform="translate(0 20)">${paths.join('')}</g>${mobileLabels}</svg>`;
-  return mobile+`<svg class="allocation-svg pie-desktop" viewBox="0 0 500 310" role="img" aria-label="${e(label)}">${paths.join('')}${labels.map(({v,mid,right,y})=>{const x1=250+Math.cos(mid)*95,y1=155+Math.sin(mid)*95,x2=right?372:128,x3=right?487:13,anchor=right?'end':'start';return `<polyline points="${x1},${y1} ${x2},${y} ${x3},${y}" fill="none" stroke="${v.color||'#81917a'}"/><text x="${x3}" y="${y-18}" text-anchor="${anchor}" class="pie-name">${e(v.name)} ${(v.amount/total*100).toFixed(2)}%</text><text x="${x3}" y="${y-4}" text-anchor="${anchor}" class="pie-money">${e(money(v.amount))}</text>`;}).join('')}</svg>`;
+  const parts=items.filter(item=>item.amount>0);
+  if(!parts.length||total<=0||items.some(item=>item.amount<0))return '<p class="muted">当前没有可绘制的资产分布，请查看金额明细。</p>';
+  let angle=-Math.PI/2;
+  const slices=parts.map(item=>{
+   const title=`<title>${e(item.name)} ${(item.share*100).toFixed(2)}% · ${e(money(item.amount))}</title>`;
+   if(parts.length===1)return `<circle cx="120" cy="120" r="112" fill="${item.color}">${title}</circle>`;
+   const start=angle;
+   angle+=item.amount/total*Math.PI*2;
+   const point=value=>`${120+112*Math.cos(value)},${120+112*Math.sin(value)}`;
+   return `<path d="M120,120 L${point(start)} A112,112 0 ${angle-start>Math.PI?1:0},1 ${point(angle)} Z" fill="${item.color}">${title}</path>`;
+  });
+  return `<svg class="allocation-svg" viewBox="0 0 240 240" role="img" aria-label="${e(label)}">${slices.join('')}</svg>`;
  }
  function accounts(balances,rates){
-  const a=allocation(balances,rates);$('assetAllocation').innerHTML=a.missing?'<p class="muted">等待完整汇率后显示分布。</p>':pie(a.items,a.total,'现金存款、国债、投资分布');
-  $('assetAllocationRows').innerHTML=a.items.map(i=>`<div class="allocation-row"><span><i style="background:${i.color}"></i>${i.name}</span><strong>${a.missing?'—':e(money(i.amount))}</strong><span>${a.missing?'—':(i.share*100).toFixed(2)+'%'}</span></div>`).join('');
+  const a=allocation(balances,rates,true);
+  const items=a.items.filter(item=>item.amount!==0||item.name==='公积金');
+  $('assetAllocation').innerHTML=a.missing?'<p class="muted">等待完整汇率后显示分布。</p>':pie(items,a.total,'资产分布');
+  $('assetAllocationRows').innerHTML=items.map(i=>`<div class="allocation-row"><span><i style="background:${i.color}"></i>${i.name}</span><strong>${a.missing?'—':e(money(i.amount))}</strong><span>${a.missing?'—':(i.share*100).toFixed(2)+'%'}</span></div>`).join('');
  }
  function planning(balances,records,ledger,rates,date){
   const a=allocation(balances,rates);

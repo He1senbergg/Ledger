@@ -3,7 +3,7 @@ import {portfolio,portfolioBefore,marketOf,platformOf,round,buildBreakdown,build
 import {tagCatalog,availableTags,updateTag,toggleTag,changeTags,resolveTags} from './tags.mjs';
 import {createLedgerCache} from './data-store.mjs';
 import {createFinanceUI} from './finance-ui.mjs';
-import {providentEntries,kindLabel,isInvestment,isValuation,assetOf,normalizeTags,inferTags,tagsOf} from './finance.mjs';
+import {providentEntries,splitStockBalances,kindLabel,isInvestment,isValuation,assetOf,normalizeTags,inferTags,tagsOf} from './finance.mjs';
 import {balanceHistory} from './history.mjs';
 function kindColor(kind){kind=kind.replaceAll('投资','理财');return ({'收入':'kind-income','其它':'kind-income','支出':'kind-expense','-':'kind-transfer','理财支出':'kind-investment','国债支出':'kind-investment','理财余额':'kind-balance','国债余额':'kind-balance'})[kind]||'kind-legacy';}
 import {createProjectsUI,mergeProjectMeta} from './projects.mjs';
@@ -71,7 +71,14 @@ function renderOverview(){
  $('monthlyTable').innerHTML=table(['月份','收入','日常支出','日常结余','投资 / 国债净投入','历史净流出（负数为净流入）'],data.map(t=>[t.month,...['income','expense','net','investment','legacyNet'].map(k=>t.legacy&&!t.classified&&k!=='legacyNet'?'—':money(t[k],c))]),true);
 }
 
-function renderAccounts(){const m=accountMonth||latestBalanceMonth();accountMonth=m;const latest=latestBalanceMonth(),months=[...new Set([...(currentLedger().snapshots||[]).filter(s=>s.position==='opening'&&s.month<=latest).map(s=>s.month),...getBalanceHistory().map(p=>p.month)])].sort().reverse();$('balanceMonth').innerHTML=months.map(month=>`<option value="${month}" ${month===m?'selected':''}>${month}</option>`).join('');const bs=accountBalances(currentLedger(),all(),m,accountAsOf);$('accountTitle').textContent=(accountAsOf||m)+' 账户余额';const names={CNY:'人民币',USD:'美元',JPY:'日元',GBP:'英镑',HKD:'港币',EUR:'欧元'};$('currencySummary').hidden=!bs.length;renderConvertedBalance(bs);refreshFx();$('currencyBalances').innerHTML=currencyBalances(bs).map(b=>`<div class="currency-card"><span>${escape(names[b.currency]||b.currency)}总余额 <small>${escape(b.currency)}</small></span><strong>${escape(money(b.amount,b.currency))}</strong>${['USD','JPY'].includes(b.currency)?`<div class="currency-cny" data-currency-cny="${escape(b.currency)}">待汇率</div>`:''}<small>${b.accounts} 个账户合计 · 占比 <b data-currency-share="${escape(b.currency)}">待汇率</b>${b.currency==='CNY'?' · 含投资及国债余额':''}</small></div>`).join('');$('balances').innerHTML=bs.length?bs.map(b=>`<div class="account-line"><span class="account-name">${escape(kindLabel(b.account))}</span><strong class="account-amount">${escape(money(b.amount,b.currency))}</strong><small class="account-source">${escape(b.currency)}</small><span class="account-share" data-account-share="${escape(b.account)}">待汇率</span></div>`).join(''):'<p class="muted">该月份原始记录没有可用的期初余额。流水仍可编辑。</p>';renderBalanceShares(bs);renderBalanceTrend();financeUI.accounts(bs,fxData?.rates);}
+function accountDetailBalances(balances,month){
+ return splitStockBalances(balances,portfolio(all(),accountAsOf||balanceUntil(month)));
+}
+function investmentAssetTotal(date){
+ const balances=accountBalances(currentLedger(),all(),date.slice(0,7),date);
+ return balances.length?convertedBalance(currencyBalances(balances),fxData?.rates).amount:null;
+}
+function renderAccounts(){const m=accountMonth||latestBalanceMonth();accountMonth=m;const latest=latestBalanceMonth(),months=[...new Set([...(currentLedger().snapshots||[]).filter(s=>s.position==='opening'&&s.month<=latest).map(s=>s.month),...getBalanceHistory().map(p=>p.month)])].sort().reverse();$('balanceMonth').innerHTML=months.map(month=>`<option value="${month}" ${month===m?'selected':''}>${month}</option>`).join('');const bs=accountBalances(currentLedger(),all(),m,accountAsOf);$('accountTitle').textContent=(accountAsOf||m)+' 账户余额';const names={CNY:'人民币',USD:'美元',JPY:'日元',GBP:'英镑',HKD:'港币',EUR:'欧元'};$('currencySummary').hidden=!bs.length;renderConvertedBalance(bs);refreshFx();$('currencyBalances').innerHTML=currencyBalances(bs).map(b=>`<div class="currency-card"><span>${escape(names[b.currency]||b.currency)}总余额 <small>${escape(b.currency)}</small></span><strong>${escape(money(b.amount,b.currency))}</strong>${['USD','JPY'].includes(b.currency)?`<div class="currency-cny" data-currency-cny="${escape(b.currency)}">待汇率</div>`:''}<small>${b.accounts} 个账户合计 · 占比 <b data-currency-share="${escape(b.currency)}">待汇率</b>${b.currency==='CNY'?' · 含投资及国债余额':''}</small></div>`).join('');const details=accountDetailBalances(bs,m);$('balances').innerHTML=details.length?details.map(b=>`<div class="account-line"><span class="account-name">${escape(kindLabel(b.account))}</span><strong class="account-amount">${escape(money(b.amount,b.currency))}</strong><small class="account-source">${escape(b.currency)}</small><span class="account-share" data-account-share="${escape(b.account)}">待汇率</span></div>`).join(''):'<p class="muted">该月份原始记录没有可用的期初余额。流水仍可编辑。</p>';renderBalanceShares(bs,details);renderBalanceTrend();financeUI.accounts(details,fxData?.rates);}
 function table(headers,rows,numeric=false){return `<div class="table-wrap"><table><thead><tr>${headers.map((h,i)=>`<th class="${numeric&&i?'number':''}">${escape(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((v,i)=>`<td class="${numeric&&i?'number':''}">${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;}
 function renderImport(){const report=state.ledger.importReport||{months:[],issues:[]};$('importSummary').textContent=`已提取 ${state.ledger.records.filter(r=>r.source).length.toLocaleString()} 笔历史记录，覆盖 ${report.months.length} 个月。原始正负号和来源位置均保留。`;const resolved=state.ledger.meta?.resolvedIssues??[];$('issues').innerHTML=report.issues.filter(i=>!resolved.includes(`${i.file}|${i.sheet}|${i.row}|${i.reason}`)).map(i=>{const record=all().find(r=>r.source?.file===i.file&&r.source?.sheet===i.sheet&&r.source?.row===i.row);return `<div class="issue">${record?`<button class="secondary" data-issue-id="${escape(record.id)}">编辑核对</button>`:''}<strong>${escape(i.reason)}</strong><br>${escape(i.file)} / ${escape(i.sheet)} / 第 ${i.row} 行<br>${escape(i.date||i.value||[i.category,i.description].filter(Boolean).join(' · '))}${!record?' · 原件保留，未生成金额流水':''}</div>`;}).join('')||'<p class="muted">没有待核对事项。</p>';$('importMonths').innerHTML=table(['月份','来源','结构','流水笔数','待核对'],report.months.map(m=>[m.month,m.file,m.layout,m.count,m.unresolved]));}
 let balanceTrendToLatest=true,overviewToLatest=true,accountMonth=null,selectedBalancePoint=null,accountAsOf=null;
@@ -441,15 +448,15 @@ async function refreshFx(force=false){
   if(!response.ok)throw Error('汇率服务返回 '+response.status);
   const rows=await response.json();fxData={...parseRates(rows),fetchedAt:Date.now()};fxError='';
   try{localStorage.setItem('financeledger-fx',JSON.stringify({rows,fetchedAt:fxData.fetchedAt}));}catch{}
- }catch(e){fxError=e.message;}finally{fxBusy=false;if(view==='accounts'){const bs=accountBalances(currentLedger(),all(),accountMonth||latestBalanceMonth(),accountAsOf);renderConvertedBalance(bs);renderBalanceShares(bs);renderBalanceTrend();financeUI.accounts(bs,fxData?.rates);}else if(view==='planning')renderPlanning(false);}
+ }catch(e){fxError=e.message;}finally{fxBusy=false;if(view==='accounts'){const bs=accountBalances(currentLedger(),all(),accountMonth||latestBalanceMonth(),accountAsOf);const details=accountDetailBalances(bs,accountMonth||latestBalanceMonth());renderConvertedBalance(bs);renderBalanceShares(bs,details);renderBalanceTrend();financeUI.accounts(details,fxData?.rates);}else if(view==='planning')renderPlanning(false);else if(view==='investments')renderInvestments(false);}
 }
 $('refreshFx').onclick=()=>refreshFx(true);
-function renderBalanceShares(bs){
+function renderBalanceShares(bs,details){
  const total=convertedBalance(currencyBalances(bs),fxData?.rates).amount;
  const share=b=>{const rate=b.currency==='CNY'?1:fxData?.rates[b.currency];return total!==null&&total>0&&Number.isFinite(rate)?(b.amount*rate/total*100).toFixed(2)+'%':'—';};
  const currencies=currencyBalances(bs);document.querySelectorAll('[data-currency-share]').forEach(el=>{const b=currencies.find(b=>b.currency===el.dataset.currencyShare);el.textContent=b?share(b):'—';});
  document.querySelectorAll('[data-currency-cny]').forEach(el=>{const b=currencies.find(b=>b.currency===el.dataset.currencyCny),amount=b?convertedBalance([b],fxData?.rates).amount:null;el.textContent=amount===null?'（等待汇率）':'(≈'+money(amount).replace('¥','￥')+')';});
- document.querySelectorAll('[data-account-share]').forEach(el=>{const b=bs.find(b=>b.account===el.dataset.accountShare);el.textContent=b?share(b):'—';el.title='按同一参考汇率折合CNY后，占全局CNY余额的比例';});
+ document.querySelectorAll('[data-account-share]').forEach(el=>{const b=details.find(b=>b.account===el.dataset.accountShare);el.textContent=b?share(b):'—';el.title='按同一参考汇率折合CNY后，占全局CNY余额的比例';});
 }
 const projectsUI=createProjectsUI({ledger:currentLedger,state:()=>state,records:()=>currentLedger().records,escape,money,table,toast,download,openRecord:openEditor,schedule:scheduleSync,
  save:async(p,old)=>{await persist(s=>{const key='project:'+p.id,current=s.pendingMeta[key]||s.ledger.meta?.[key];if((current?.version??null)!==(old?.version??null))throw Error('项目已在另一个窗口改变，请重新打开后编辑。');const base=s.pendingMeta[key]?s.pendingMeta[key]._baseVersion:s.ledger.meta?.[key]?.version??null;return {...s,pendingMeta:{...s.pendingMeta,[key]:{...p,_baseVersion:base}}};});},
@@ -483,13 +490,13 @@ for(const id of ['balanceTrendUnit','balanceTrendSpacing'])$(id).onchange=()=>{b
 
 function balanceUntil(m){const latest=all().map(r=>r.date).sort().at(-1)||dayToday(),end=new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5)),0)).toISOString().slice(0,10);return end<latest?end:latest;}
 async function saveFinanceMeta(key,value){await persist(s=>({...s,pendingMeta:{...s.pendingMeta,[key]:value}}));scheduleSync();}
-const financeUI=createFinanceUI({escape,money,table,today:dayToday,toast,saveMeta:saveFinanceMeta,ledger:currentLedger,records:all,openRecord:openEditor,openInvestment,saveBreakdown,history:()=>getBalanceHistory().map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}))});
+const financeUI=createFinanceUI({escape,money,table,today:dayToday,toast,saveMeta:saveFinanceMeta,ledger:currentLedger,records:all,openRecord:openEditor,openInvestment,saveBreakdown,assetTotal:investmentAssetTotal,history:()=>getBalanceHistory().map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}))});
 function renderPlanning(refresh=true){
  const month=latestBalanceMonth(),date=balanceUntil(month);
  financeUI.planning(accountBalances(currentLedger(),all(),month,date),all(),currentLedger(),fxData?.rates,date);
  if(refresh)refreshFx();
 }
-function renderInvestments(){const m=accountMonth||latestBalanceMonth();financeUI.investments(accountBalances(currentLedger(),all(),m,accountAsOf),all(),accountAsOf||balanceUntil(m));}
+function renderInvestments(refresh=true){const m=accountMonth||latestBalanceMonth();financeUI.investments(accountBalances(currentLedger(),all(),m,accountAsOf),all(),accountAsOf||balanceUntil(m));if(refresh)refreshFx();}
 let diagnostics=[];try{diagnostics=JSON.parse(localStorage.getItem('financeledger-diagnostics')||'[]');}catch{}
 function logEvent(event,result,ms=0){diagnostics.push({at:new Date().toISOString(),event,result,durationMs:Math.round(ms),version:'42'});diagnostics=diagnostics.slice(-300);try{localStorage.setItem('financeledger-diagnostics',JSON.stringify(diagnostics));}catch{}}
 window.addEventListener('error',()=>logEvent('script','error'));window.addEventListener('unhandledrejection',()=>logEvent('promise','error'));

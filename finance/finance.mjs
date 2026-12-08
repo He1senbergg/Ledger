@@ -32,10 +32,37 @@ export function tagStats(records,{from,to,currency='CNY',side='expense',tag='',m
   groups.set(primary,(groups.get(primary)||0)+amount);total+=amount;count++;
  }return {total:total/100,count,untagged,early,groups:[...groups].map(([tag,value])=>({tag,amount:value/100})).sort((a,b)=>b.amount-a.amount)};
 }
-export function allocation(balances,rates={}){
- const groups={cash:0,bond:0,fund:0};let missing=false;
- for(const b of balances){const rate=b.currency==='CNY'?1:rates?.[b.currency];if(!Number.isFinite(rate)&&b.amount){missing=true;continue;}const key=b.account==='国债余额'?'bond':['理财余额','投资余额','黄金余额'].includes(b.account)?'fund':'cash';groups[key]+=b.amount*(rate||0);}
- const total=Object.values(groups).reduce((a,b)=>a+b,0);return {missing,total,items:[['cash','现金存款','#466c59'],['bond','国债','#8e71b5'],['fund','投资','#d2a44d']].map(([key,name,color])=>({name,color,amount:groups[key],share:total?groups[key]/total:0}))};
+export function splitStockBalances(balances,holdings){
+ const isStock=balance=>['投资余额','理财余额'].includes(balance.account);
+ const stockAccounts=balances.filter(isStock);
+ const fund=holdings?.groups.find(group=>group.asset==='fund');
+ const cn=holdings?.cards.find(card=>card.asset==='cn')?.value;
+ const us=holdings?.cards.find(card=>card.asset==='us')?.value;
+ return balances.flatMap(balance=>{
+  if(!isStock(balance))return [balance];
+  if(stockAccounts.length===1&&balance.currency==='CNY'&&holdings?.splitDate&&holdings.splitDate===fund?.lastValuation&&
+    Number.isFinite(cn)&&Number.isFinite(us)&&cn>=0&&us>=0&&Math.round((cn+us)*100)===Math.round(balance.amount*100)){
+   return [{...balance,account:'A股',amount:cn},{...balance,account:'美股',amount:us}];
+  }
+  return [stockAccounts.length===1?{...balance,account:'股票（待拆分）'}:balance];
+ });
+}
+export function allocation(balances,rates={},detailed=false){
+ const categories=detailed
+  ? [['cash','现金存款','#466c59'],['bond','国债','#8e71b5'],['cn','A股','#d15a55'],['us','美股','#437fbd'],['fund','股票（待拆分）','#d2a44d'],['gold','黄金','#b88b24'],['provident','公积金','#497e79']]
+  : [['cash','现金存款','#466c59'],['bond','国债','#8e71b5'],['fund','投资','#d2a44d']];
+ const groups=Object.fromEntries(categories.map(([key])=>[key,0]));
+ const detailKeys={'A股':'cn','美股':'us','股票（待拆分）':'fund','黄金余额':'gold','公积金':'provident','补充公积金':'provident'};
+ let missing=false;
+ for(const b of balances){
+  const rate=b.currency==='CNY'?1:rates?.[b.currency];
+  if(!Number.isFinite(rate)&&b.amount){missing=true;continue;}
+  const key=(detailed&&Object.hasOwn(detailKeys,b.account)?detailKeys[b.account]:null)||
+   (b.account==='国债余额'?'bond':['理财余额','投资余额','黄金余额'].includes(b.account)?'fund':'cash');
+  groups[key]+=b.amount*(rate||0);
+ }
+ const total=Object.values(groups).reduce((a,b)=>a+b,0);
+ return {missing,total,items:categories.map(([key,name,color])=>({name,color,amount:groups[key],share:total?groups[key]/total:0}))};
 }
 export function investmentSummary(records,balances,until){
  const rs=records.filter(r=>!r.deleted&&r.date<=until).sort((a,b)=>a.date.localeCompare(b.date)||(a.source?.row??1e9)-(b.source?.row??1e9)||(a.orderAt||a.updatedAt).localeCompare(b.orderAt||b.updatedAt));
