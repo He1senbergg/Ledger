@@ -14,6 +14,7 @@ export function createFinanceUI(ctx){
  const forecastFields={salary:'forecastSalary',provident:'forecastProvident',bonus:'forecastBonus',expense:'forecastExpense',big:'forecastBig',rate:'forecastReturn'};
  const rateFormat=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:1,maximumFractionDigits:6});
  const forecastValues=()=>Object.fromEntries(Object.entries(forecastFields).map(([key,id])=>[key,Number($(id)?.value??lastMeta.forecastAssumptions?.[key]??0)]));
+ const milestones=[['50万',5e5],['100万',1e6],['200万',2e6],['500万',5e6],['1000万',1e7],['2000万',2e7],['5000万',5e7],['1亿',1e8]];
  function pie(items,total,label){
   const parts=items.filter(item=>item.amount>0);
   if(!parts.length||total<=0||items.some(item=>item.amount<0))return '<p class="muted">当前没有可绘制的资产分布，请查看金额明细。</p>';
@@ -80,7 +81,9 @@ export function createFinanceUI(ctx){
   const restricted=Math.min(cash,Math.max(0,provident));
   const positive=[cash-restricted,...a.items.slice(1).map(item=>Math.max(0,item.amount))];
   const available=positive.reduce((sum,value)=>sum+value,0);
-  planningSnapshot={...planningSnapshot,date,total:a.total,allocation:a.items,provident:restricted,
+  const points=(ctx.dailyBalanceHistory?.()||[]).filter(point=>point.date<=date);
+  const realized=milestones.map(([,target])=>points.find(point=>point.amount!==null&&point.amount>=target)?.date);
+  planningSnapshot={...planningSnapshot,date,total:a.total,allocation:a.items,provident:restricted,realized,
    targetWeights:available?positive.slice(0,2).map(value=>value/available*100):[0,0],
    unavailable:!balances.length?'暂无可用的账本余额。':a.missing?'等待完整汇率后计算财富动态平衡。':a.total<0?'账本总余额为负，暂无法预测打平时间。':''};
   renderMilestones();
@@ -89,12 +92,9 @@ export function createFinanceUI(ctx){
   const {salary,provident,bonus,expense,big,rate:annualPercent}=forecastValues();
   const income=salary+provident+bonus/12;
   const monthly=income-expense-big/12,rate=annualPercent/100;
-  const amounts=[['50万',5e5],['100万',1e6],['200万',2e6],['500万',5e6],['1000万',1e7],['2000万',2e7],['5000万',5e7],['1亿',1e8]];
   $('forecastMonthly').textContent=`月均税后收入 ${money(income)}（含月公积金和年终奖折月）；每月新增资产 ${money(monthly)}；年收益假设 ${rateFormat.format(annualPercent)}%。`;
-  const points=(ctx.history?.()||[]).filter(p=>p.date<=dateNow);
-  const realized=amounts.map(([,target])=>points.find(p=>p.amount!==null&&p.amount>=target)?.date);
-  $('milestones').innerHTML=amounts.map(([name,target],index)=>{const hit=realized[index],months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约'+formatMilestoneDuration(months)+'）';}if(amountNow===null)when='暂无可用余额';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'最早记录达标 '+hit:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'% · 距目标 '+money(Math.max(0,target-amountNow))}</small></div>`;}).join('');
-  if(planningSnapshot)wealth.render({...planningSnapshot,saved:{salary,provident,bonus,expense,big,rate:annualPercent},settings:lastMeta.wealthAssumptions,targets:amounts.map(([,target])=>target),realized});
+  $('milestones').innerHTML=milestones.map(([name,target],index)=>{const hit=planningSnapshot?.realized[index],months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约'+formatMilestoneDuration(months)+'）';}if(amountNow===null)when='暂无可用余额';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'最早记录达标 '+hit:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'% · 距目标 '+money(Math.max(0,target-amountNow))}</small></div>`;}).join('');
+  if(planningSnapshot)wealth.render({...planningSnapshot,saved:{salary,provident,bonus,expense,big,rate:annualPercent},settings:lastMeta.wealthAssumptions,targets:milestones.map(([,target])=>target)});
  }
  for(const id of Object.values(forecastFields)){
   const field=$(id);

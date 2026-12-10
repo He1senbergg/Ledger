@@ -490,7 +490,7 @@ for(const id of ['balanceTrendUnit','balanceTrendSpacing'])$(id).onchange=()=>{b
 
 function balanceUntil(m){const latest=all().map(r=>r.date).sort().at(-1)||dayToday(),end=new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5)),0)).toISOString().slice(0,10);return end<latest?end:latest;}
 async function saveFinanceMeta(key,value){await persist(s=>({...s,pendingMeta:{...s.pendingMeta,[key]:value}}));scheduleSync();}
-const financeUI=createFinanceUI({escape,money,table,today:dayToday,toast,saveMeta:saveFinanceMeta,ledger:currentLedger,records:all,openRecord:openEditor,openInvestment,saveBreakdown,assetTotal:investmentAssetTotal,history:()=>getBalanceHistory().map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}))});
+const financeUI=createFinanceUI({escape,money,table,today:dayToday,toast,saveMeta:saveFinanceMeta,ledger:currentLedger,records:all,openRecord:openEditor,openInvestment,saveBreakdown,assetTotal:investmentAssetTotal,dailyBalanceHistory:()=>getBalanceHistory('day').map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}))});
 function renderPlanning(refresh=true){
  const month=latestBalanceMonth(),date=balanceUntil(month);
  financeUI.planning(accountBalances(currentLedger(),all(),month,date),all(),currentLedger(),fxData?.rates,date);
