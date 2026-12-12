@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {portfolio,buildPlatformValuations,plotProfitHistory,seriesNames} from '../finance/investment-engine.mjs';
-import {productRows,checkPrincipal} from '../finance/products.mjs';
+import {valuationRows,checkPrincipal} from '../finance/products.mjs';
 import {validateLedger} from '../finance/core.mjs';
 import {splitStockBalances} from '../finance/finance.mjs';
 import {milestoneDates} from '../finance/finance-ui.mjs';
@@ -12,7 +12,7 @@ function trade(id,market,amount,extra={},day='2025-01-01'){
   amount,updatedAt:id,investment:{market,platform:'支付宝',asset:'fund',action:'buy',...extra}};
 }
 const old=[trade('1','cn',100),trade('2','us',300)];
-const initial=productRows.map(row=>{
+const initial=valuationRows([]).map(row=>{
  const principal=row.platform==='支付宝'?(row.product==='sp500'?200:100):0;
  return {...row,value:principal?principal+(row.product==='sp500'?-10:20):0,
   ...(row.market==='us'?{principal}:{})};
@@ -21,6 +21,41 @@ function valuation(rows,day=date){
  return {...trade('3','cn',0,{},day),...buildPlatformValuations(rows)[0],account:'-'};
 }
 const opened=[...old,valuation(initial)];
+
+test('exchange rows appear per product without changing historical valuations',()=>{
+ const buy=(id,market,product,amount)=>trade(id,market,amount,{product,platform:'场内'},'2025-01-04');
+ const trades=[buy('4','cn','lowVol',50),buy('5','us','sp500',80),buy('6','us','nasdaq100',90)];
+ validateLedger({schema:1,records:[...opened,...trades]});
+ const rowsAt=n=>valuationRows(portfolio([...opened,...trades.slice(0,n)]).productPositions);
+ assert.deepEqual([0,1,2,3].map(n=>rowsAt(n).length),[9,10,11,12]);
+ const before=portfolio([...opened,...trades]);
+ assert.equal(before.overall.buys,620);
+ assert.equal(before.overall.profit,30);
+ const next=before.productPositions.map(({market,platform,product,value})=>({
+  market,platform,product,value:value+(platform==='场内'?5:0)
+ }));
+ const update=valuation(next,'2025-01-05');
+ validateLedger({schema:1,records:[update]});
+ const after=portfolio([...opened,...trades,update]);
+ assert.deepEqual(after.productProfits,{lowVol:25,sp500:-5,nasdaq100:25});
+ assert.equal(after.overall.value,665);
+ assert.deepEqual(after.cards.slice(0,2).map(p=>p.value),[175,490]);
+ assert.equal(after.positions.find(p=>p.market==='us'&&p.platform==='场内').value,180);
+ assert.throws(()=>valuation(next.filter(r=>r.platform!=='博时')),/缺少/);
+});
+
+test('a first exchange buy before the US split carries its original cost only once',()=>{
+ const order=trade('0','us',80,{platform:'场内',product:'sp500'});
+ const before=portfolio([...old,order]);
+ assert.equal(before.productPositions[0].cost,80);
+ assert.equal(before.productProfits.sp500,null);
+ const rows=[...initial,{platform:'场内',market:'us',product:'sp500',principal:80,value:85}];
+ checkPrincipal(rows,before);
+ const result=portfolio([...old,order,valuation(rows)]);
+ assert.equal(result.overall.buys,480);
+ assert.equal(result.productProfits.sp500,-5);
+ assert.equal(result.overall.profit,35);
+});
 
 test('only one contribution to equity, even with two US products at one platform',()=>{
  validateLedger({schema:1,records:opened});

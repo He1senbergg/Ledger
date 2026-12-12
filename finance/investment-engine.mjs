@@ -1,4 +1,4 @@
-import {productNames,productKey,groupProducts} from './products.mjs';
+import {productNames,productKey,groupProducts,exchange} from './products.mjs';
 export const marketNames={cn:'A股',us:'美股',bond:'国债',gold:'黄金'};
 export const seriesNames={total:'总收益',cn:'A股',lowVol:productNames.lowVol,us:'美股',sp500:productNames.sp500,nasdaq100:productNames.nasdaq100,bond:'国债',gold:'黄金'};
 export const marketColors={lowVol:'#983760',sp500:'#008e8a',nasdaq100:'#b56634',total:'#203f36',cn:'#d15a55',us:'#437fbd',bond:'#8e71b5',gold:'#b88b24'};
@@ -25,6 +25,9 @@ function engine(){
      products.set(key,{...fresh(),...row,first:date,buys:row.principal,cost:row.principal});
     }
     if(!productStart)continue;
+    if(!products.has(key) && row.market==='us' && row.platform===exchange){
+     products.set(key,{...fresh(),...row,first:date});
+    }
     if(!products.has(key) && row.market==='cn'){
      const prior=positions.get(positionKey('cn',row.platform));
      products.set(key,{...fresh(),...prior,...row});
@@ -34,7 +37,8 @@ function engine(){
    }
    return;
   }
-  if(!productStart || !['cn','us'].includes(market))return;
+  if(!['cn','us'].includes(market))return;
+  if(!productStart && platform!==exchange)return;
   if(action==='valuation'){
    // A total from an older client cannot be allocated to the two US products.
    for(const p of products.values()){
@@ -43,7 +47,11 @@ function engine(){
    return;
   }
   const product=i.product || (market==='cn'?'lowVol':null);
-  const p=products.get(productKey({product,platform}));
+  const key=productKey({product,platform});
+  if(platform===exchange && product && action==='buy' && !products.has(key)){
+   products.set(key,{...fresh(),market,platform,product,first:date});
+  }
+  const p=products.get(key);
   if(!p)return;
   if(action==='buy'){
    p.buys=round(p.buys+amount);

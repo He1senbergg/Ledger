@@ -1,4 +1,4 @@
-import {productNames,productRows,productKey,platformName,checkPrincipal} from './products.mjs';
+import {productNames,productRows,productKey,platformName,checkPrincipal,exchange} from './products.mjs';
 import {localBridgeOrigin,authHeaders,readLedgerEnvelope} from './sync-transport.mjs';
 import {portfolio,portfolioBefore,marketOf,platformOf,round,buildPlatformValuations} from './investment-engine.mjs';
 import {tagCatalog,availableTags,updateTag,toggleTag,changeTags,resolveTags} from './tags.mjs';
@@ -113,16 +113,19 @@ function prepareTrade(r,old,f){
  let target=combined;
  if(market){
   const product=f.investmentProduct.value;
+  if(platform===exchange && !before.productStart && action!=='buy')
+   throw Error('请先记录场内买入，并在「更新全部持仓估值」中完成首次拆分。');
   if(before.productStart){
    if(!product)throw Error('请选择具体投资标的。');
    i.product=product;
    target=before.productPositions.find(p=>p.key===productKey(i));
-   if(!target)throw Error('请检查标的与平台。');
+   if(!target && (platform!==exchange || action!=='buy'))
+    throw Error(platform===exchange?'请先记录该标的的场内买入，再更新市值、卖出或分红。':'请检查标的与平台。');
   }else if(market==='us' && (!old||product)){
    if(!product)throw Error('请选择标普500或纳斯达克100。');
    if(action!=='buy')throw Error('请先在投资收益 → 更新全部持仓估值中完成首次美股拆分。');
    i.product=product;
-  }else if(market==='cn' && !old)i.product='lowVol';
+  }else if(market==='cn' && (!old||platform===exchange))i.product='lowVol';
  }
  if(action==='valuation'&&market){
   if(before.unallocated||target?.value==null)throw Error('请先到投资收益 → 更新全部持仓估值，完整建立各平台估值。');
@@ -598,6 +601,11 @@ $('recordForm').elements.kind.addEventListener('change',()=>{const f=$('recordFo
 function productOptions(){
  const f=$('recordForm').elements, market=f.investmentAsset.value, input=f.investmentProduct;
  const stock=['cn','us'].includes(market);
+ const option=[...f.investmentPlatform.options].find(o=>o.value===exchange);
+ if(option){
+  option.hidden=option.disabled=!stock;
+  if(!stock && option.selected)f.investmentPlatform.value='';
+ }
  $('productField').hidden=!stock;
  if(!stock)return;
  const previous=input.value;
@@ -619,7 +627,11 @@ function investmentHint(){
 function investmentActionChanged(){const f=$('recordForm'),asset=f.elements.investmentAsset.value;f.elements.kind.value=asset==='bond'?(f.elements.investmentAction.value==='valuation'?'国债余额':'国债支出'):(f.elements.investmentAction.value==='valuation'?'投资余额':'投资支出');hint();investmentHint();}
 $('recordForm').elements.investmentAction.onchange=investmentActionChanged;$('recordForm').elements.investmentAsset.onchange=investmentActionChanged;$('recordForm').elements.kind.addEventListener('change',()=>{const f=$('recordForm'),kind=f.elements.kind.value;if(['投资余额','国债余额'].includes(kind))f.elements.investmentAction.value='valuation';else if(['投资支出','国债支出'].includes(kind)&&f.elements.investmentAction.value==='valuation')f.elements.investmentAction.value='buy';if(kind.startsWith('国债'))f.elements.investmentAsset.value='bond';else if(kind.startsWith('投资')&&f.elements.investmentAsset.value==='bond')f.elements.investmentAsset.value='us';investmentHint();});
 
-function platformOptions(value=''){const input=$('recordForm').elements.investmentPlatform;input.innerHTML='<option value="">请选择平台</option>'+[...new Set(['博时','支付宝','微众','中行',...(value?[value]:[])])].map(p=>`<option value="${escape(p)}">${escape(platformName(p))}</option>`).join('');input.value=value;}
+function platformOptions(value=''){const input=$('recordForm').elements.investmentPlatform;input.innerHTML='<option value="">请选择平台</option>'+[...new Set(['博时','支付宝','微众',exchange,'中行',...(value?[value]:[])])].map(p=>`<option value="${escape(p)}">${escape(platformName(p))}</option>`).join('');input.value=value;}
+$('recordForm').elements.investmentPlatform.onchange=ev=>{
+ const category=$('recordForm').elements.category;
+ if(!category.value||[...ev.target.options].some(option=>option.value===category.value))category.value=ev.target.value;
+};
 function renderEditorOptions(){renderFilterOptions();}
 
 let optionsRecords,optionsMeta;
@@ -661,6 +673,8 @@ async function saveBreakdown(date,rows,old=null){if(!date)throw Error('请选择
  if(products){
   const opening=products.some(p=>p.principal!==undefined);
   const before=portfolioBefore(all(),old,date);
+  if(before.productPositions.some(p=>p.platform===exchange && !products.some(row=>productKey(row)===p.key)))
+   throw Error('账本新增了场内持仓，请重新打开估值并核对。');
   if(opening){
    if(all().some(r=>r.id!==old?.id&&r.investment?.products?.some(p=>p.principal!==undefined)))
     throw Error('账本已有首次拆分，请选择该日或之后的日期，重新打开估值。');

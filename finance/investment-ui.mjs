@@ -1,4 +1,4 @@
-import {productRows,productNames,productKey,platformName} from './products.mjs';
+import {valuationRows,productNames,productKey,platformName} from './products.mjs';
 import {createInvestmentEventIndex,eventAction,eventAsset,actionNames} from './investment-events.mjs';
 import {portfolio,portfolioBefore,plotProfitHistory,seriesNames,marketNames,marketColors,platformOf,positionKey,round} from './investment-engine.mjs';
 export function createInvestmentUI(ctx){
@@ -13,7 +13,10 @@ export function createInvestmentUI(ctx){
   $('investmentUnallocated').hidden=!result.unallocated;$('investmentUnallocated').textContent=`股票合计 ${money(result.unallocated)}：部分持仓缺少A股/美股拆分，仍完整计入整体。分项收益暂不完整；请更新平台拆分估值。`;
   const defaults=[['cn','博时'],['us','博时'],['us','支付宝'],['us','微众'],['bond','支付宝'],['gold','中行']],map=new Map(result.positions.map(p=>[p.key,p]));for(const [market,platform]of defaults)if(!map.has(positionKey(market,platform)))map.set(positionKey(market,platform),{market,platform,key:positionKey(market,platform),value:null,buys:0,sells:0,distributed:0,profit:null,lastValuation:null});
   const displayed=[...map.values()].filter(p=>p.platform!=='历史合并'&&(!result.productStart||!['cn','us'].includes(p.market)));
-  if(result.productStart)displayed.unshift(...result.productPositions);
+  if(result.productStart){
+   const positions=new Map(result.productPositions.map(p=>[p.key,p]));
+   displayed.unshift(...valuationRows(result.productPositions).map(row=>positions.get(productKey(row))).filter(Boolean));
+  }
   $('investmentPlatforms').innerHTML=displayed.map(p=>`<article class="platform-position"><div><h4>${e(platformName(p.platform))} · ${e(productNames[p.product]||marketNames[p.market]||'A股＋美股（待拆）')}</h4><span>持仓 ${amount(p.value)} · 占总资产 ${share(p.value)} · 累计买入 ${amount(p.buys)}</span><small>收益 ${amount(p.profit)} · 收益率 ${p.roi===null||p.roi===undefined?'—':(p.roi*100).toFixed(2)+'%'}${p.lastValuation?' · 最近估值 '+p.lastValuation:''}</small></div><div class="position-actions">${['cn','us','bond','gold'].includes(p.market)?[['buy','买入'],['sell','卖出'],['valuation','更新估值'],['dividend','分红']].map(([action,label])=>`<button type="button" class="secondary" data-product="${e(p.product||'')}" data-position-market="${p.market}" data-position-platform="${e(p.platform)}" data-position-action="${action}">${label}</button>`).join(''):'<span class="muted">请用平台拆分估值补齐分类</span>'}</div></article>`).join('');
   renderEvents();
   if(!$('profitFrom').value)$('profitFrom').value=result.cards.map(c=>c.first).filter(Boolean).sort()[0]||date;if(!$('profitTo').value)$('profitTo').value=date;renderCurve();
@@ -70,11 +73,11 @@ export function createInvestmentUI(ctx){
  function drawProducts(snapshot,source){
   const opening=source?source.some(r=>r.principal!==undefined):!snapshot.productStart;
   const held=source||snapshot.productPositions;
-  splitRows=productRows.filter(r=>!editingSplit||r.product).map(row=>{
+  splitRows=valuationRows(held).filter(r=>!editingSplit||r.product).map(row=>{
    const match=held.find(p=>productKey(p)===productKey(row));
    const previous=snapshot.positions.find(p=>p.market===row.market&&p.platform===row.platform);
    const value=match?match.value:(row.market==='us'?null:previous?.value);
-   return {...row,value:value??'',...(row.market==='us'&&opening?{principal:match?.principal??''}:{})};
+   return {...row,value:value??'',...(row.market==='us'&&opening?{principal:match?.principal??match?.cost??''}:{})};
   });
   const field=(label,key,val)=>`<input type="number" data-${key} aria-label="${label}" min="0" step="0.01" inputmode="decimal" required value="${e(val)}" placeholder="无持仓填 0">`;
   $('splitRows').innerHTML=Object.entries({...productNames,bond:'国债'}).map(([key,name])=>{
@@ -87,6 +90,7 @@ export function createInvestmentUI(ctx){
    }).join('')}</section>`;
   }).join('')+'<p class="muted small" id="splitTotals" aria-live="polite"></p>';
   $('splitHelp').textContent=opening?'首次拆分请填同一天的美股本金和市值。本金只用于分配已有持仓，不会再扣现金。无持仓填 0。':'已带入上次持仓，按估值日修改市值即可。买卖和分红请单独记账。';
+  $('splitHelp').textContent+=' 场内买入请在「＋ 平台 / 投资记录」中选择「场内」，保存后自动显示该标的的估值行。';
   const us=snapshot.cards.find(c=>c.asset==='us');
   $('splitReference').textContent=`账本美股本金 ${us.cost===null?'待补':money(us.cost)} · 上次市值 ${us.value===null?'待补':money(us.value)} · 国债 ${money(snapshot.groups.find(g=>g.asset==='bond').value)}`;
   function totals(){
