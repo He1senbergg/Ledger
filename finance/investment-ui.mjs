@@ -47,12 +47,90 @@ export function createInvestmentUI(ctx){
  for(const id of ['investmentEventNext','investmentEventNextBottom'])$(id).onclick=()=>changeEventPage(eventPage+1);
  $('investmentEventPage').onchange=()=>changeEventPage(Number($('investmentEventPage').value));
  $('investmentDate').onchange=()=>{selectedAsOf=$('investmentDate').value;if(selectedAsOf){$('profitTo').value=selectedAsOf;render(records,selectedAsOf);}};
- function renderCurve(){if(!records.length)return;const from=$('profitFrom').value,to=$('profitTo').value,unit=$('profitUnit').value,mode=$('profitMode').value,spacing=Number($('profitSpacing').value),key=[from,to,unit].join('|');if(!from||!to||from>to){$('profitChart').innerHTML='<p class="notice">请选择有效的起止日期。</p>';$('profitDetail').hidden=true;return;}const end=to>asOf?asOf:to;const series=mode==='multi'?Object.keys(seriesNames):[mode];points=plotProfitHistory(records,{from,to:end,unit},series);if(curveKey!==key){scrollLatest=true;selection=null;curveKey=key;}const names=seriesNames,values=points.flatMap(p=>series.map(k=>p[k]).filter(v=>v!==null)),min=Math.min(0,...values),max=Math.max(1,...values),span=Math.max(1,max-min),width=Math.max($('profitScroll').clientWidth||320,80+Math.max(1,points.length-1)*spacing),height=spacing<25?325:spacing<50?290:255,x=i=>points.length===1?width/2:40+i*(width-80)/Math.max(1,points.length-1),y=v=>200-(v-min)/span*170;
-  $('profitLegend').innerHTML=series.map(k=>`<span style="color:${marketColors[k]}">● ${names[k]}</span>`).join('');$('profitNote').textContent='累计收益金额（CNY）：从首笔投资开始绘制，真实零收益保留；缺少估值时在左右已知值之间按日期补线，末尾沿用上次金额。补齐值仅用于绘图，不改变实际收益统计。红利低波与 A 股重合时以虚线叠加，标普500、纳斯达克100 从首次拆分日开始。';
-  $('profitChart').innerHTML=points.length?`<svg width="${width}" height="${height}" role="img" aria-label="投资累计收益曲线"><line x1="40" x2="${width-40}" y1="${y(0)}" y2="${y(0)}" stroke="#e3d5d2"/>${series.map(k=>{let path='',segment=[];const flush=()=>{if(segment.length)path+=`<polyline points="${segment.join(' ')}" fill="none" stroke="${marketColors[k]}" stroke-width="2.5" ${k==='lowVol'&&mode==='multi'?'stroke-dasharray="5 5"':''}/>`;segment=[];};points.forEach((p,i)=>{if(p[k]===null)flush();else segment.push(x(i)+','+y(p[k]));});flush();return path;}).join('')}${points.map((p,i)=>`<g tabindex="0" role="button" data-profit-index="${i}" aria-label="${p.key} ${series.map(k=>names[k]+' '+(p[k]===null?(p.states?.[k]==='not-started'?'尚无投资记录':'待拆分'):money(p[k]))).join('，')}"><rect x="${x(i)-Math.max(4,spacing/2)}" y="15" width="${Math.max(8,spacing)}" height="195" fill="transparent"/>${series.filter(k=>p[k]!==null).map(k=>`<circle cx="${x(i)}" cy="${y(p[k])}" r="${spacing<25?2.5:4}" fill="${marketColors[k]}"/>`).join('')}<text x="${x(i)}" y="229" text-anchor="${spacing<50?'end':'middle'}" ${spacing<50?`transform="rotate(${spacing<25?-90:-50} ${x(i)} 229)"`:''} font-size="11" fill="#826e69">${p.key}</text></g>`).join('')}</svg>`:'<p class="muted">所选区间暂无可绘制的收益记录：尚未开始投资，或缺少可靠的拆分估值。</p>';
-  $('profitDetail').hidden=true;if(scrollLatest){requestAnimationFrame(()=>{$('profitScroll').scrollLeft=$('profitScroll').scrollWidth;});scrollLatest=false;}
+ const allSeries=Object.keys(seriesNames),choiceKey='financeledger-profit-series';
+ const choices=$('profitChoices'),scroll=$('profitScroll');
+ let series=['total'],customSeries=null,anchor=null;
+ try{
+  const saved=JSON.parse(localStorage.getItem(choiceKey));
+  if(Array.isArray(saved)){
+   const valid=allSeries.filter(k=>saved.includes(k));
+   if(valid.length||!saved.length)customSeries=valid;
+  }
+ }catch{} // The chart also works without browser storage.
+ choices.innerHTML=allSeries.map(k=>`<button type="button" data-series="${k}" style="--series-color:${marketColors[k]}">${seriesNames[k]}</button>`).join('');
+ function renderLegend(mode){
+  const custom=mode==='custom';
+  choices.hidden=!custom;
+  $('profitLegend').hidden=custom;
+  if(custom){
+   customSeries??=series;
+   series=customSeries;
+   for(const button of choices.children)button.setAttribute('aria-pressed',series.includes(button.dataset.series));
+  }else{
+   series=mode==='multi'?allSeries:[mode];
+   $('profitLegend').innerHTML=series.map(k=>`<span style="color:${marketColors[k]}">● ${seriesNames[k]}</span>`).join('');
+  }
  }
- function showPoint(ev){const b=ev.target.closest('[data-profit-index]');if(!b)return;const p=points[Number(b.dataset.profitIndex)];selection=p.key;$('profitDetail').textContent=`${p.date}：${Object.entries(seriesNames).map(([key,name])=>name+' '+(p[key]===null?(p.states?.[key]==='not-started'?'尚无投资记录':'待补拆分估值'):money(p[key])+(p.filled?.[key]?'（绘图补齐）':''))).join(' / ')}`;$('profitDetail').hidden=false;}
+ choices.onclick=ev=>{
+  const button=ev.target.closest('[data-series]');
+  if(!button)return;
+  const key=button.dataset.series;
+  customSeries=series.includes(key)
+   ?series.filter(k=>k!==key)
+   :allSeries.filter(k=>k===key||series.includes(k));
+  try{localStorage.setItem(choiceKey,JSON.stringify(customSeries));}catch{}
+  // Different start dates can insert or remove points before the visible window.
+  if(points.length&&scroll.scrollWidth>scroll.clientWidth){
+   const spacing=Number($('profitSpacing').value);
+   const index=Math.min(points.length-1,Math.round(scroll.scrollLeft/spacing));
+   anchor={date:points[index].date,offset:scroll.scrollLeft-index*spacing};
+  }
+  renderCurve();
+ };
+ function renderCurve(){
+  const from=$('profitFrom').value,to=$('profitTo').value,unit=$('profitUnit').value,mode=$('profitMode').value;
+  const spacing=Number($('profitSpacing').value),key=[from,to,unit].join('|');
+  renderLegend(mode);
+  $('profitDetail').hidden=true;
+  if(scrollLatest||curveKey!==key){scrollLatest=true;selection=null;curveKey=key;anchor=null;}
+  if(!series.length||!records.length||!from||!to||from>to){
+   points=[];
+   const message=!series.length?'请选择至少一条收益曲线。':!records.length?'暂无投资记录。':'请选择有效的起止日期。';
+   $('profitChart').innerHTML=`<p class="muted">${message}</p>`;
+   return;
+  }
+  const end=to>asOf?asOf:to;
+  points=plotProfitHistory(records,{from,to:end,unit},series);
+  const names=seriesNames,values=points.flatMap(p=>series.map(k=>p[k]).filter(v=>v!==null));
+  const min=Math.min(0,...values),max=Math.max(1,...values),span=Math.max(1,max-min);
+  const width=Math.max(scroll.clientWidth||320,80+Math.max(1,points.length-1)*spacing),height=spacing<25?325:spacing<50?290:255;
+  const x=i=>points.length===1?width/2:40+i*(width-80)/Math.max(1,points.length-1),y=v=>200-(v-min)/span*170;
+  $('profitNote').textContent='累计收益金额（CNY）：从首笔投资开始绘制，真实零收益保留；缺少估值时在左右已知值之间按日期补线，末尾沿用上次金额。补齐值仅用于绘图，不改变实际收益统计。红利低波与 A 股重合时以虚线叠加，标普500、纳斯达克100 从首次拆分日开始。';
+  $('profitChart').innerHTML=points.length?`<svg width="${width}" height="${height}" role="img" aria-label="投资累计收益曲线"><line x1="40" x2="${width-40}" y1="${y(0)}" y2="${y(0)}" stroke="#e3d5d2"/>${series.map(k=>{let path='',segment=[];const flush=()=>{if(segment.length)path+=`<polyline points="${segment.join(' ')}" fill="none" stroke="${marketColors[k]}" stroke-width="2.5" ${k==='lowVol'&&series.includes('cn')?'stroke-dasharray="5 5"':''}/>`;segment=[];};points.forEach((p,i)=>{if(p[k]===null)flush();else segment.push(x(i)+','+y(p[k]));});flush();return path;}).join('')}${points.map((p,i)=>`<g tabindex="0" role="button" data-profit-index="${i}" aria-label="${p.key} ${series.map(k=>names[k]+' '+(p[k]===null?(p.states?.[k]==='not-started'?'尚无投资记录':'待拆分'):money(p[k]))).join('，')}"><rect x="${x(i)-Math.max(4,spacing/2)}" y="15" width="${Math.max(8,spacing)}" height="195" fill="transparent"/>${series.filter(k=>p[k]!==null).map(k=>`<circle cx="${x(i)}" cy="${y(p[k])}" r="${spacing<25?2.5:4}" fill="${marketColors[k]}"/>`).join('')}<text x="${x(i)}" y="229" text-anchor="${spacing<50?'end':'middle'}" ${spacing<50?`transform="rotate(${spacing<25?-90:-50} ${x(i)} 229)"`:''} font-size="11" fill="#826e69">${p.key}</text></g>`).join('')}</svg>`:'<p class="muted">所选区间暂无可绘制的收益记录：尚未开始投资，或缺少可靠的拆分估值。</p>';
+  if(scrollLatest){
+   scroll.scrollLeft=scroll.scrollWidth;
+   scrollLatest=false;
+  }else if(anchor&&points.length&&scroll.scrollWidth>scroll.clientWidth){
+   const index=points.findIndex(p=>p.date>=anchor.date);
+   scroll.scrollLeft=index<0?scroll.scrollWidth:index*spacing+anchor.offset;
+   anchor=null;
+  }
+ }
+ function showPoint(ev){
+  const b=ev.target.closest('[data-profit-index]');
+  if(!b)return;
+  const p=points[Number(b.dataset.profitIndex)];
+  selection=p.key;
+  const keys=$('profitMode').value==='custom'?series:allSeries;
+  const details=keys.map(key=>{
+   const value=p[key]===null
+    ?(p.states?.[key]==='not-started'?'尚无投资记录':'待补拆分估值')
+    :money(p[key])+(p.filled?.[key]?'（绘图补齐）':'');
+   return seriesNames[key]+' '+value;
+  });
+  $('profitDetail').textContent=`${p.date}：${details.join(' / ')}`;
+  $('profitDetail').hidden=false;
+ }
  $('profitChart').onclick=showPoint;$('profitChart').onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();showPoint(ev);}if(ev.key==='Escape')$('profitDetail').hidden=true;};document.addEventListener('click',ev=>{if(!ev.target.closest('#profitChart')){selection=null;$('profitDetail').hidden=true;}});
  for(const id of ['profitFrom','profitTo','profitMode','profitUnit','profitSpacing'])$(id).onchange=()=>{scrollLatest=true;renderCurve();};let lastWidth=0;new ResizeObserver(()=>{const width=$('profitScroll').clientWidth;if(width&&width!==lastWidth){lastWidth=width;renderCurve();}}).observe($('profitScroll'));
  $('investmentCards').onclick=ev=>{const b=ev.target.closest('[data-quick-market]');if(b)openAction(b.dataset.quickMarket,b.dataset.quickMarket==='gold'?'中行':b.dataset.quickMarket==='bond'?'支付宝':'博时','buy');};

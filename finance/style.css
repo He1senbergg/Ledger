@@ -147,3 +147,11 @@ html[data-finance-restoring] #ledgerView{display:none}html[data-finance-restorin
  .valuation-line.with-cost{grid-template-columns:78px repeat(2,minmax(0,1fr))}
  .valuation-line input{padding-inline:4px;font-size:14px}
 }
+
+#profitChoices{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+#profitChoices button{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;min-height:36px;margin:0;border:1px solid var(--line);border-radius:20px;background:white;color:var(--muted);font-size:13px}
+#profitChoices button::before{content:"";width:14px;height:14px;border:1px solid #bbaea6;border-radius:4px;font-size:12px;line-height:14px;color:white}
+#profitChoices button[aria-pressed="true"]{border-color:var(--series-color);background:color-mix(in srgb,var(--series-color) 9%,white);color:#382821}
+#profitChoices button[aria-pressed="true"]::before{content:"✓";border-color:var(--series-color);background:var(--series-color)}
+@media(hover:hover){#profitChoices button:hover{border-color:var(--series-color)}}
+@media(max-width:640px){#profitChoices button{min-height:40px;padding:7px 10px}}

@@ -92,6 +92,22 @@ test('daily and monthly charts preserve old US history and never backfill the ne
  }
 });
 
+test('custom curves start at the first selected investment and keep each series independent',()=>{
+ for(const unit of ['day','month','year']){
+  const options={from:'2025-01-01',to:'2025-02-01',unit};
+  const funds=['sp500','nasdaq100'];
+  const selected=plotProfitHistory(opened,options,funds);
+  assert.equal(selected[0].date,date);
+  const combined=plotProfitHistory(opened,options,['us',...funds]);
+  assert.equal(combined[0].date,options.from);
+  assert.equal(combined[0].sp500,null);
+  assert.equal(combined[0].nasdaq100,null);
+  assert.deepEqual(combined.filter(p=>p.date>=date),selected);
+  assert.equal(combined.at(-1).us,10);
+  assert.equal(combined.at(-1).total,30);
+ }
+});
+
 test('a sale, dividend and buy affect only the specified product',()=>{
  const trades=[
   trade('4','us',-210,{action:'sell',product:'sp500',closed:true,costSold:200,productRemainingValue:0,positionRemainingValue:120,remainingValue:240},date),
