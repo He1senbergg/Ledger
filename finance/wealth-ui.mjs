@@ -162,7 +162,7 @@ export function createWealthUI(root, saveSettings) {
       const historicalDate = snapshot.realized[index];
       const nominalMonth = configuredNominalBalances.findIndex(balance => balance >= target);
       const realMonth = realBalances.findIndex(balance => balance >= target);
-      const originalDate = historicalDate ? '最早记录 ' + historicalDate
+      const originalDate = historicalDate ? '首次达标 ' + historicalDate
         : originalMonth === null ? '100 年内未达到' : milestoneDate(originalMonth);
       const originalReachedDate = historicalDate ?? (originalMonth === null ? null : dateAt(originalMonth));
       const nominalReachedDate = nominalMonth < 0 ? null : dateAt(nominalMonth);

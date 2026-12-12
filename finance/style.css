@@ -77,7 +77,7 @@ main,main>section,.panel,.form-grid,.form-grid>*,.metrics,.metrics>*,.project-ca
 
 .tag-picker .tag-choice.tag-chosen{background:#963e32;color:#fff;border-color:#963e32;font-weight:750}.batch-toolbar,.batch-toolbar #batchActions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.batch-toolbar [hidden]{display:none!important}.batch-selectable.bulk-selected{background:#efe1de;box-shadow:inset 4px 0 #5f382e}.bulk-selectable .row-icon{font-size:24px}#bulkTagEditor{width:min(760px,94vw);max-height:90vh;overflow:auto}#bulkTagForm label{display:block;margin:12px 0}#bulkTagForm input,#bulkTagForm select{width:100%}#bulkPreview{overflow-wrap:anywhere;line-height:1.8}#bulkError{color:#bc3434}
 
-.investment-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}.platform-position{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid #e6dddb}.platform-position h4{margin:0 0 8px}.platform-position small{display:block;margin-top:6px;color:#826e69}.position-actions{display:flex;gap:6px;flex-wrap:wrap}.position-actions button{padding:8px 12px}.split-row{display:grid;grid-template-columns:85px minmax(0,1fr) minmax(100px,1fr) 36px;gap:8px;margin:12px 0}.split-row input,.split-row select{width:100%;min-width:0}.split-row button{padding:4px}#splitEditor{width:min(800px,94vw);max-height:90vh;overflow:auto}#splitError{color:#b32d36}#profitChart{min-width:0}#profitLegend{display:flex;flex-wrap:wrap;gap:16px}[data-sell-only][hidden]{display:none} @media(max-width:600px){.platform-position{align-items:flex-start;flex-direction:column}.split-row{grid-template-columns:80px minmax(0,1fr) 36px}.split-row [data-value]{grid-column:1 / 3}.split-row button{grid-column:3;grid-row:auto}}
+.investment-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}.platform-position{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid #e6dddb}.platform-position h4{margin:0 0 8px}.platform-position small{display:block;margin-top:6px;color:#826e69}.position-actions{display:flex;gap:6px;flex-wrap:wrap}.position-actions button{padding:8px 12px}.split-row{display:grid;grid-template-columns:85px minmax(0,1fr) minmax(100px,1fr) 36px;gap:8px;margin:12px 0}.split-row input,.split-row select{width:100%;min-width:0}.split-row button{padding:4px}#splitEditor{width:min(800px,94vw);max-height:90vh;overflow:auto}#tradeError,#splitError{color:#b32d36}#profitChart{min-width:0}#profitLegend{display:flex;flex-wrap:wrap;gap:16px}[data-sell-only][hidden]{display:none} @media(max-width:600px){.platform-position{align-items:flex-start;flex-direction:column}.split-row{grid-template-columns:80px minmax(0,1fr) 36px}.split-row [data-value]{grid-column:1 / 3}.split-row button{grid-column:3;grid-row:auto}}
 
 .split-value{display:block;min-width:0}.split-value small{display:block;font-size:11px;color:#826e69;margin-bottom:4px}.split-row{align-items:center}@media(max-width:600px){.split-value{grid-column:1 / 3}.split-row [data-value]{grid-column:auto}}
 
@@ -134,3 +134,16 @@ main,main>section,.panel,.form-grid,.form-grid>*,.metrics,.metrics>*,.project-ca
 #wealth-balance .wealth-faq details p{margin:8px 0 0;font-size:13px;line-height:1.65}
 #wealth-balance .wealth-milestone-delta{display:block;margin-top:3px;white-space:nowrap}
 html[data-finance-restoring] #ledgerView{display:none}html[data-finance-restoring] #subtitle{min-height:1lh}
+
+.valuation-group{border-top:1px solid var(--line,#ead7d0);padding:12px 0}
+.valuation-line{display:grid;align-items:center;grid-template-columns:minmax(74px,1fr) minmax(0,2fr);gap:10px}
+.valuation-line.with-cost{grid-template-columns:minmax(100px,1fr) repeat(2,minmax(0,1fr))}
+.valuation-line+.valuation-line{margin-top:7px}
+.valuation-line small{color:var(--muted,#826e69)}
+.valuation-line input{width:100%;min-width:0}
+#splitTotals{font-variant-numeric:tabular-nums}
+@media(max-width:520px){
+ .valuation-line{gap:5px;font-size:13px}
+ .valuation-line.with-cost{grid-template-columns:78px repeat(2,minmax(0,1fr))}
+ .valuation-line input{padding-inline:4px;font-size:14px}
+}

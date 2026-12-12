@@ -7,6 +7,25 @@ function formatMilestoneDuration(months){
  const years=Math.floor(months/12);
  return (years ? years+'年' : '')+months%12+'月';
 }
+export function milestoneDates(targets,meta,until,history) {
+ const additions={};
+ const realized=targets.map(target=>{
+  const saved=meta['milestone:'+target];
+  return typeof saved==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(saved)?saved:null;
+ });
+ let next=realized.indexOf(null);
+ if(next<0)return {realized,additions};
+ // Targets and dates are ascending. Never freeze a later date across a missing FX quote.
+ for(const point of history()){
+  if(point.date>until || !Number.isFinite(point.amount))break;
+  while(next>=0 && point.amount>=targets[next]){
+   realized[next]=additions['milestone:'+targets[next]]=point.date;
+   next=realized.indexOf(null,next+1);
+  }
+  if(next<0)break;
+ }
+ return {realized,additions};
+}
 export function createFinanceUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let baselineKey='',amountNow=null,dateNow='',lastMeta={},planningSnapshot;
@@ -81,8 +100,9 @@ export function createFinanceUI(ctx){
   const restricted=Math.min(cash,Math.max(0,provident));
   const positive=[cash-restricted,...a.items.slice(1).map(item=>Math.max(0,item.amount))];
   const available=positive.reduce((sum,value)=>sum+value,0);
-  const points=(ctx.dailyBalanceHistory?.()||[]).filter(point=>point.date<=date);
-  const realized=milestones.map(([,target])=>points.find(point=>point.amount!==null&&point.amount>=target)?.date);
+  const today=ctx.today();
+  const {realized,additions}=milestoneDates(milestones.map(([,target])=>target),lastMeta,date<today?date:today,ctx.dailyBalanceHistory);
+  if(Object.keys(additions).length)ctx.saveMilestones(additions);
   planningSnapshot={...planningSnapshot,date,total:a.total,allocation:a.items,provident:restricted,realized,
    targetWeights:available?positive.slice(0,2).map(value=>value/available*100):[0,0],
    unavailable:!balances.length?'暂无可用的账本余额。':a.missing?'等待完整汇率后计算财富动态平衡。':a.total<0?'账本总余额为负，暂无法预测打平时间。':''};
@@ -93,7 +113,7 @@ export function createFinanceUI(ctx){
   const income=salary+provident+bonus/12;
   const monthly=income-expense-big/12,rate=annualPercent/100;
   $('forecastMonthly').textContent=`月均税后收入 ${money(income)}（含月公积金和年终奖折月）；每月新增资产 ${money(monthly)}；年收益假设 ${rateFormat.format(annualPercent)}%。`;
-  $('milestones').innerHTML=milestones.map(([name,target],index)=>{const hit=planningSnapshot?.realized[index],months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约'+formatMilestoneDuration(months)+'）';}if(amountNow===null)when='暂无可用余额';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'最早记录达标 '+hit:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'% · 距目标 '+money(Math.max(0,target-amountNow))}</small></div>`;}).join('');
+  $('milestones').innerHTML=milestones.map(([name,target],index)=>{const hit=planningSnapshot?.realized[index],months=amountNow===null?null:reachMonth(amountNow,monthly,rate,target);let when='100年内未达到';if(months!==null){const d=new Date(dateNow+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);when=months===0?'当前已达到':d.toISOString().slice(0,7)+'（约'+formatMilestoneDuration(months)+'）';}if(amountNow===null)when='暂无可用余额';return `<div class="milestone"><div><strong>${name}</strong><span>${hit?'首次达标 '+hit:when}</span></div><progress max="100" value="${Math.min(100,Math.max(0,(amountNow||0)/target*100))}"></progress><small>${amountNow===null?'—':((amountNow||0)/target*100).toFixed(2)+'% · 距目标 '+money(Math.max(0,target-amountNow))}</small></div>`;}).join('');
   if(planningSnapshot)wealth.render({...planningSnapshot,saved:{salary,provident,bonus,expense,big,rate:annualPercent},settings:lastMeta.wealthAssumptions,targets:milestones.map(([,target])=>target)});
  }
  for(const id of Object.values(forecastFields)){

@@ -1,9 +1,10 @@
+import {productRows,productNames,productKey,platformName} from './products.mjs';
 import {createInvestmentEventIndex,eventAction,eventAsset,actionNames} from './investment-events.mjs';
-import {portfolio,plotProfitHistory,marketNames,marketColors,marketOf,platformOf,positionKey,round,investmentRecord} from './investment-engine.mjs';
+import {portfolio,portfolioBefore,plotProfitHistory,seriesNames,marketNames,marketColors,platformOf,positionKey,round} from './investment-engine.mjs';
 export function createInvestmentUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money}=ctx;let records=[],asOf='',result=null,selection=null,scrollLatest=true,curveKey='',points=[],busy=false,selectedAsOf=null;
  const amount=n=>n===null?'待补拆分估值':e(money(n));
- function openAction(market,platform,action){if(action==='valuation'&&['cn','us'].includes(market)){openSplit(market,platform);return;}ctx.openInvestment({market,platform,action});}
+ function openAction(market,platform,action,product){if(action==='valuation'&&['cn','us'].includes(market)){openSplit(market,platform,null,product);return;}ctx.openInvestment({market,platform,action,product});}
  function render(rs,date){date=selectedAsOf||date;if(date>ctx.today())date=ctx.today();$('investmentDate').max=ctx.today();$('investmentDate').value=date;records=rs;asOf=date;result=portfolio(rs,date);const s=result.overall,total=ctx.assetTotal(date);
   const share=value=>Number.isFinite(total)&&total>0&&Number.isFinite(value)?(value/total*100).toFixed(2)+'%':'—';
   $('investmentAsOf').textContent=`截至 ${date} · 以账本持仓估值计算，不是实时行情；两次估值之间买入按成本延续。占总资产按同日账户余额折合人民币计算。`;
@@ -11,7 +12,9 @@ export function createInvestmentUI(ctx){
   $('investmentCards').innerHTML=result.cards.map(c=>`<article class="investment-card"><h3>${c.name}</h3><strong class="${c.profit===null?'':c.profit>=0?'cash-in':'cash-out'}">${c.profit!==null&&c.profit>=0?'+':''}${amount(c.profit)}</strong><span>累计账面收益</span><dl><dt>累计买入本金</dt><dd>${amount(c.buys)}</dd><dt>卖出到账</dt><dd>${amount(c.sells)}</dd><dt>现金分红</dt><dd>${amount(c.distributed)}</dd><dt>当前持仓估值</dt><dd>${amount(c.value)}</dd><dt>占总资产</dt><dd>${share(c.value)}</dd><dt>剩余成本本金</dt><dd>${c.cost===null?'待补卖出本金':amount(c.cost)}</dd><dt>累计收益率（非年化）</dt><dd>${c.roi===null?'—':(c.roi*100).toFixed(2)+'%'}</dd></dl><button type="button" class="secondary" data-quick-market="${c.asset}">＋ 记录${c.name}</button></article>`).join('');
   $('investmentUnallocated').hidden=!result.unallocated;$('investmentUnallocated').textContent=`股票合计 ${money(result.unallocated)}：部分持仓缺少A股/美股拆分，仍完整计入整体。分项收益暂不完整；请更新平台拆分估值。`;
   const defaults=[['cn','博时'],['us','博时'],['us','支付宝'],['us','微众'],['bond','支付宝'],['gold','中行']],map=new Map(result.positions.map(p=>[p.key,p]));for(const [market,platform]of defaults)if(!map.has(positionKey(market,platform)))map.set(positionKey(market,platform),{market,platform,key:positionKey(market,platform),value:null,buys:0,sells:0,distributed:0,profit:null,lastValuation:null});
-  $('investmentPlatforms').innerHTML=[...map.values()].filter(p=>p.platform!=='历史合并').map(p=>`<article class="platform-position"><div><h4>${e(p.platform)} · ${e(marketNames[p.market]||'A股＋美股（待拆）')}</h4><span>持仓 ${amount(p.value)} · 占总资产 ${share(p.value)} · 累计买入 ${amount(p.buys)}</span><small>收益 ${amount(p.profit)} · 收益率 ${p.roi===null||p.roi===undefined?'—':(p.roi*100).toFixed(2)+'%'}${p.lastValuation?' · 最近估值 '+p.lastValuation:''}</small></div><div class="position-actions">${['cn','us','bond','gold'].includes(p.market)?[['buy','买入'],['sell','卖出'],['valuation','更新估值'],['dividend','分红']].map(([action,label])=>`<button type="button" class="secondary" data-position-market="${p.market}" data-position-platform="${e(p.platform)}" data-position-action="${action}">${label}</button>`).join(''):'<span class="muted">请用平台拆分估值补齐分类</span>'}</div></article>`).join('');
+  const displayed=[...map.values()].filter(p=>p.platform!=='历史合并'&&(!result.productStart||!['cn','us'].includes(p.market)));
+  if(result.productStart)displayed.unshift(...result.productPositions);
+  $('investmentPlatforms').innerHTML=displayed.map(p=>`<article class="platform-position"><div><h4>${e(platformName(p.platform))} · ${e(productNames[p.product]||marketNames[p.market]||'A股＋美股（待拆）')}</h4><span>持仓 ${amount(p.value)} · 占总资产 ${share(p.value)} · 累计买入 ${amount(p.buys)}</span><small>收益 ${amount(p.profit)} · 收益率 ${p.roi===null||p.roi===undefined?'—':(p.roi*100).toFixed(2)+'%'}${p.lastValuation?' · 最近估值 '+p.lastValuation:''}</small></div><div class="position-actions">${['cn','us','bond','gold'].includes(p.market)?[['buy','买入'],['sell','卖出'],['valuation','更新估值'],['dividend','分红']].map(([action,label])=>`<button type="button" class="secondary" data-product="${e(p.product||'')}" data-position-market="${p.market}" data-position-platform="${e(p.platform)}" data-position-action="${action}">${label}</button>`).join(''):'<span class="muted">请用平台拆分估值补齐分类</span>'}</div></article>`).join('');
   renderEvents();
   if(!$('profitFrom').value)$('profitFrom').value=result.cards.map(c=>c.first).filter(Boolean).sort()[0]||date;if(!$('profitTo').value)$('profitTo').value=date;renderCurve();
  }
@@ -28,7 +31,7 @@ export function createInvestmentUI(ctx){
   $('investmentEventPage').disabled=!page.valid||!page.total;
   if(eventOptionCount!==page.pages){eventOptionCount=page.pages;$('investmentEventPage').innerHTML=Array.from({length:page.pages},(_,i)=>`<option value="${i+1}">第 ${i+1} / ${page.pages} 页</option>`).join('');}
   $('investmentEventPage').value=String(page.page);$('investmentEventPageBottom').textContent=`第 ${page.page} / ${page.pages} 页`;
-  $('investmentEvents').innerHTML=!page.valid?'<p class="notice">请调整日期区间。</p>':page.rows.map(r=>`<button type="button" class="investment-event secondary" data-investment-record="${e(r.id)}"><span>${r.date} · ${e(r.description||r.category)}<small>${e(eventAsset(r))} · ${e(actionNames[eventAction(r)])} · ${e(platformOf(r))} · ${e(r.account)}</small></span><strong>${e(money(r.investment?.positionValue??r.amount,r.currency))}</strong></button>`).join('')||'<p class="empty">没有匹配的投资记录。可调整日期或清空搜索。</p>';
+  $('investmentEvents').innerHTML=!page.valid?'<p class="notice">请调整日期区间。</p>':page.rows.map(r=>`<button type="button" class="investment-event secondary" data-investment-record="${e(r.id)}"><span>${r.date} · ${e(r.description||r.category)}<small>${e(eventAsset(r))} · ${e(actionNames[eventAction(r)])} · ${e(platformName(platformOf(r)))} · ${e(r.account)}</small></span><strong>${e(money(r.investment?.positionValue??r.amount,r.currency))}</strong></button>`).join('')||'<p class="empty">没有匹配的投资记录。可调整日期或清空搜索。</p>';
  }
  $('investmentEventsDisclosure').addEventListener('toggle',()=>{if($('investmentEventsDisclosure').open)renderEvents();});
  function filterEvents(){clearTimeout(eventTimer);eventPage=1;renderEvents();}
@@ -41,23 +44,90 @@ export function createInvestmentUI(ctx){
  for(const id of ['investmentEventNext','investmentEventNextBottom'])$(id).onclick=()=>changeEventPage(eventPage+1);
  $('investmentEventPage').onchange=()=>changeEventPage(Number($('investmentEventPage').value));
  $('investmentDate').onchange=()=>{selectedAsOf=$('investmentDate').value;if(selectedAsOf){$('profitTo').value=selectedAsOf;render(records,selectedAsOf);}};
- function renderCurve(){if(!records.length)return;const from=$('profitFrom').value,to=$('profitTo').value,unit=$('profitUnit').value,mode=$('profitMode').value,spacing=Number($('profitSpacing').value),key=[from,to,unit].join('|');if(!from||!to||from>to){$('profitChart').innerHTML='<p class="notice">请选择有效的起止日期。</p>';$('profitDetail').hidden=true;return;}const end=to>asOf?asOf:to;const selectedSeries=mode==='multi'?['total','cn','us','bond','gold']:[mode];points=plotProfitHistory(records,{from,to:end,unit},selectedSeries);if(curveKey!==key){scrollLatest=true;selection=null;curveKey=key;}const series=mode==='multi'?['total','cn','us','bond','gold']:[mode],names={total:'总收益',...marketNames},values=points.flatMap(p=>series.map(k=>p[k]).filter(v=>v!==null)),min=Math.min(0,...values),max=Math.max(1,...values),span=Math.max(1,max-min),width=Math.max($('profitScroll').clientWidth||320,80+Math.max(1,points.length-1)*spacing),height=spacing<25?325:spacing<50?290:255,x=i=>points.length===1?width/2:40+i*(width-80)/Math.max(1,points.length-1),y=v=>200-(v-min)/span*170;
-  $('profitLegend').innerHTML=series.map(k=>`<span style="color:${marketColors[k]}">● ${names[k]}</span>`).join('');$('profitNote').textContent='累计收益金额（CNY）：从首笔投资开始绘制，真实零收益保留；缺少估值时在左右已知值之间按日期补线，末尾沿用上次金额。补齐值仅用于绘图，不改变实际收益统计。区间不重置累计收益起点。';
-  $('profitChart').innerHTML=points.length?`<svg width="${width}" height="${height}" role="img" aria-label="投资累计收益曲线"><line x1="40" x2="${width-40}" y1="${y(0)}" y2="${y(0)}" stroke="#e3d5d2"/>${series.map(k=>{let path='',segment=[];const flush=()=>{if(segment.length)path+=`<polyline points="${segment.join(' ')}" fill="none" stroke="${marketColors[k]}" stroke-width="2.5"/>`;segment=[];};points.forEach((p,i)=>{if(p[k]===null)flush();else segment.push(x(i)+','+y(p[k]));});flush();return path;}).join('')}${points.map((p,i)=>`<g tabindex="0" role="button" data-profit-index="${i}" aria-label="${p.key} ${series.map(k=>names[k]+' '+(p[k]===null?(p.states?.[k]==='not-started'?'尚无投资记录':'待拆分'):money(p[k]))).join('，')}"><rect x="${x(i)-Math.max(4,spacing/2)}" y="15" width="${Math.max(8,spacing)}" height="195" fill="transparent"/>${series.filter(k=>p[k]!==null).map(k=>`<circle cx="${x(i)}" cy="${y(p[k])}" r="${spacing<25?2.5:4}" fill="${marketColors[k]}"/>`).join('')}<text x="${x(i)}" y="229" text-anchor="${spacing<50?'end':'middle'}" ${spacing<50?`transform="rotate(${spacing<25?-90:-50} ${x(i)} 229)"`:''} font-size="11" fill="#826e69">${p.key}</text></g>`).join('')}</svg>`:'<p class="muted">所选区间暂无可绘制的收益记录：尚未开始投资，或缺少可靠的拆分估值。</p>';
+ function renderCurve(){if(!records.length)return;const from=$('profitFrom').value,to=$('profitTo').value,unit=$('profitUnit').value,mode=$('profitMode').value,spacing=Number($('profitSpacing').value),key=[from,to,unit].join('|');if(!from||!to||from>to){$('profitChart').innerHTML='<p class="notice">请选择有效的起止日期。</p>';$('profitDetail').hidden=true;return;}const end=to>asOf?asOf:to;const series=mode==='multi'?Object.keys(seriesNames):[mode];points=plotProfitHistory(records,{from,to:end,unit},series);if(curveKey!==key){scrollLatest=true;selection=null;curveKey=key;}const names=seriesNames,values=points.flatMap(p=>series.map(k=>p[k]).filter(v=>v!==null)),min=Math.min(0,...values),max=Math.max(1,...values),span=Math.max(1,max-min),width=Math.max($('profitScroll').clientWidth||320,80+Math.max(1,points.length-1)*spacing),height=spacing<25?325:spacing<50?290:255,x=i=>points.length===1?width/2:40+i*(width-80)/Math.max(1,points.length-1),y=v=>200-(v-min)/span*170;
+  $('profitLegend').innerHTML=series.map(k=>`<span style="color:${marketColors[k]}">● ${names[k]}</span>`).join('');$('profitNote').textContent='累计收益金额（CNY）：从首笔投资开始绘制，真实零收益保留；缺少估值时在左右已知值之间按日期补线，末尾沿用上次金额。补齐值仅用于绘图，不改变实际收益统计。红利低波与 A 股重合时以虚线叠加，标普500、纳斯达克100 从首次拆分日开始。';
+  $('profitChart').innerHTML=points.length?`<svg width="${width}" height="${height}" role="img" aria-label="投资累计收益曲线"><line x1="40" x2="${width-40}" y1="${y(0)}" y2="${y(0)}" stroke="#e3d5d2"/>${series.map(k=>{let path='',segment=[];const flush=()=>{if(segment.length)path+=`<polyline points="${segment.join(' ')}" fill="none" stroke="${marketColors[k]}" stroke-width="2.5" ${k==='lowVol'&&mode==='multi'?'stroke-dasharray="5 5"':''}/>`;segment=[];};points.forEach((p,i)=>{if(p[k]===null)flush();else segment.push(x(i)+','+y(p[k]));});flush();return path;}).join('')}${points.map((p,i)=>`<g tabindex="0" role="button" data-profit-index="${i}" aria-label="${p.key} ${series.map(k=>names[k]+' '+(p[k]===null?(p.states?.[k]==='not-started'?'尚无投资记录':'待拆分'):money(p[k]))).join('，')}"><rect x="${x(i)-Math.max(4,spacing/2)}" y="15" width="${Math.max(8,spacing)}" height="195" fill="transparent"/>${series.filter(k=>p[k]!==null).map(k=>`<circle cx="${x(i)}" cy="${y(p[k])}" r="${spacing<25?2.5:4}" fill="${marketColors[k]}"/>`).join('')}<text x="${x(i)}" y="229" text-anchor="${spacing<50?'end':'middle'}" ${spacing<50?`transform="rotate(${spacing<25?-90:-50} ${x(i)} 229)"`:''} font-size="11" fill="#826e69">${p.key}</text></g>`).join('')}</svg>`:'<p class="muted">所选区间暂无可绘制的收益记录：尚未开始投资，或缺少可靠的拆分估值。</p>';
   $('profitDetail').hidden=true;if(scrollLatest){requestAnimationFrame(()=>{$('profitScroll').scrollLeft=$('profitScroll').scrollWidth;});scrollLatest=false;}
  }
- function showPoint(ev){const b=ev.target.closest('[data-profit-index]');if(!b)return;const p=points[Number(b.dataset.profitIndex)];selection=p.key;$('profitDetail').textContent=`${p.date}：${[['total','总收益'],...Object.entries(marketNames)].map(([key,name])=>name+' '+(p[key]===null?(p.states?.[key]==='not-started'?'尚无投资记录':'待补拆分估值'):money(p[key])+(p.filled?.[key]?'（绘图补齐）':''))).join(' / ')}`;$('profitDetail').hidden=false;}
+ function showPoint(ev){const b=ev.target.closest('[data-profit-index]');if(!b)return;const p=points[Number(b.dataset.profitIndex)];selection=p.key;$('profitDetail').textContent=`${p.date}：${Object.entries(seriesNames).map(([key,name])=>name+' '+(p[key]===null?(p.states?.[key]==='not-started'?'尚无投资记录':'待补拆分估值'):money(p[key])+(p.filled?.[key]?'（绘图补齐）':''))).join(' / ')}`;$('profitDetail').hidden=false;}
  $('profitChart').onclick=showPoint;$('profitChart').onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();showPoint(ev);}if(ev.key==='Escape')$('profitDetail').hidden=true;};document.addEventListener('click',ev=>{if(!ev.target.closest('#profitChart')){selection=null;$('profitDetail').hidden=true;}});
  for(const id of ['profitFrom','profitTo','profitMode','profitUnit','profitSpacing'])$(id).onchange=()=>{scrollLatest=true;renderCurve();};let lastWidth=0;new ResizeObserver(()=>{const width=$('profitScroll').clientWidth;if(width&&width!==lastWidth){lastWidth=width;renderCurve();}}).observe($('profitScroll'));
  $('investmentCards').onclick=ev=>{const b=ev.target.closest('[data-quick-market]');if(b)openAction(b.dataset.quickMarket,b.dataset.quickMarket==='gold'?'中行':b.dataset.quickMarket==='bond'?'支付宝':'博时','buy');};
- $('investmentPlatforms').onclick=ev=>{const b=ev.target.closest('[data-position-action]');if(b)openAction(b.dataset.positionMarket,b.dataset.positionPlatform,b.dataset.positionAction);};$('investmentEvents').onclick=ev=>{const b=ev.target.closest('[data-investment-record]');if(b){const r=records.find(r=>r.id===b.dataset.investmentRecord);if(r?.investment?.breakdown)openSplit('cn','博时',r);else ctx.openRecord(b.dataset.investmentRecord);}};
+ $('investmentPlatforms').onclick=ev=>{const b=ev.target.closest('[data-position-action]');if(b)openAction(b.dataset.positionMarket,b.dataset.positionPlatform,b.dataset.positionAction,b.dataset.product);};$('investmentEvents').onclick=ev=>{const b=ev.target.closest('[data-investment-record]');if(b){const r=records.find(r=>r.id===b.dataset.investmentRecord);if(r?.investment?.breakdown)openSplit('cn','博时',r);else ctx.openRecord(b.dataset.investmentRecord);}};
  $('newInvestmentPosition').onclick=()=>ctx.openInvestment({market:'us',platform:'',action:'buy'});
- let splitRows=[],editingSplit=null;
- function splitInputs(){splitRows=[...document.querySelectorAll('#splitRows .split-row')].map(row=>({market:row.querySelector('[data-market]').value,platform:row.querySelector('[data-platform]').value,value:row.querySelector('[data-value]').value}));}
+ let splitRows=[],editingSplit=null,legacy=false;
+ function splitInputs(){
+  if(!legacy){
+   for(const [index,row] of splitRows.entries()){
+    const el=$('splitRows').querySelector(`[data-row="${index}"]`);
+    row.value=el.querySelector('[data-value]').value;
+    if(row.principal!==undefined)row.principal=el.querySelector('[data-principal]').value;
+   }
+   return;
+  }
+  splitRows=[...document.querySelectorAll('#splitRows .split-row')].map(row=>({market:row.querySelector('[data-market]').value,platform:row.querySelector('[data-platform]').value,value:row.querySelector('[data-value]').value}));}
  function drawSplit(){ $('splitRows').innerHTML=splitRows.map((r,i)=>`<div class="split-row"><select data-market aria-label="资产类别 ${i+1}"><option value="cn" ${r.market==='cn'?'selected':''}>A股</option><option value="us" ${r.market==='us'?'selected':''}>美股</option><option value="bond" ${r.market==='bond'?'selected':''}>国债</option></select><select data-platform aria-label="平台 ${i+1}"><option value="">请选择平台</option>${[...new Set(['博时','支付宝','微众','中行',...(r.platform?[r.platform]:[])])].map(p=>`<option value="${e(p)}" ${p===r.platform?'selected':''}>${e(p)}</option>`).join('')}</select><label class="split-value"><small>持仓市值（CNY）</small><input data-value aria-label="持仓市值 ${i+1}" type="number" min="0" step="0.01" value="${e(r.value??'')}" placeholder="市值，无持仓填0"></label><button type="button" class="secondary" data-remove-split="${i}" aria-label="移除平台行 ${i+1}">×</button></div>`).join('');}
- function openSplit(market='cn',platform='博时',old=null){editingSplit=old;$('splitDate').value=old?.date||asOf;const s=portfolio(records,old?.date||asOf),rows=(old?.investment?.breakdown||s.positions).filter(p=>['cn','us','bond'].includes(p.market)&&p.platform!=='历史合并').map(p=>({market:p.market,platform:p.platform,value:p.value===null?'':p.value}));for(const [m,p]of [['cn','博时'],['us','博时'],['us','支付宝'],['us','微众'],...(!old?[['bond','支付宝']]:[])])if(!rows.some(r=>r.market===m&&r.platform===p))rows.push({market:m,platform:p,value:''});splitRows=rows;$('splitError').textContent='';$('splitReference').textContent=`账本当前股票合计 ${money(s.groups.find(g=>g.asset==='fund').value)}，国债合计 ${money(s.groups.find(g=>g.asset==='bond').value)}。请填写同一天各项市值，不是本金或收益；若合计有变化，会作为新估值更新账户总余额。`;drawSplit();$('splitEditor').showModal();const selected=splitRows.findIndex(r=>r.market===market&&r.platform===platform);if(selected>=0)document.querySelectorAll('#splitRows [data-value]')[selected]?.focus();}
+ function drawProducts(snapshot,source){
+  const opening=source?source.some(r=>r.principal!==undefined):!snapshot.productStart;
+  const held=source||snapshot.productPositions;
+  splitRows=productRows.filter(r=>!editingSplit||r.product).map(row=>{
+   const match=held.find(p=>productKey(p)===productKey(row));
+   const previous=snapshot.positions.find(p=>p.market===row.market&&p.platform===row.platform);
+   const value=match?match.value:(row.market==='us'?null:previous?.value);
+   return {...row,value:value??'',...(row.market==='us'&&opening?{principal:match?.principal??''}:{})};
+  });
+  const field=(label,key,val)=>`<input type="number" data-${key} aria-label="${label}" min="0" step="0.01" inputmode="decimal" required value="${e(val)}" placeholder="无持仓填 0">`;
+  $('splitRows').innerHTML=Object.entries({...productNames,bond:'国债'}).map(([key,name])=>{
+   const items=splitRows.filter(row=>(row.product||'bond')===key);
+   if(!items.length)return '';
+   const cost=items[0].principal!==undefined;
+   return `<section class="valuation-group"><div class="valuation-line ${cost?'with-cost':''}"><strong>${name}</strong>${cost?'<small>持仓本金</small>':''}<small>持仓市值</small></div>${items.map(r=>{
+    const platform=platformName(r.platform),label=name+' '+platform;
+    return `<div class="valuation-line ${cost?'with-cost':''}" data-row="${splitRows.indexOf(r)}"><span>${platform}</span>${cost?field(label+' 本金','principal',r.principal):''}${field(label+' 市值','value',r.value)}</div>`;
+   }).join('')}</section>`;
+  }).join('')+'<p class="muted small" id="splitTotals" aria-live="polite"></p>';
+  $('splitHelp').textContent=opening?'首次拆分请填同一天的美股本金和市值。本金只用于分配已有持仓，不会再扣现金。无持仓填 0。':'已带入上次持仓，按估值日修改市值即可。买卖和分红请单独记账。';
+  const us=snapshot.cards.find(c=>c.asset==='us');
+  $('splitReference').textContent=`账本美股本金 ${us.cost===null?'待补':money(us.cost)} · 上次市值 ${us.value===null?'待补':money(us.value)} · 国债 ${money(snapshot.groups.find(g=>g.asset==='bond').value)}`;
+  function totals(){
+   splitInputs();
+   const rows=splitRows.filter(r=>r.market==='us');
+   const sum=key=>round(rows.reduce((n,r)=>n+Number(r[key]||0),0));
+   $('splitTotals').textContent=(opening?`已分配本金 ${money(sum('principal'))} · 差额 ${money(round(us.cost-sum('principal')))} · `:'')+`美股市值 ${money(sum('value'))} · 较账本 ${money(round(sum('value')-us.value))}`;
+  }
+  $('splitRows').oninput=totals;
+  totals();
+ }
+ function loadSplit(){
+  const date=$('splitDate').value;
+  if(!date)return;
+  const snapshot=portfolioBefore(records,editingSplit,date);
+  $('splitError').textContent='';
+  $('splitAdd').hidden=!legacy;
+  $('splitRows').oninput=null;
+  if(!legacy){drawProducts(snapshot,editingSplit?.investment.products);return;}
+  splitRows=editingSplit.investment.breakdown.map(row=>({...row}));
+  $('splitReference').textContent='历史平台估值 · 保留原市场和平台分类';
+  $('splitHelp').textContent='编辑历史估值不会自动拆分美股。';
+  drawSplit();
+ }
+ function openSplit(market,platform,old=null,product){
+  records=ctx.records();editingSplit=old;legacy=!!old&&!old.investment.products;
+  $('splitDate').value=old?.date||asOf;
+  $('splitDate').max=ctx.today();
+  const first=portfolio(records).productStart||'';
+  $('splitDate').min=old?'':first;
+  if(legacy && first && old.date<first)$('splitDate').max=first;
+  $('splitDate').disabled=!!old?.investment.products;
+  if(!old&&asOf<$('splitDate').min)$('splitDate').value=ctx.today();
+  loadSplit();$('splitEditor').showModal();
+  const index=splitRows.findIndex(r=>r.market===market&&r.platform===platform&&(!product||product===r.product));
+  if(index>=0)document.querySelectorAll('#splitRows [data-value]')[index]?.focus();
+ }
  $('splitEquities').onclick=()=>openSplit();$('closeSplit').onclick=()=>$('splitEditor').close();$('splitAdd').onclick=()=>{splitInputs();splitRows.push({market:'us',platform:'',value:''});drawSplit();};$('splitRows').onclick=ev=>{const b=ev.target.closest('[data-remove-split]');if(b){splitInputs();splitRows.splice(Number(b.dataset.removeSplit),1);drawSplit();}};
- $('splitDate').onchange=()=>{const date=$('splitDate').value;if(!date)return;const s=portfolio(records,date);splitRows=splitRows.map(r=>{const p=s.positions.find(p=>p.market===r.market&&p.platform===r.platform);return {...r,value:p?.value??''};});drawSplit();};
- $('splitForm').onsubmit=async ev=>{ev.preventDefault();if(busy)return;busy=true;$('splitSave').disabled=true;try{splitInputs();await ctx.saveBreakdown($('splitDate').value,splitRows,editingSplit);$('splitEditor').close();ctx.toast('平台拆分估值已保存，账户余额和收益曲线已更新。');}catch(err){$('splitError').textContent=err.message;}finally{busy=false;$('splitSave').disabled=false;}};
+ $('splitDate').onchange=loadSplit;
+ $('splitForm').onsubmit=async ev=>{ev.preventDefault();if(busy)return;busy=true;$('splitSave').disabled=true;try{splitInputs();const date=$('splitDate').value;
+  await ctx.saveBreakdown(date,splitRows,editingSplit);
+  if(!editingSplit && date>asOf){selectedAsOf=date;$('profitTo').value=date;render(ctx.records(),date);}$('splitEditor').close();ctx.toast('平台拆分估值已保存，账户余额和收益曲线已更新。');}catch(err){$('splitError').textContent=err.message;}finally{busy=false;$('splitSave').disabled=false;}};
  return {render,openSplit};
 }
