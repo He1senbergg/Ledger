@@ -1,10 +1,11 @@
-import {productNames,productRows,productKey,platformName,checkPrincipal,exchange} from './products.mjs';
+import {tradeOptions,tradeKind} from './trade-options.mjs';
+import {productKey,platformName,checkPrincipal,exchange} from './products.mjs';
 import {localBridgeOrigin,authHeaders,readLedgerEnvelope} from './sync-transport.mjs';
-import {portfolio,portfolioBefore,marketOf,platformOf,round,buildPlatformValuations} from './investment-engine.mjs';
+import {portfolio,portfolioBefore,round,buildPlatformValuations} from './investment-engine.mjs';
 import {tagCatalog,availableTags,updateTag,toggleTag,changeTags,resolveTags} from './tags.mjs';
 import {createLedgerCache} from './data-store.mjs';
 import {createFinanceUI} from './finance-ui.mjs';
-import {providentEntries,splitStockBalances,kindLabel,isInvestment,isValuation,assetOf,normalizeTags,inferTags,tagsOf} from './finance.mjs';
+import {providentEntries,splitStockBalances,kindLabel,isInvestment,isValuation,normalizeTags,inferTags,tagsOf} from './finance.mjs';
 import {balanceHistory} from './history.mjs';
 function kindColor(kind){kind=kind.replaceAll('投资','理财');return ({'收入':'kind-income','其它':'kind-income','支出':'kind-expense','-':'kind-transfer','理财支出':'kind-investment','国债支出':'kind-investment','理财余额':'kind-balance','国债余额':'kind-balance'})[kind]||'kind-legacy';}
 import {createProjectsUI,mergeProjectMeta} from './projects.mjs';
@@ -101,10 +102,10 @@ function latestBalanceMonth(){const latest=all().map(r=>r.date.slice(0,7)).sort(
 const VIEW_STORAGE_KEY='financeledger-active-view';
 const VIEW_NAMES=['ledger','overview','accounts','investments','planning','projects','import','settings'];
 function setView(v){if(!VIEW_NAMES.includes(v))v='ledger';sessionStorage.setItem(VIEW_STORAGE_KEY,v);if(v==='accounts'){balanceTrendToLatest=true;selectedBalancePoint=null;accountAsOf=null;$('balanceTrendDetail').hidden=true;}if(v==='overview')overviewToLatest=true;view=v;for(const n of VIEW_NAMES)$(n+'View').hidden=n!==v;document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===v));$('pageTitle').textContent={ledger:'流水账本',overview:'收支概览',accounts:'账户余额',investments:'投资收益',planning:'资产规划',projects:'大项支出',import:'历史导入',settings:'同步与备份'}[v];$('subtitle').textContent={ledger:'每一笔，都有来处。',overview:'看清每个月的进与出。',accounts:'钱在哪里，一目了然。',investments:'本金、持仓与回款，一起算清。',planning:'资产里程碑与财富动态平衡。',projects:'把一件事的费用，完整算清楚。',import:'把旧账接进来，保留每一处来源。',settings:'同一份账本，三个设备。'}[v];render();delete document.documentElement.dataset.financeRestoring;}
-function hint(){const kind=$('recordForm').elements.kind.value;$('investmentFields').hidden=!['理财支出','投资支出','国债支出','理财余额','投资余额','国债余额'].includes(kind);$('amountHint').textContent=kind==='收入'?'收入填正数，退款或冲回填负数。保存时自动转换为原账本的入账负号。':['理财余额','投资余额','国债余额'].includes(kind)?'这里填写当前余额，不计入收入和支出。':'支出、投入填正数；退款、转入填负数。账户往来不计入日常收支。';}
-function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(kindLabel))].map(k=>`<option value="${escape(k)}">${escape(kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?kindLabel(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:$('currency').value==='ALL'?'CNY':$('currency').value}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';f.elements.investmentAsset.value=r?(r.investment?.market||(isInvestment(r)&&assetOf(r)==='fund'?marketOf(r):assetOf(r))):'us';f.elements.investmentAction.value=r?.investment?.action||(r&&isValuation(r)?'valuation':r?.amount<0?'sell':'buy');platformOptions(r?.investment?.platform||'');f.elements.remainingValue.value=r?.investment?.productRemainingValue??r?.investment?.positionRemainingValue??r?.investment?.remainingValue??'';f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';hint();investmentHint();if(r?.investment?.product)f.elements.investmentProduct.value=r.investment.product;$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
+function hint(){const kind=$('recordForm').elements.kind.value;$('investmentFields').disabled=$('investmentFields').hidden=!['理财支出','投资支出','国债支出','理财余额','投资余额','国债余额'].includes(kind);$('amountHint').textContent=kind==='收入'?'收入填正数，退款或冲回填负数。保存时自动转换为原账本的入账负号。':['理财余额','投资余额','国债余额'].includes(kind)?'这里填写当前余额，不计入收入和支出。':'支出、投入填正数；退款、转入填负数。账户往来不计入日常收支。';}
+function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(kindLabel))].map(k=>`<option value="${escape(k)}">${escape(kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?kindLabel(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:$('currency').value==='ALL'?'CNY':$('currency').value}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=r?.investment?.action||(r&&isValuation(r)?'valuation':r?.amount<0?'sell':'buy');f.elements.remainingValue.value=r?.investment?.productRemainingValue??r?.investment?.positionRemainingValue??r?.investment?.remainingValue??'';f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
 function replacePending(s,record,old){return queueRecord(s,record,old);}
-function prepareTrade(r,old,f){
+function prepareTrade(r,old,f,product){
  const i=r.investment,{market,platform,action}=i;
  delete i.product;
  delete i.productRemainingValue;
@@ -112,7 +113,6 @@ function prepareTrade(r,old,f){
  const combined=before?.positions.find(p=>p.market===market&&p.platform===platform);
  let target=combined;
  if(market){
-  const product=f.investmentProduct.value;
   if(platform===exchange && !before.productStart && action!=='buy')
    throw Error('请先记录场内买入，并在「更新全部持仓估值」中完成首次拆分。');
   if(before.productStart){
@@ -125,7 +125,11 @@ function prepareTrade(r,old,f){
    if(!product)throw Error('请选择标普500或纳斯达克100。');
    if(action!=='buy')throw Error('请先在投资收益 → 更新全部持仓估值中完成首次美股拆分。');
    i.product=product;
-  }else if(market==='cn' && (!old||platform===exchange))i.product='lowVol';
+  }else if(market==='cn' && product){
+   // Editing a note on a pre-split A-share trade must not backfill product data.
+   const original=old&&!old.investment?.product?tradeOptions(old):null;
+   if(!original||original.selected!==product||original.platform!==platform)i.product=product;
+  }
  }
  if(action==='valuation'&&market){
   if(before.unallocated||target?.value==null)throw Error('请先到投资收益 → 更新全部持仓估值，完整建立各平台估值。');
@@ -154,7 +158,16 @@ function prepareTrade(r,old,f){
  }
  if(f.costSold.value)i.costSold=Number(f.costSold.value);
 }
-async function saveRecord(again=false){if(saving)return;const f=$('recordForm');if(!f.reportValidity())return;saving=true;const old=editingRecord,kind=f.elements.kind.value;const r={...old,id:old?.id||uid(),version:uid(),date:f.elements.date.value,kind,category:f.elements.category.value.trim(),description:f.elements.description.value.trim(),account:f.elements.account.value.trim(),currency:f.elements.currency.value,amount:Math.round(Number(f.elements.amount.value)*100)/100*(kind==='收入'?-1:1),deleted:false,updatedAt:new Date().toISOString()};try{r.tags=normalizeTags(f.elements.tags.value);r.tagSource={method:'manual',at:new Date().toISOString(),reviewed:true};if(!r.tags.length&&!old)r.tags=inferTags(r,currentLedger().meta);if(!isInvestment(r)&&!isValuation(r))delete r.investment;else{const selectedAsset=f.elements.investmentAsset.value,asset=['cn','us'].includes(selectedAsset)?'fund':selectedAsset,action=f.elements.investmentAction.value;r.investment={...(old?.investment||{}),asset,action,platform:f.elements.investmentPlatform.value.trim()};delete r.investment.market;if(action!=='valuation'){delete r.investment.breakdown;delete r.investment.breakdownPartial;delete r.investment.positionValue;}if(action!=='sell')for(const k of ['remainingValue','positionRemainingValue','costSold','closed'])delete r.investment[k];if(asset==='fund'&&!['cn','us'].includes(selectedAsset)&&!old)throw Error('新投资记录请选择A股或美股；历史合并仅用于保留旧记录。');if(['cn','us'].includes(selectedAsset))r.investment.market=selectedAsset;if(r.investment.market&&(!r.investment.platform||/[|｜+＋]/.test(r.investment.platform)))throw Error('请选择单个平台，不要将多个平台合并填写。');if(r.currency!=='CNY')throw Error('当前投资收益按人民币成本核算，请先填写实际人民币金额。');r.kind=asset==='bond'?(action==='valuation'?'国债余额':'国债支出'):(action==='valuation'?'投资余额':'投资支出');if(action==='buy'||action==='valuation')r.amount=Math.abs(r.amount);else r.amount=-Math.abs(r.amount);prepareTrade(r,old,f.elements);
+async function saveRecord(again=false){if(saving)return;const f=$('recordForm');if(!f.reportValidity())return;saving=true;const old=editingRecord,kind=f.elements.kind.value;const r={...old,id:old?.id||uid(),version:uid(),date:f.elements.date.value,kind,category:f.elements.category.value.trim(),description:f.elements.description.value.trim(),account:f.elements.account.value.trim(),currency:f.elements.currency.value,amount:Math.round(Number(f.elements.amount.value)*100)/100*(kind==='收入'?-1:1),deleted:false,updatedAt:new Date().toISOString()};try{r.tags=normalizeTags(f.elements.tags.value);r.tagSource={method:'manual',at:new Date().toISOString(),reviewed:true};if(!r.tags.length&&!old)r.tags=inferTags(r,currentLedger().meta);if(!isInvestment(r)&&!isValuation(r))delete r.investment;else{
+ const choice=tradeChoices.get(f.elements.investmentAsset.value);
+ if(!choice)throw Error('请选择投资资产。');
+ const {market,product,platforms}=choice,action=f.elements.investmentAction.value;
+ const asset=['cn','us'].includes(market)?'fund':market;
+ const platform=f.elements.investmentPlatform.value;
+ if(platforms.length&&!platforms.includes(platform))throw Error('请选择该资产对应的平台。');
+ r.investment={...(old?.investment||{}),asset,action,platform};delete r.investment.market;if(action!=='valuation'){delete r.investment.breakdown;delete r.investment.breakdownPartial;delete r.investment.positionValue;}if(action!=='sell')for(const k of ['remainingValue','positionRemainingValue','costSold','closed'])delete r.investment[k];
+ if(['cn','us'].includes(market))r.investment.market=market;
+ if(r.currency!=='CNY')throw Error('当前投资收益按人民币成本核算，请先填写实际人民币金额。');r.kind=tradeKind(market,action);if(action==='buy'||action==='valuation')r.amount=Math.abs(r.amount);else r.amount=-Math.abs(r.amount);prepareTrade(r,old,f.elements,product);
  }validateLedger({schema:1,records:[r]});await persist(s=>replacePending(s,r,old));localStorage.setItem('financeledger-last-account',r.account);$('editor').close();if(!old){$('month').value=r.date.slice(0,7);$('monthEnd').value=$('month').value;$('currency').value=r.currency;}render();toast(autoSyncEnabled()?'已保存到本机，等待自动同步。':'已保存到本机，可点「同步账本」上传。');scheduleSync();if(again)openEditor();}catch(e){logEvent('record-save','failed');$('tradeError').textContent='保存失败：'+e.message;$('tradeError').scrollIntoView({block:'nearest'});}finally{saving=false;}}
 async function deleteRecord(){if(saving||!editingRecord||!confirm('删除这笔账？同步后其他设备也会删除，原始 Excel 不会修改。'))return;const old=editingRecord,record={...old,version:uid(),deleted:true,updatedAt:new Date().toISOString()};await persist(s=>replacePending(s,record,old));$('editor').close();render();toast('已删除，等待同步。');scheduleSync();}
 function b64(s){const b=new TextEncoder().encode(s);let v='';for(let i=0;i<b.length;i+=0x8000)v+=String.fromCharCode(...b.subarray(i,i+0x8000));return btoa(v);}
@@ -465,7 +478,7 @@ async function start(){
  $('localMode').hidden=!localMode;$('settingsForm').hidden=localMode;$('nasPath').readOnly=!localMode;if(!localMode)$('backup').textContent='请求 Windows 备份';$('token').value=token;$('remember').checked=!!localStorage.getItem('financeledger-token');
  const months=[...new Set(all().map(r=>r.date.slice(0,7)))].sort();$('month').value=months.at(-1)||dayToday().slice(0,7);$('monthEnd').value=$('month').value;$('kindFilter').innerHTML+=[...new Set([...KINDS,...all().map(r=>r.kind)].map(kindLabel))].map(k=>`<option value="${escape(k)}">${escape(k==='-'?'账户往来':kindLabel(k))}</option>`).join('');$('autoSync').checked=(localStorage.getItem('financeledger-auto-sync')??String(localMode))==='true';if(autoSyncPaused&&$('autoSync').checked)syncFeedback='自动同步已暂停，可点「同步账本」手动重试。';setView(sessionStorage.getItem(VIEW_STORAGE_KEY));
 }catch(e){notice('本地账本无法打开：'+e.message+'。请保留当前浏览器数据，不要清理缓存。');$('add').disabled=true;return;}
- document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>setView(b.dataset.view));$('add').onclick=()=>openEditor();$('closeEditor').onclick=()=>$('editor').close();$('recordForm').onsubmit=e=>{e.preventDefault();saveRecord();};$('recordForm').elements.kind.onchange=hint;$('saveAnother').onclick=()=>saveRecord(true);$('delete').onclick=()=>deleteRecord().catch(e=>toast(e.message));$('sync').onclick=()=>sync();$('more').onclick=()=>{pageSize+=150;render();};
+ document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>setView(b.dataset.view));$('add').onclick=()=>openEditor();$('closeEditor').onclick=()=>$('editor').close();$('recordForm').onsubmit=e=>{e.preventDefault();saveRecord();};$('saveAnother').onclick=()=>saveRecord(true);$('delete').onclick=()=>deleteRecord().catch(e=>toast(e.message));$('sync').onclick=()=>sync();$('more').onclick=()=>{pageSize+=150;render();};
  for(const id of ['month','monthEnd','currency','kindFilter','accountFilter','tagFilter'])$(id).onchange=()=>{if($('month').value>$('monthEnd').value){if(id==='month')$('monthEnd').value=$('month').value;else $('month').value=$('monthEnd').value;}pageSize=150;bulkSelection.clear();render();};$('search').oninput=()=>{pageSize=150;bulkSelection.clear();render();};$('rows').onclick=e=>{const row=e.target.closest('[data-id]');if(row){if(bulkMode)toggleBulkRow(row.dataset.id);else openEditor(row.dataset.id);}};$('rows').onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.id){e.preventDefault();if(bulkMode)toggleBulkRow(e.target.dataset.id);else openEditor(e.target.dataset.id);}};$('issues').onclick=e=>{if(e.target.dataset.issueId)openEditor(e.target.dataset.issueId);};$('conflicts').onclick=e=>{if(e.target.dataset.conflict)chooseConflict(e.target.dataset.conflict,e.target.dataset.choice).catch(e=>toast(e.message));};
  $('settingsForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const nextToken=$('token').value.trim();if(!nextToken){toast('请填写 GitHub 访问令牌。');return;}try{authHeaders(nextToken);}catch(err){toast(err.message);return;}token=nextToken;if($('remember').checked){localStorage.setItem('financeledger-token',token);sessionStorage.removeItem('financeledger-token');}else{sessionStorage.setItem('financeledger-token',token);localStorage.removeItem('financeledger-token');}await sync(true);};$('refreshFromGitHub').onclick=()=>refreshFromGitHub();$('rebuildFromGitHub').onclick=()=>rebuildFromGitHub();$('disconnect').onclick=()=>{if(busy)return;token='';localStorage.removeItem('financeledger-token');sessionStorage.removeItem('financeledger-token');$('token').value='';render();toast('已断开 GitHub，本地账本仍保留。');};$('backup').onclick=()=>backup().catch(e=>toast(e.message));$('exportJson').onclick=()=>download(JSON.stringify(currentLedger(),null,2),'账本.json','application/json');$('exportCsv').onclick=()=>download(csv(all()),'流水.csv','text/csv;charset=utf-8');$('restore').onclick=()=>$('restoreFile').click();$('restoreFile').onchange=e=>restore(e.target.files[0]).catch(e=>toast('恢复失败：'+e.message));
  $('exportPending').onclick=()=>exportPending().catch(e=>toast('导出失败：'+e.message));
@@ -596,41 +609,64 @@ $('exportLogs').onclick=async()=>download(JSON.stringify(await logDump(),null,2)
 $('dumpLogs').onclick=async()=>{let device=localStorage.getItem('financeledger-device-id');if(!device){device=uid();localStorage.setItem('financeledger-device-id',device);}await saveFinanceMeta('diagnostics:'+device,await logDump());await sync();$('logStatus').textContent=pendingCount()?'日志已保存在本机，等待同步。':'日志已转储到私有仓库账本数据的 diagnostics 区域。';};
 
 $('recordForm').elements.investmentClosed.onchange=ev=>{if(ev.target.checked)$('recordForm').elements.remainingValue.value='0';};
-$('recordForm').elements.kind.addEventListener('change',()=>{const f=$('recordForm');if(f.elements.kind.value.startsWith('国债'))f.elements.investmentAsset.value='bond';else if(f.elements.investmentAsset.value==='bond')f.elements.investmentAsset.value='fund';f.elements.investmentAction.value=isValuation({kind:f.elements.kind.value})?'valuation':'buy';});
-
-function productOptions(){
- const f=$('recordForm').elements, market=f.investmentAsset.value, input=f.investmentProduct;
- const stock=['cn','us'].includes(market);
- const option=[...f.investmentPlatform.options].find(o=>o.value===exchange);
- if(option){
-  option.hidden=option.disabled=!stock;
-  if(!stock && option.selected)f.investmentPlatform.value='';
- }
- $('productField').hidden=!stock;
- if(!stock)return;
- const previous=input.value;
- const options=productRows.filter(row=>row.market===market);
- const ids=[...new Set(options.map(row=>row.product))];
- const legacy=editingRecord&&!editingRecord.investment?.product;
- input.innerHTML=(market==='us'?`<option value="">${legacy?'历史美股合计':'请选择标的'}</option>`:'')+
-  ids.map(id=>`<option value="${id}">${productNames[id]}</option>`).join('');
- if(ids.includes(previous))input.value=previous;
- const platform=f.investmentPlatform;
- for(const option of platform.options)option.disabled=!!option.value&&!legacy&&!options.some(r=>r.platform===option.value);
- if(platform.selectedOptions[0]?.disabled)platform.value='';
+const tradeForm=$('recordForm').elements;
+let tradeChoices,previousPlatform='';
+function initTradeOptions(record,quick){
+ const {choices,selected,platform}=tradeOptions(record,quick);
+ tradeChoices=choices;
+ const asset=tradeForm.investmentAsset;
+ const prompt=quick?.market==='us'?'请选择美股标的':'请选择资产';
+ asset.replaceChildren(new Option(prompt,''),...[...choices].map(([id,row])=>new Option(row.label,id)));
+ asset.value=selected;
+ refreshPlatforms(platform,true);
+}
+function syncPlatformCategory(){
+ const {category,investmentPlatform}=tradeForm;
+ if(!category.value||category.value===previousPlatform)category.value=investmentPlatform.value;
+ previousPlatform=investmentPlatform.value;
+}
+function refreshPlatforms(preferred=tradeForm.investmentPlatform.value,initial=false){
+ const {investmentAsset,investmentPlatform}=tradeForm;
+ const asset=tradeChoices.get(investmentAsset.value);
+ const platforms=asset?.platforms||(preferred?[preferred]:[]);
+ const value=platforms.includes(preferred)?preferred:platforms.length===1?platforms[0]:'';
+ const placeholder=asset?'请选择平台':'请先选择资产';
+ investmentPlatform.replaceChildren(...(platforms.length===1?[]:[new Option(placeholder,'')]),
+  ...platforms.map(name=>new Option(platformName(name),name)));
+ investmentPlatform.value=value;
+ investmentPlatform.disabled=!platforms.length;
+ if(initial)previousPlatform=value;
+ else syncPlatformCategory();
 }
 function investmentHint(){
- const platform=$('recordForm').elements.investmentPlatform;
- for(const option of platform.options)option.disabled=false;
- if(!$('investmentFields').hidden)productOptions();
- const f=$('recordForm');document.querySelectorAll('[data-sell-only]').forEach(el=>el.hidden=f.elements.investmentAction.value!=='sell');if(!$('investmentFields').hidden)$('amountHint').textContent=({buy:'填写买入金额；从所选现金账户转入持仓，不属于日常消费。',sell:'填写卖出到账金额（正负均可），自动按入账保存；部分卖出请填写剩余持仓估值。',valuation:'填写完整持仓的当前估值；只更新持仓，不改变现金账户。',dividend:'填写现金分红到账金额，自动按入账保存；持仓价值不变。'})[f.elements.investmentAction.value];}
-function investmentActionChanged(){const f=$('recordForm'),asset=f.elements.investmentAsset.value;f.elements.kind.value=asset==='bond'?(f.elements.investmentAction.value==='valuation'?'国债余额':'国债支出'):(f.elements.investmentAction.value==='valuation'?'投资余额':'投资支出');hint();investmentHint();}
-$('recordForm').elements.investmentAction.onchange=investmentActionChanged;$('recordForm').elements.investmentAsset.onchange=investmentActionChanged;$('recordForm').elements.kind.addEventListener('change',()=>{const f=$('recordForm'),kind=f.elements.kind.value;if(['投资余额','国债余额'].includes(kind))f.elements.investmentAction.value='valuation';else if(['投资支出','国债支出'].includes(kind)&&f.elements.investmentAction.value==='valuation')f.elements.investmentAction.value='buy';if(kind.startsWith('国债'))f.elements.investmentAsset.value='bond';else if(kind.startsWith('投资')&&f.elements.investmentAsset.value==='bond')f.elements.investmentAsset.value='us';investmentHint();});
-
-function platformOptions(value=''){const input=$('recordForm').elements.investmentPlatform;input.innerHTML='<option value="">请选择平台</option>'+[...new Set(['博时','支付宝','微众',exchange,'中行',...(value?[value]:[])])].map(p=>`<option value="${escape(p)}">${escape(platformName(p))}</option>`).join('');input.value=value;}
-$('recordForm').elements.investmentPlatform.onchange=ev=>{
- const category=$('recordForm').elements.category;
- if(!category.value||[...ev.target.options].some(option=>option.value===category.value))category.value=ev.target.value;
+ if($('investmentFields').hidden)return;
+ const action=tradeForm.investmentAction.value;
+ document.querySelectorAll('[data-sell-only]').forEach(el=>el.hidden=action!=='sell');
+ $('amountHint').textContent=({
+  buy:'填写买入金额；从所选现金账户转入持仓，不属于日常消费。',
+  sell:'填写卖出到账金额（正负均可），自动按入账保存；部分卖出请填写剩余持仓估值。',
+  valuation:'填写当前持仓估值；只更新持仓，不改变现金账户。',
+  dividend:'填写现金分红到账金额，自动按入账保存；持仓价值不变。'
+ })[action];
+}
+function investmentActionChanged(){
+ const choice=tradeChoices.get(tradeForm.investmentAsset.value);
+ tradeForm.kind.value=tradeKind(choice?.market,tradeForm.investmentAction.value);
+ hint();
+ investmentHint();
+}
+tradeForm.investmentAction.onchange=investmentActionChanged;
+tradeForm.investmentAsset.onchange=()=>{refreshPlatforms();investmentActionChanged();};
+tradeForm.investmentPlatform.onchange=syncPlatformCategory;
+tradeForm.kind.onchange=()=>{
+ hint();
+ if($('investmentFields').hidden)return;
+ const {kind,investmentAction,investmentAsset}=tradeForm;
+ investmentAction.value=isValuation({kind:kind.value})?'valuation':'buy';
+ if(kind.value.startsWith('国债'))investmentAsset.value='bond';
+ else if(investmentAsset.value==='bond')investmentAsset.value='';
+ refreshPlatforms(investmentAsset.value?tradeForm.investmentPlatform.value:'');
+ investmentHint();
 };
 function renderEditorOptions(){renderFilterOptions();}
 
@@ -665,7 +701,14 @@ $('bulkTagPicker').onclick=ev=>{const b=ev.target.closest('[data-pick-tag]');if(
 $('bulkTagForm').onsubmit=async ev=>{ev.preventDefault();if(bulkSaving)return;bulkSaving=true;$('bulkSave').disabled=true;try{const mode=$('bulkTagMode').value,chosen=resolveTags(normalizeTags($('bulkTagInput').value),currentLedger().meta);if(mode!=='clear'&&!chosen.length)throw Error('请先选择至少一个标签。');const changes=bulkDraft.flatMap(old=>{const tags=changeTags(old._tagsAtOpen,chosen,mode);if(JSON.stringify(tags)===JSON.stringify(old._tagsAtOpen))return [];const {_tagsAtOpen,...record}=old;return [{old,record:{...record,tags,tagSource:{method:'manual',at:new Date().toISOString(),reviewed:true},version:uid(),updatedAt:new Date().toISOString()}}];});if(!changes.length){$('bulkError').textContent='所选流水的标签已符合要求，无需修改。';return;}await persist(s=>queueRecordBatch(s,changes));bulkUndo=changes.map(c=>({id:c.old.id,version:c.record.version,tags:c.old.tags,tagSource:c.old.tagSource}));$('bulkTagEditor').close();bulkSelection.clear();render();scheduleSync();toast(`已修改 ${changes.length} 笔标签，可撤销上次批量修改。`);}catch(e){$('bulkError').textContent=e.message;}finally{bulkSaving=false;$('bulkSave').disabled=false;}};
 $('batchUndo').onclick=async()=>{if(!bulkUndo||bulkSaving)return;bulkSaving=true;try{const records=new Map(all().map(r=>[r.id,r])),changes=bulkUndo.map(saved=>{const old=records.get(saved.id);if(!old||old.version!==saved.version)throw Error('这批流水之后已有新修改，为避免覆盖，请手动修改标签。');const record={...old,version:uid(),updatedAt:new Date().toISOString()};if(saved.tags===undefined)delete record.tags;else record.tags=saved.tags;if(saved.tagSource===undefined)delete record.tagSource;else record.tagSource=saved.tagSource;return {old,record};});await persist(s=>queueRecordBatch(s,changes));bulkUndo=null;render();scheduleSync();toast('已撤销上次批量标签修改。');}catch(e){toast(e.message);}finally{bulkSaving=false;}};
 
-function openInvestment({market,platform,action,product}){openEditor();const f=$('recordForm');f.elements.date.value=dayToday();f.elements.kind.value=market==='bond'?(action==='valuation'?'国债余额':'国债支出'):(action==='valuation'?'投资余额':'投资支出');f.elements.investmentAsset.value=market;f.elements.investmentAction.value=action;platformOptions(platform);f.elements.currency.value='CNY';f.elements.category.value=platform;hint();investmentHint();if(product)f.elements.investmentProduct.value=product;}
+function openInvestment(quick){
+ openEditor();
+ initTradeOptions(null,quick);
+ tradeForm.investmentAction.value=quick.action;
+ tradeForm.currency.value='CNY';
+ tradeForm.category.value=tradeForm.investmentPlatform.value;
+ investmentActionChanged();
+}
 async function saveBreakdown(date,rows,old=null){if(!date)throw Error('请选择估值日期。');const valuations=buildPlatformValuations(rows);
  const products=valuations.find(v=>v.investment.products)?.investment.products;
  if(!products&&old&&date!==old.date&&portfolioBefore(all(),old,date).productStart)

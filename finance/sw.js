@@ -1,5 +1,5 @@
-const CACHE='ledger-finance-v37';
-const ASSETS=['./','./index.html','./style.css','./app.mjs?v=22','./sync-transport.mjs','./core.mjs','./products.mjs','./fx.mjs','./projects.mjs','./history.mjs','./finance.mjs','./finance-ui.mjs','./wealth-ui.mjs','./investment-engine.mjs','./investment-ui.mjs','./investment-events.mjs','./data-store.mjs','./tags.mjs','./statistics.mjs','./statistics-ui.mjs','./icon.svg','./manifest.webmanifest'];
+const CACHE='ledger-finance-v38';
+const ASSETS=['./','./index.html','./style.css','./app.mjs?v=23','./sync-transport.mjs','./core.mjs','./products.mjs','./trade-options.mjs','./fx.mjs','./projects.mjs','./history.mjs','./finance.mjs','./finance-ui.mjs','./wealth-ui.mjs','./investment-engine.mjs','./investment-ui.mjs','./investment-events.mjs','./data-store.mjs','./tags.mjs','./statistics.mjs','./statistics-ui.mjs','./icon.svg','./manifest.webmanifest'];
 const assetURLs=new Set(ASSETS.map(asset=>new URL(asset,self.location.href).origin+new URL(asset,self.location.href).pathname));
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS.map(asset=>new Request(new URL(asset,self.location.href),{cache:'reload'})))).then(()=>self.skipWaiting()));

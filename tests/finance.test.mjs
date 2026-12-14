@@ -5,6 +5,7 @@ import {valuationRows,checkPrincipal} from '../finance/products.mjs';
 import {validateLedger} from '../finance/core.mjs';
 import {splitStockBalances} from '../finance/finance.mjs';
 import {milestoneDates} from '../finance/finance-ui.mjs';
+import {tradeOptions,tradeKind} from '../finance/trade-options.mjs';
 
 const date='2025-01-03';
 function trade(id,market,amount,extra={},day='2025-01-01'){
@@ -21,6 +22,46 @@ function valuation(rows,day=date){
  return {...trade('3','cn',0,{},day),...buildPlatformValuations(rows)[0],account:'-'};
 }
 const opened=[...old,valuation(initial)];
+
+test('ledger trade choices use the valuation products and include new exchange purchases',()=>{
+ const {choices,selected}=tradeOptions();
+ assert.equal(selected,'');
+ assert.deepEqual([...choices.keys()],['lowVol','sp500','nasdaq100','bond','gold']);
+ assert.deepEqual(choices.get('lowVol').platforms,['支付宝','博时','场内']);
+ for(const product of ['sp500','nasdaq100']){
+  assert.deepEqual(choices.get(product).platforms,['支付宝','博时','微众','场内']);
+ }
+ assert.deepEqual(choices.get('bond').platforms,['支付宝']);
+ assert.deepEqual(choices.get('gold').platforms,['中行']);
+ for(const [id,{market,product,platforms}] of choices){
+  for(const platform of platforms){
+   const asset=product?'fund':market;
+   const r=trade('buy',product?market:undefined,100,{platform,product,asset});
+   r.kind=tradeKind(market,'buy');
+   validateLedger({schema:1,records:[r]});
+   assert.equal(tradeOptions(r).selected,id);
+   assert.equal(tradeOptions(r).platform,platform);
+   assert.equal(tradeOptions(null,{market,platform,product}).selected,id);
+   assert.equal(portfolio([r]).cards.find(c=>c.asset===market).buys,100);
+  }
+ }
+ assert.equal(tradeKind('bond','valuation'),'国债余额');
+ assert.equal(tradeKind('gold','buy'),'投资支出');
+});
+
+test('older aggregate records never supply a default US product or leak their platform to new trades',()=>{
+ assert.equal(tradeOptions(old[0]).selected,'lowVol');
+ const us=tradeOptions(old[1]);
+ assert.equal(us.selected,'legacy');
+ assert.equal(us.choices.get('legacy').market,'us');
+ assert.equal(tradeOptions(null,{market:'us',platform:'博时'}).selected,'');
+ const merged=tradeOptions({kind:'理财余额',investment:{asset:'fund',platform:'历史合并'}});
+ assert.equal(merged.choices.get('legacy').market,'fund');
+ assert.equal(tradeOptions().choices.has('legacy'),false);
+ const gold=tradeOptions(trade('g',undefined,10,{asset:'gold',platform:'旧平台'}));
+ assert.ok(gold.choices.get('gold').platforms.includes('旧平台'));
+ assert.deepEqual(tradeOptions().choices.get('gold').platforms,['中行']);
+});
 
 test('exchange rows appear per product without changing historical valuations',()=>{
  const buy=(id,market,product,amount)=>trade(id,market,amount,{product,platform:'场内'},'2025-01-04');
