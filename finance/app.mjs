@@ -750,5 +750,6 @@ const sidebarToggle = $('sidebarToggle');
 sidebarToggle.onclick = () => {
  const collapsed = document.body.classList.toggle('sidebar-collapsed');
  sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
- sidebarToggle.textContent = collapsed ? '展开菜单' : '收起菜单';
+ sidebarToggle.title = collapsed ? '展开菜单' : '收起菜单';
+ sidebarToggle.setAttribute('aria-label', sidebarToggle.title);
 };

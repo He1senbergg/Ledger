@@ -94,12 +94,30 @@ main,main>section,.panel,.form-grid,.form-grid>*,.metrics,.metrics>*,.project-ca
 .provident-entry{display:block;margin:0 0 20px auto}#providentForm select,#providentForm input{width:100%}#providentEditor{max-width:600px}
 
 #sidebarToggle{display:none}
+#sidebarMenu{display:contents}
 @media (min-width:761px){
- #sidebar{overflow-y:auto;overscroll-behavior-y:contain}
- #sidebar > *{flex-shrink:0}
- #sidebarToggle{display:inline-block;white-space:nowrap}
- .sidebar-collapsed #sidebar{display:none}
+ #sidebar{z-index:2}
+ #sidebarMenu{display:flex;flex-direction:column;min-height:0;flex:1;overflow-y:auto;overscroll-behavior-y:contain;margin:0 -8px -6px;padding:0 8px 6px;scrollbar-width:thin}
+ #sidebarMenu nav{margin-bottom:16px}
+ #sidebarToggle{
+  position:absolute;left:100%;top:50%;transform:translate(-50%,-50%);
+  display:grid;place-items:center;width:34px;height:34px;padding:0;
+  border:1px solid #dbc7bc;border-radius:50%;background:white;color:var(--primary-color);
+  box-shadow:0 2px 8px #5b30241a
+ }
+ #sidebarToggle::before{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateX(2px) rotate(45deg)}
+ #sidebarToggle::after{content:"";position:absolute;inset:-5px;border-radius:50%}
+ #sidebarToggle:hover{color:white;background:var(--primary-color);border-color:var(--primary-color)}
+ .sidebar-collapsed #sidebar{width:0;padding:0;border:0}
+ .sidebar-collapsed #sidebar .brand,.sidebar-collapsed #sidebarMenu{display:none}
+ .sidebar-collapsed #sidebarToggle{transform:translateY(-50%);width:32px;height:44px;border-radius:0 16px 16px 0;border-left:none}
+ .sidebar-collapsed #sidebarToggle::before{transform:translateX(-1px) rotate(225deg)}
  .sidebar-collapsed main{margin-left:0}
+}
+@media (min-width:761px) and (max-width:1100px){
+ #sidebar .brand{gap:8px;font-size:17px}
+ #sidebar .brand-icon{width:32px;height:38px;font-size:25px}
+ .sidebar-collapsed main{padding-left:44px}
 }
 @media (min-width:761px) and (orientation:landscape) and (max-height:550px){
  #sidebar{padding-block:14px}
