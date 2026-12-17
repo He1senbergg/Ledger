@@ -71,9 +71,11 @@ test('exchange rows appear per product without changing historical valuations',(
  assert.deepEqual([0,1,2,3].map(n=>rowsAt(n).length),[9,10,11,12]);
  const before=portfolio([...opened,...trades]);
  assert.equal(before.overall.buys,620);
- assert.equal(before.overall.profit,30);
+ assert.equal(before.overall.value,430);
+ assert.equal(before.overall.profit,-190);
+ assert.ok(before.productPositions.filter(p=>p.platform==='场内').every(p=>p.value===0&&!p.lastValuation));
  const next=before.productPositions.map(({market,platform,product,value})=>({
-  market,platform,product,value:value+(platform==='场内'?5:0)
+  market,platform,product,value:platform==='场内'?({lowVol:55,sp500:85,nasdaq100:95})[product]:value
  }));
  const update=valuation(next,'2025-01-05');
  validateLedger({schema:1,records:[update]});
@@ -126,7 +128,7 @@ test('daily and monthly charts preserve old US history and never backfill the ne
  for(const unit of ['day','month','year']){
   const points=plotProfitHistory(opened,{from:'2025-01-01',to:'2025-02-01',unit},Object.keys(seriesNames));
   assert.ok(points.every(p=>p.cn===p.lowVol));
-  assert.ok(points.some(p=>p.date<date && p.us===0));
+  assert.ok(points.some(p=>p.date<date && p.us===-300));
   assert.ok(points.filter(p=>p.date<date).every(p=>p.sp500===null&&p.nasdaq100===null));
   assert.equal(points.find(p=>p.sp500!==null).date,date);
   assert.ok(points.filter(p=>p.date>=date).every(p=>p.sp500+p.nasdaq100===p.us));
@@ -149,17 +151,18 @@ test('custom curves start at the first selected investment and keep each series 
  }
 });
 
-test('a sale, dividend and buy affect only the specified product',()=>{
+test('a sale, dividend and buy affect only the specified product cash flows',()=>{
  const trades=[
   trade('4','us',-210,{action:'sell',product:'sp500',closed:true,costSold:200,productRemainingValue:0,positionRemainingValue:120,remainingValue:240},date),
   trade('5','us',-5,{action:'dividend',product:'sp500'},date),
   trade('6','us',30,{product:'nasdaq100'},date)
  ];
  const s=portfolio([...opened,...trades]);
- assert.deepEqual(s.productProfits,{lowVol:20,sp500:15,nasdaq100:20});
- assert.equal(s.cards.find(c=>c.asset==='us').profit,35);
- assert.equal(s.overall.value,270);
- assert.equal(s.productPositions.find(p=>p.key==='nasdaq100|支付宝').value,150);
+ assert.deepEqual(s.productProfits,{lowVol:20,sp500:205,nasdaq100:-10});
+ assert.equal(s.cards.find(c=>c.asset==='us').profit,195);
+ assert.equal(s.overall.value,430);
+ assert.equal(s.productPositions.find(p=>p.key==='nasdaq100|支付宝').value,120);
+ assert.equal(s.productPositions.find(p=>p.key==='sp500|支付宝').cost,0);
 });
 
 test('each milestone is write-once and ignores future balances and gaps in FX history',()=>{
