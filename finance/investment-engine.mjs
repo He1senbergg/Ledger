@@ -56,11 +56,10 @@ function engine(){
   if(action==='buy'){
    p.buys=round(p.buys+amount);
    if(p.cost!==null)p.cost=round(p.cost+amount);
-   if(p.value!==null)p.value=round(p.value+amount);
   }else if(action==='sell'){
    p.sells=round(p.sells-amount);
-   p.cost=p.cost===null||i.costSold==null?null:round(Math.max(0,p.cost-i.costSold));
-   p.value=i.productRemainingValue??i.positionRemainingValue??null;
+   const costSold=i.costSold??(i.closed?p.cost:null);
+   p.cost=p.cost===null||costSold==null?null:round(Math.max(0,p.cost-costSold));
   }else if(action==='dividend')p.distributed=round(p.distributed-amount);
  }
  function apply(r){latest=r.date;const market=marketOf(r),group=['bond','gold'].includes(market)?market:'fund',g=groups[group],c=classes[market],key=positionKey(market,platformOf(r));let p=positions.get(key);if(!p){p={...fresh(),market,platform:platformOf(r),key,placeholder:valuation(r)&&group==='fund'};positions.set(key,p);}const i=r.investment||{};
@@ -79,14 +78,16 @@ function engine(){
    return;
   }
   p.placeholder=false;if(market==='cn')mixed=true;
-  const action=i.action||(r.amount>=0?'buy':'sell'),soldCost=i.costSold??(i.closed&&(!i.market||group!=='fund')?g.cost:null);const combined=positions.get(positionKey('mixed',platformOf(r)));if(combined&&combined.value!==null&&action==='buy')combined.value=round(combined.value+r.amount);for(const target of [g,c,p]){target.first??=r.date;if(action==='dividend'){target.distributed=round(target.distributed-r.amount);continue;}if(r.amount>=0){target.buys=round(target.buys+r.amount);if(target.cost!==null)target.cost=round(target.cost+r.amount);if(target.value!==null)target.value=round(target.value+r.amount);}else{target.sells=round(target.sells-r.amount);const costSold=soldCost;if(target.cost!==null&&costSold!=null)target.cost=round(Math.max(0,target.cost-costSold));else target.cost=null;}}
-  applyProducts(i,r.date,market,p.platform,r.amount,action);
-  if(action==='sell'){
-   if(i.remainingValue!=null)g.value=i.remainingValue;
-   if(i.market&&i.positionRemainingValue!=null){const previous=p.value;c.value=c.value===null?null:round(c.value-(previous||0)+i.positionRemainingValue);p.value=i.positionRemainingValue;}
-   else if(group!=='fund'&&i.remainingValue!=null){c.value=i.remainingValue;p.value=i.remainingValue;}
-   else if(group==='fund'&&i.remainingValue!=null){c.value=null;p.value=null;}
+  const action=i.action||(r.amount>=0?'buy':'sell');
+  const productPos=i.product?products.get(productKey(i)):null;
+  const soldCost=i.costSold??(i.closed?(i.product?productPos?.cost:i.market?p.cost:g.cost):null);
+  for(const target of [g,c,p]){
+   target.first??=r.date;
+   if(action==='dividend'){target.distributed=round(target.distributed-r.amount);continue;}
+   if(action==='buy'){target.buys=round(target.buys+r.amount);if(target.cost!==null)target.cost=round(target.cost+r.amount);}
+   else if(action==='sell'){target.sells=round(target.sells-r.amount);if(target.cost!==null&&soldCost!=null)target.cost=round(Math.max(0,target.cost-soldCost));else target.cost=null;}
   }
+  applyProducts(i,r.date,market,p.platform,r.amount,action);
  }
  function snapshot(date){const decorate=(v,asset)=>({...v,asset,name:marketNames[asset]||'历史投资合计',profit:v.value===null?null:round(v.value+v.sells+v.distributed-v.buys),roi:v.value===null||!v.buys?null:round(v.value+v.sells+v.distributed-v.buys)/v.buys});const cards=Object.entries(classes).map(([m,c])=>decorate(c,m)),groupRows=Object.entries(groups).map(([m,g])=>decorate(g,m)),sum=k=>round(groupRows.reduce((n,g)=>n+g[k],0)),buys=sum('buys'),profit=sum('profit');const productPositions=[...products.values()].map(p=>({...decorate(p,p.product),key:productKey(p),name:productNames[p.product]}));
   const productProfits={lowVol:cards.find(c=>c.asset==='cn').profit,sp500:null,nasdaq100:null};

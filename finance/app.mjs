@@ -103,7 +103,7 @@ const VIEW_STORAGE_KEY='financeledger-active-view';
 const VIEW_NAMES=['ledger','overview','accounts','investments','planning','projects','import','settings'];
 function setView(v){if(!VIEW_NAMES.includes(v))v='ledger';sessionStorage.setItem(VIEW_STORAGE_KEY,v);if(v==='accounts'){balanceTrendToLatest=true;selectedBalancePoint=null;accountAsOf=null;$('balanceTrendDetail').hidden=true;}if(v==='overview')overviewToLatest=true;view=v;for(const n of VIEW_NAMES)$(n+'View').hidden=n!==v;document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===v));$('pageTitle').textContent={ledger:'流水账本',overview:'收支概览',accounts:'账户余额',investments:'投资收益',planning:'资产规划',projects:'大项支出',import:'历史导入',settings:'同步与备份'}[v];$('subtitle').textContent={ledger:'每一笔，都有来处。',overview:'看清每个月的进与出。',accounts:'钱在哪里，一目了然。',investments:'本金、持仓与回款，一起算清。',planning:'资产里程碑与财富动态平衡。',projects:'把一件事的费用，完整算清楚。',import:'把旧账接进来，保留每一处来源。',settings:'同一份账本，三个设备。'}[v];render();delete document.documentElement.dataset.financeRestoring;}
 function hint(){const kind=$('recordForm').elements.kind.value;$('investmentFields').disabled=$('investmentFields').hidden=!['理财支出','投资支出','国债支出','理财余额','投资余额','国债余额'].includes(kind);$('amountHint').textContent=kind==='收入'?'收入填正数，退款或冲回填负数。保存时自动转换为原账本的入账负号。':['理财余额','投资余额','国债余额'].includes(kind)?'这里填写当前余额，不计入收入和支出。':'支出、投入填正数；退款、转入填负数。账户往来不计入日常收支。';}
-function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(kindLabel))].map(k=>`<option value="${escape(k)}">${escape(kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?kindLabel(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:$('currency').value==='ALL'?'CNY':$('currency').value}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=r?.investment?.action||(r&&isValuation(r)?'valuation':r?.amount<0?'sell':'buy');f.elements.remainingValue.value=r?.investment?.productRemainingValue??r?.investment?.positionRemainingValue??r?.investment?.remainingValue??'';f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
+function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(kindLabel))].map(k=>`<option value="${escape(k)}">${escape(kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?kindLabel(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:$('currency').value==='ALL'?'CNY':$('currency').value}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=r?.investment?.action||(r&&isValuation(r)?'valuation':r?.amount<0?'sell':'buy');f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
 function replacePending(s,record,old){return queueRecord(s,record,old);}
 function prepareTrade(r,old,f,product){
  const i=r.investment,{market,platform,action}=i;
@@ -145,17 +145,9 @@ function prepareTrade(r,old,f,product){
   if(round(i.breakdown.reduce((n,p)=>n+p.value,0))!==r.amount)throw Error('请在投资收益的平台拆分界面更新。');
  }
  if(action!=='sell')return;
- const closed=f.investmentClosed.checked,v=f.remainingValue.value;
- if(!closed&&!v)throw Error('部分卖出请填写剩余持仓估值；全部卖出请勾选清仓。');
- i.remainingValue=closed?0:Number(v);
+ const closed=f.investmentClosed.checked;
  i.closed=closed;
- if(market){
-  if(target?.value==null||combined?.value==null||before.unallocated)throw Error('请先补齐各平台拆分估值，再记录股票卖出。');
-  if(i.product)i.productRemainingValue=i.remainingValue;
-  i.positionRemainingValue=round(combined.value-target.value+i.remainingValue);
-  i.remainingValue=round(before.groups.find(g=>g.asset==='fund').value-target.value+i.remainingValue);
-  if(closed&&target.cost!==null)i.costSold=target.cost;
- }
+ if(closed&&target?.cost!=null)i.costSold=target.cost;
  if(f.costSold.value)i.costSold=Number(f.costSold.value);
 }
 async function saveRecord(again=false){if(saving)return;const f=$('recordForm');if(!f.reportValidity())return;saving=true;const old=editingRecord,kind=f.elements.kind.value;const r={...old,id:old?.id||uid(),version:uid(),date:f.elements.date.value,kind,category:f.elements.category.value.trim(),description:f.elements.description.value.trim(),account:f.elements.account.value.trim(),currency:f.elements.currency.value,amount:Math.round(Number(f.elements.amount.value)*100)/100*(kind==='收入'?-1:1),deleted:false,updatedAt:new Date().toISOString()};try{r.tags=normalizeTags(f.elements.tags.value);r.tagSource={method:'manual',at:new Date().toISOString(),reviewed:true};if(!r.tags.length&&!old)r.tags=inferTags(r,currentLedger().meta);if(!isInvestment(r)&&!isValuation(r))delete r.investment;else{
@@ -608,7 +600,6 @@ async function logDump(){let windows=[];if(localMode){try{windows=(await jsonFet
 $('exportLogs').onclick=async()=>download(JSON.stringify(await logDump(),null,2),'诊断日志.json','application/json');
 $('dumpLogs').onclick=async()=>{let device=localStorage.getItem('financeledger-device-id');if(!device){device=uid();localStorage.setItem('financeledger-device-id',device);}await saveFinanceMeta('diagnostics:'+device,await logDump());await sync();$('logStatus').textContent=pendingCount()?'日志已保存在本机，等待同步。':'日志已转储到私有仓库账本数据的 diagnostics 区域。';};
 
-$('recordForm').elements.investmentClosed.onchange=ev=>{if(ev.target.checked)$('recordForm').elements.remainingValue.value='0';};
 const tradeForm=$('recordForm').elements;
 let tradeChoices,previousPlatform='';
 function initTradeOptions(record,quick){
@@ -643,8 +634,8 @@ function investmentHint(){
  const action=tradeForm.investmentAction.value;
  document.querySelectorAll('[data-sell-only]').forEach(el=>el.hidden=action!=='sell');
  $('amountHint').textContent=({
-  buy:'填写买入金额；从所选现金账户转入持仓，不属于日常消费。',
-  sell:'填写卖出到账金额（正负均可），自动按入账保存；部分卖出请填写剩余持仓估值。',
+  buy:'填写买入金额；更新现金和本金，不更新持仓市值。',
+  sell:'填写卖出到账金额（正负均可），自动按入账保存；持仓市值请另录估值。',
   valuation:'填写当前持仓估值；只更新持仓，不改变现金账户。',
   dividend:'填写现金分红到账金额，自动按入账保存；持仓价值不变。'
  })[action];

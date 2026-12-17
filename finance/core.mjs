@@ -53,15 +53,17 @@ export function accountBalances(ledger,records,month,asOf=null){
  const map=new Map(snapshot.balances.map(b=>[b.account.replace(/\s*\(\$\)/g,'').trim(),{...b,account:b.account.replace(/\s*\(\$\)/g,'').trim()}]));
  for(const account of ['公积金','补充公积金'])if(!map.has(account)){const prior=records.filter(r=>!r.deleted&&r.account===account&&r.date<snapshot.month+'-01');map.set(account,{account,currency:'CNY',amount:Math.round(prior.reduce((n,r)=>n-r.amount,0)*100)/100});}
  // Gold was absent from the old monthly snapshots. Rebuild this holding only, without adding it twice.
- let gold=0;for(const r of records.filter(r=>!r.deleted&&r.date<snapshot.month+'-01'&&r.investment?.asset==='gold').sort((a,b)=>a.date.localeCompare(b.date)||(a.source?.row??1e9)-(b.source?.row??1e9))){if(isValuation(r))gold=r.amount;else if(isInvestment(r)){if(r.investment.action==='buy')gold+=r.amount;else if(r.investment.remainingValue!=null)gold=r.investment.remainingValue;}}
- if(gold)map.set('黄金余额',{account:'黄金余额',currency:'CNY',amount:gold});
+ if(!map.has('黄金余额')){
+  const gold=records.filter(r=>!r.deleted&&r.date<snapshot.month+'-01'&&assetOf(r)==='gold'&&isValuation(r)).sort((a,b)=>a.date.localeCompare(b.date)||(a.source?.row??1e9)-(b.source?.row??1e9)||(a.orderAt||a.updatedAt).localeCompare(b.orderAt||b.updatedAt)).at(-1);
+  if(gold)map.set('黄金余额',{account:'黄金余额',currency:gold.currency,amount:gold.amount});
+ }
  const rs=records.filter(r=>!r.deleted&&r.date>=snapshot.month+'-01'&&r.date.slice(0,7)<=month&&(!asOf||r.date<=asOf)).sort((a,b)=>a.date.localeCompare(b.date)||((a.source?.row??1e9)-(b.source?.row??1e9))||(a.orderAt||a.updatedAt).localeCompare(b.orderAt||b.updatedAt));
  for(const r of rs)applyBalanceRecord(map,r);
  return [...map.values()];
 }
 export function applyBalanceRecord(map,r){
   if(isValuation(r)){const key=accountOfAsset[assetOf(r)];map.set(key,{account:key,currency:r.currency,amount:r.amount});return;}
-  if(isInvestment(r)){const key=accountOfAsset[assetOf(r)],b=map.get(key)||{account:key,currency:r.currency,amount:0};if(r.investment?.remainingValue!=null)b.amount=r.investment.remainingValue;else if(r.investment?.action!=='dividend')b.amount=Math.round((b.amount+r.amount)*100)/100;map.set(key,b);}
+  // Holding values are set by explicit valuations only.
   if(['公积金','补充公积金'].includes(r.account)&&!map.has(r.account))map.set(r.account,{account:r.account,currency:r.currency,amount:0});
   const b=map.get(r.account);if(b&&b.currency===r.currency)b.amount=Math.round((b.amount-r.amount)*100)/100;
 }
