@@ -209,3 +209,7 @@ html[data-finance-restoring] #ledgerView{display:none}html[data-finance-restorin
  #splitEditor.daily-valuation #splitRows{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:20px;align-items:start}
  #splitEditor.daily-valuation #splitTotals{grid-column:1/-1}
 }
+
+/* Mainland market convention, scoped to investment earnings only. */
+#investmentsView .cash-in{color:#c13f3f}
+#investmentsView .cash-out{color:#238052}
