@@ -24,13 +24,39 @@ export function readAutoValuation(input) {
  }
  return input;
 }
+// The private journal indexes each run by ledger day, not by fund disclosure date.
+const journals=new WeakMap();
+export function autoReportAsOf(input,date) {
+ const latest=readAutoValuation(input);
+ if(!latest||!isDate(date))return null;
+ if(latest.asOf<=date)return latest;
+ let days=journals.get(latest);
+ if(!days){
+  const history=latest.history||{};
+  days=Object.keys(history).filter(d=>isDate(d)&&d<latest.asOf).sort().reverse().flatMap(asOf=>{
+   const v=history[asOf];
+   if(!Array.isArray(v)||!Array.isArray(v[3])||v[3].length>100)return [];
+   const positions=v[3].flatMap(x=>Array.isArray(x)&&x.length===7?[{platform:x[0],product:x[1],code:x[2],principal:x[3],value:x[4],navDate:x[5],status:x[6]}]:[]);
+   const report=readAutoValuation({schema:1,asOf,holdingsAsOf:v[0],state:v[1],generatedAt:v[2],positions});
+   return report?[report]:[];
+  });journals.set(latest,days);
+ }
+ return days.find(x=>x.asOf<=date)||null;
+}
+export function readRowValuations(meta) {
+ return Object.entries(meta||{}).flatMap(([id,x])=>/^nav-row:[0-9a-f-]{36}$/i.test(id)&&x?.schema===1&&
+  Object.hasOwn(markets,x.product)&&typeof x.platform==='string'&&x.platform.length>0&&x.platform.length<=80&&!/[|｜+＋]/.test(x.platform)&&
+  isAmount(x.value)&&isDate(x.asOf)&&typeof x.updatedAt==='string'&&Number.isFinite(Date.parse(x.updatedAt))?[{...x,id}]:[])
+  .sort((a,b)=>b.asOf.localeCompare(a.asOf)||Date.parse(b.updatedAt)-Date.parse(a.updatedAt)||b.id.localeCompare(a.id));
+}
 // A view projection, never a synthetic valuation transaction or a mutation of account data.
-export function applyAutoValuation(base,balances,input,{date,today,changed=()=>false}) {
- const none={portfolio:base,balances,applied:[]}, report=readAutoValuation(input);
- if(!report||date!==today||report.asOf>date||base.unallocated||!base.productStart)return none;
+export function applyAutoValuation(base,balances,input,{date,today,changed=()=>false,manualRows=[]}) {
+ const none={portfolio:base,balances,applied:[],rowManualApplied:[]}, report=readAutoValuation(input);
+ if(base.unallocated||!base.productStart||date>today)return none;
  const by=new Map();
- for(const row of report.positions){const k=key(row.platform,row.product);if(!by.has(k))by.set(k,[]);by.get(k).push(row);}
+ for(const row of (report&&report.asOf<=date?report.positions:[])){const k=key(row.platform,row.product);if(!by.has(k))by.set(k,[]);by.get(k).push(row);}
  const productDelta=new Map(),posDelta=new Map(),marketDelta=new Map(),applied=[];
+ const rowManualApplied=[];
  const acct=(a,bond)=>a.currency==='CNY'&&(bond?a.account==='国债余额':['理财余额','投资余额'].includes(a.account));
  for(const [k,rs] of by) {
    const {platform,product}=rs[0],market=markets[product],bond=market==='bond',pk=key(market,platform);
@@ -45,9 +71,25 @@ export function applyAutoValuation(base,balances,input,{date,today,changed=()=>f
    const d=rs.reduce((n,x)=>n+cents(x.value),0)-cents(target.value);
    movement(posDelta,pk,d);movement(marketDelta,market,d);
    if(!bond)movement(productDelta,k,d);
-   applied.push({platform,product,asOf:report.asOf,navDates:[...new Set(rs.map(x=>x.navDate))].sort(),failedCodes:rs.filter(x=>x.status==='failed').map(x=>x.code),manualCodes:rs.filter(x=>x.status==='manual').map(x=>x.code)});
+   applied.push({platform,product,asOf:report.asOf,value:money(target.value,d),navDates:[...new Set(rs.map(x=>x.navDate))].sort(),failedCodes:rs.filter(x=>x.status==='failed').map(x=>x.code),manualCodes:rs.filter(x=>x.status==='manual').map(x=>x.code)});
  }
- if(!applied.length)return none;
+ const keys=new Set();
+ for(const x of manualRows){
+   const k=key(x.platform,x.product),market=markets[x.product],bond=market==='bond',pk=key(market,x.platform);
+   if(x.asOf>date||keys.has(k))continue;
+   keys.add(k);
+   const a=applied.find(y=>key(y.platform,y.product)===k);
+   const pos=base.positions.find(y=>y.key===pk),target=bond?pos:base.productPositions.find(y=>key(y.platform,y.product)===k);
+   const card=base.cards.find(y=>y.asset===market),group=base.groups.find(y=>y.asset===(bond?'bond':'fund'));
+   const accounts=balances.filter(y=>acct(y,bond));
+   if(!target||!pos||!card||!group||accounts.length!==1||![target.value,pos.value,card.value,group.value,accounts[0].amount].every(isAmount)||
+      cents(group.value)!==cents(accounts[0].amount)||(target.lastValuation&&target.lastValuation>x.asOf)||(a&&a.asOf>x.asOf&&!a.failedCodes.length))continue;
+   const d=cents(x.value)-cents(target.value)-(a?cents(a.value)-cents(target.value):0);
+   movement(posDelta,pk,d);movement(marketDelta,market,d);
+   if(!bond)movement(productDelta,k,d);
+   rowManualApplied.push(x);
+ }
+ if(!applied.length&&!rowManualApplied.length)return none;
  const stocks=(marketDelta.get('cn')||0)+(marketDelta.get('us')||0),bonds=marketDelta.get('bond')||0;
  const portfolio={...base,
    positions:base.positions.map(x=>move(x,posDelta.get(x.key))),
@@ -57,7 +99,7 @@ export function applyAutoValuation(base,balances,input,{date,today,changed=()=>f
    overall:move(base.overall,stocks+bonds),productProfits:{...base.productProfits}};
  for(const p of ['lowVol','sp500','nasdaq100']) if(Number.isFinite(base.productProfits[p]))portfolio.productProfits[p]=money(base.productProfits[p],
   base.productPositions.filter(x=>x.product===p).reduce((n,x)=>n+(productDelta.get(key(x.platform,x.product))||0),0));
- return {portfolio,balances:balances.map(x=>{const d=acct(x,false)?stocks:acct(x,true)?bonds:0;return d?{...x,amount:money(x.amount,d)}:x;}),applied};
+ return {portfolio,balances:balances.map(x=>{const d=acct(x,false)?stocks:acct(x,true)?bonds:0;return d?{...x,amount:money(x.amount,d)}:x;}),applied,rowManualApplied};
 }
 
 export function valuationStatus(input,{today,readError=false,localMode=false}={}) {

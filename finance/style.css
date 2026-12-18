@@ -191,3 +191,21 @@ html[data-finance-restoring] #ledgerView{display:none}html[data-finance-restorin
 .manual-nav-form p {grid-column:1/-1;margin:0;}
 @media(max-width:650px){.manual-nav-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}.manual-nav-form label:first-child,.manual-nav-form button{grid-column:1/-1;}}
 @media(max-width:375px){.manual-nav-form{grid-template-columns:minmax(0,1fr);}}
+
+/* Daily valuation: status and edits stay inside the existing dialog. */
+#splitEditor .valuation-entry{min-width:0}
+#splitEditor .valuation-editline{display:flex;align-items:center;gap:6px;min-width:0}
+#splitEditor .valuation-editline input{flex:1;min-width:0;width:100%;margin:0}
+#splitEditor .valuation-editline input[readonly]{pointer-events:none;background:#e7eee9;color:#293d35;border-color:#d2ddd6;font-weight:600}
+#splitEditor .valuation-edit{display:grid;place-items:center;flex:0 0 38px;width:38px;min-height:38px;padding:0}
+#splitEditor .valuation-edit[hidden]{display:none}
+#splitEditor .valuation-source{display:block;font-size:.72rem;line-height:1.35;margin:3px 0 0;overflow-wrap:anywhere}
+#splitEditor #autoNavEditorStatus{margin:8px 0}
+#splitEditor .auto-nav-failures{max-height:96px;overflow:auto}
+@media(max-width:480px){#splitEditor .valuation-editline{gap:4px}#splitEditor .valuation-edit{width:36px;flex-basis:36px}}
+
+@media(min-width:800px){
+ #splitEditor.daily-valuation{width:min(820px,92vw)}
+ #splitEditor.daily-valuation #splitRows{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:20px;align-items:start}
+ #splitEditor.daily-valuation #splitTotals{grid-column:1/-1}
+}
