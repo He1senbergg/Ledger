@@ -1,7 +1,7 @@
 import {readManualNAV,applyWeBankManual,applyFailedCodeManual} from './manual-valuation.mjs';
 import {applyAutoValuation,readAutoValuation,valuationStatus,paintValuationStatus} from './auto-valuation.mjs';
 import {tradeOptions,tradeKind} from './trade-options.mjs';
-import {productKey,platformName,checkPrincipal,exchange} from './products.mjs';
+import {productKey,platformName,checkPrincipal,exchange,productNames} from './products.mjs';
 import {localBridgeOrigin,authHeaders,readLedgerEnvelope} from './sync-transport.mjs';
 import {portfolio,portfolioBefore,round,buildPlatformValuations} from './investment-engine.mjs';
 import {tagCatalog,availableTags,updateTag,toggleTag,changeTags,resolveTags} from './tags.mjs';
@@ -189,7 +189,7 @@ async function refreshAutoNAV(){
  const active=token;
  if(autoNAVToken!==active){autoNAV=null;autoNAVToken=active;autoNAVChecked=0;autoNAVPending=null;}
  if(autoNAVPending||Date.now()-autoNAVChecked<5*60_000)return;
- const pending={};autoNAVPending=pending;
+ const pending={};autoNAVPending=pending;autoNAVChecked=Date.now();
  try{
   const subject='账本软件/账本数据/自动估值.json'.split('/').map(encodeURIComponent).join('/');
   const response=await fetch(`https://api.github.com/repos/${REPO}/contents/${subject}?ref=main`,{
@@ -536,6 +536,7 @@ async function start(){
   $('cancelSync').disabled=true;
   syncController?.abort();
  };
+ void refreshAutoNAV();
  $('manualNAVForm').onsubmit=saveManualNAV;
  $('manualNAVDate').value=shanghaiDate();
  $('manualNAVDate').max=shanghaiDate();
@@ -674,7 +675,7 @@ async function saveManualNAV(e){
  }catch(err){status.textContent='未保存：'+err.message;}
  finally{manualNAVSaving=false;renderManualNAV();}
 }
-function renderInvestments(refresh=true){const date=dayToday();financeUI.investments(balancesAsOf(date),all(),date);renderManualNAV();if(refresh)refreshFx();}
+function renderInvestments(refresh=true){void refreshAutoNAV();const date=dayToday();financeUI.investments(balancesAsOf(date),all(),date);renderManualNAV();if(refresh)refreshFx();}
 let diagnostics=[];try{diagnostics=JSON.parse(localStorage.getItem('financeledger-diagnostics')||'[]');}catch{}
 function logEvent(event,result,ms=0){diagnostics.push({at:new Date().toISOString(),event,result,durationMs:Math.round(ms),version:'42'});diagnostics=diagnostics.slice(-300);try{localStorage.setItem('financeledger-diagnostics',JSON.stringify(diagnostics));}catch{}}
 window.addEventListener('error',()=>logEvent('script','error'));window.addEventListener('unhandledrejection',()=>logEvent('promise','error'));
