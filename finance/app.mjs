@@ -1,5 +1,7 @@
+import {readManualNAV,applyWeBankManual,applyFailedCodeManual} from './manual-valuation.mjs';
+import {applyAutoValuation,readAutoValuation,valuationStatus,paintValuationStatus} from './auto-valuation.mjs';
 import {tradeOptions,tradeKind} from './trade-options.mjs';
-import {productKey,platformName,checkPrincipal,exchange} from './products.mjs';
+import {productKey,platformName,checkPrincipal,exchange,productNames} from './products.mjs';
 import {localBridgeOrigin,authHeaders,readLedgerEnvelope} from './sync-transport.mjs';
 import {portfolio,portfolioBefore,round,buildPlatformValuations} from './investment-engine.mjs';
 import {tagCatalog,availableTags,updateTag,toggleTag,changeTags,resolveTags} from './tags.mjs';
@@ -56,7 +58,7 @@ const rs=all(),month=$('month').value,c=$('currency').value;
  }
  $('rows').innerHTML=html||'<div class="empty">这个月份还没有匹配的记录。点「记一笔」开始。</div>';$('more').hidden=list.length<=pageSize;
 }
-function render(){const started=performance.now();syncStatus();if(view==='ledger')renderLedger();else if(view==='overview'){renderOverview();financeUI.statistics(all(),currentLedger().meta||{});}else if(view==='investments')renderInvestments();else if(view==='accounts')renderAccounts();else if(view==='planning')renderPlanning();else if(view==='import')renderImport();else if(view==='projects')projectsUI.render();renderConflicts();
+function render(){renderAutoNAVStatus();const started=performance.now();syncStatus();if(view==='ledger')renderLedger();else if(view==='overview'){renderOverview();financeUI.statistics(all(),currentLedger().meta||{});}else if(view==='investments')renderInvestments();else if(view==='accounts')renderAccounts();else if(view==='planning')renderPlanning();else if(view==='import')renderImport();else if(view==='projects')projectsUI.render();renderConflicts();
  const completed=state.ledger.meta?.backupCompleted,request=state.ledger.meta?.backupRequest;$('backupStatus').textContent=state.pendingMeta.backupRequest?'备份请求保存在本机，等待同步。':completed?`上次备份：${new Date(completed.at).toLocaleString('zh-CN')} · ${completed.files.length} 个固定名称文件${request&&request.id!==completed.id?' · 有请求等待 Windows 执行':''}`:request?'备份请求已同步，等待 Windows 执行。':'尚未备份。';
 if(performance.getEntriesByName('render:'+view).length>=40)performance.clearMeasures('render:'+view);document.documentElement.dataset.renderMs=(performance.now()-started).toFixed(2);document.documentElement.dataset.renderView=view;performance.measure('render:'+view,{start:started,end:performance.now()});}
 function hideChartDetail(){ $('chartDetail').hidden=true;$('investmentDetail').hidden=true;document.querySelectorAll('.chart-col').forEach(el=>{el.classList.remove('selected-month');el.setAttribute('aria-expanded','false');});}
@@ -73,14 +75,32 @@ function renderOverview(){
  $('monthlyTable').innerHTML=table(['月份','收入','日常支出','日常结余','投资 / 国债净投入','历史净流出（负数为净流入）'],data.map(t=>[t.month,...['income','expense','net','investment','legacyNet'].map(k=>t.legacy&&!t.classified&&k!=='legacyNet'?'—':money(t[k],c))]),true);
 }
 
-function balancesAsOf(date){
- return accountBalances(currentLedger(),all(),date.slice(0,7),date);
+let autoNAV=null, autoNAVToken='', autoNAVPending=null, autoNAVChecked=0, autoNAVReadError=false;
+const shanghaiDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+function renderAutoNAVStatus(){
+ const data=autoNAVToken===token?autoNAV:null, status=valuationStatus(data,{today:shanghaiDate(),readError:autoNAVReadError,localMode});
+ for(const id of ['autoNavStatus','autoNavEditorStatus'])paintValuationStatus($(id),status);
 }
+function baseBalancesAsOf(date){return accountBalances(currentLedger(),all(),date.slice(0,7),date);}
+function effectiveInvestment(date){
+ const records=all(),today=dayToday(), base=portfolio(records,date), balances=baseBalancesAsOf(date);
+ const changed=(platform,market,product,holdingsDate)=>records.some(r=>{
+  if(r.deleted||r.date<holdingsDate||r.date>today||!isInvestment(r)||isValuation(r))return false;
+  if(r.investment?.platform!==platform)return false;
+  return !r.investment?.product||r.investment.product===product;
+ });
+ const manual=readManualNAV({...currentLedger().meta,...state.pendingMeta});
+ const bank=applyWeBankManual(base,balances,manual,{date,today});
+ const feed=applyFailedCodeManual(autoNAVToken===token?autoNAV:null,manual);
+ const result=applyAutoValuation(bank.portfolio,bank.balances,feed.report,{date,today,changed});
+ return {...result,manualApplied:bank.manualApplied,failedManualApplied:date===today?feed.applied:[]};
+}
+function balancesAsOf(date){return effectiveInvestment(date).balances;}
 function accountDetailBalances(balances,date){
- return splitStockBalances(balances,portfolio(all(),date));
+ return splitStockBalances(balances,effectiveInvestment(date).portfolio);
 }
 function investmentAssetTotal(date){
- const balances=accountBalances(currentLedger(),all(),date.slice(0,7),date);
+ const balances=balancesAsOf(date);
  return balances.length?convertedBalance(currencyBalances(balances),fxData?.rates).amount:null;
 }
 function renderAccounts(){
@@ -164,6 +184,27 @@ async function saveRecord(again=false){if(saving)return;const f=$('recordForm');
 async function deleteRecord(){if(saving||!editingRecord||!confirm('删除这笔账？同步后其他设备也会删除，原始 Excel 不会修改。'))return;const old=editingRecord,record={...old,version:uid(),deleted:true,updatedAt:new Date().toISOString()};await persist(s=>replacePending(s,record,old));$('editor').close();render();toast('已删除，等待同步。');scheduleSync();}
 function b64(s){const b=new TextEncoder().encode(s);let v='';for(let i=0;i<b.length;i+=0x8000)v+=String.fromCharCode(...b.subarray(i,i+0x8000));return btoa(v);}
 function decode(s){return new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,'')),c=>c.charCodeAt(0)));}
+async function refreshAutoNAV(){
+ if(localMode||!token||!navigator.onLine)return;
+ const active=token;
+ if(autoNAVToken!==active){autoNAV=null;autoNAVToken=active;autoNAVChecked=0;autoNAVPending=null;}
+ if(autoNAVPending||Date.now()-autoNAVChecked<5*60_000)return;
+ const pending={};autoNAVPending=pending;autoNAVChecked=Date.now();
+ try{
+  const subject='账本软件/账本数据/自动估值.json'.split('/').map(encodeURIComponent).join('/');
+  const response=await fetch(`https://api.github.com/repos/${REPO}/contents/${subject}?ref=main`,{
+   headers:{...authHeaders(active),Accept:'application/vnd.github.raw+json'},
+   credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+  if(active!==token||autoNAVPending!==pending)return;
+  if(response.status===404){autoNAV=null;autoNAVChecked=Date.now();return;}
+  if(!response.ok){autoNAVReadError=true;return;}
+  autoNAVReadError=false;
+  const bytes=await response.text();if(bytes.length>150_000||active!==token||autoNAVPending!==pending)return;
+  const next=readAutoValuation(JSON.parse(bytes));
+  if(next&&(!autoNAV||next.asOf>=autoNAV.asOf)){autoNAV=next;autoNAVChecked=Date.now();}
+ }catch{if(active===token&&autoNAVPending===pending)autoNAVReadError=true;}
+ finally{if(autoNAVPending===pending){autoNAVPending=null;if(view==='accounts'||view==='investments')render();else renderAutoNAVStatus();}}
+}
 const githubURL=()=>`https://api.github.com/repos/${REPO}/contents/${PATH.split('/').map(encodeURIComponent).join('/')}?ref=main`;
 async function githubRequest(stage,url,options,handleResponse){
  setSyncStage(stage);
@@ -414,6 +455,7 @@ function pauseAutoSync(message){
  syncStatus();
 }
 function finishSuccessfulSync(){
+ void refreshAutoNAV();
  setAutoSyncPaused(false);
  syncFeedback='';
  syncStage='';
@@ -494,6 +536,10 @@ async function start(){
   $('cancelSync').disabled=true;
   syncController?.abort();
  };
+ void refreshAutoNAV();
+ $('manualNAVForm').onsubmit=saveManualNAV;
+ $('manualNAVDate').value=shanghaiDate();
+ $('manualNAVDate').max=shanghaiDate();
  window.addEventListener('online',()=>{syncStatus();if(!localMode&&state.syncBatch&&token)sync();else runAutoSync();});
  window.addEventListener('offline',()=>syncStatus());
  if(!localMode&&state.syncBatch&&token&&navigator.onLine)sync(false,true);
@@ -585,14 +631,51 @@ async function saveMilestones(additions){
   syncStatus();scheduleSync();
  }catch{toast('首次达标日期暂未保存，请重新打开资产规划重试。');}
 }
-const financeUI=createFinanceUI({saveMilestones,escape,money,table,today:dayToday,toast,saveMeta:saveFinanceMeta,ledger:currentLedger,records:all,openRecord:openEditor,openInvestment,saveBreakdown,assetTotal:investmentAssetTotal,dailyBalanceHistory:()=>getBalanceHistory('day').map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}))});
+const financeUI=createFinanceUI({currentEstimate:effectiveInvestment,saveMilestones,escape,money,table,today:dayToday,toast,saveMeta:saveFinanceMeta,ledger:currentLedger,records:all,openRecord:openEditor,openInvestment,saveBreakdown,assetTotal:investmentAssetTotal,dailyBalanceHistory:()=>getBalanceHistory('day').map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}))});
 function renderPlanning(refresh=true){
  const today=dayToday(),latest=balanceUntil(latestBalanceMonth());
  const date=latest>today?today:latest,month=date.slice(0,7);
  financeUI.planning(accountBalances(currentLedger(),all(),month,date),all(),currentLedger(),fxData?.rates,date);
  if(refresh)refreshFx();
 }
-function renderInvestments(refresh=true){const date=dayToday();financeUI.investments(balancesAsOf(date),all(),date);if(refresh)refreshFx();}
+let manualTargets=new Map(), manualNAVSaving=false;
+function renderManualNAV(){
+ const select=$('manualNAVTarget'), selected=select.value;
+ const pf=portfolio(all(),dayToday()), fresh=new Map();
+ for(const p of pf.productPositions)if(p.platform==='微众'&&['sp500','nasdaq100'].includes(p.product)&&p.lastValuation&&Number.isFinite(p.value)){
+  fresh.set('bank:'+p.product,{label:'微众 · '+productNames[p.product],platform:p.platform,product:p.product,code:'',baseDate:p.lastValuation,baseValue:p.value});
+ }
+ if(autoNAVToken===token&&autoNAV?.positions)for(const x of autoNAV.positions)if(x.status==='failed')
+  fresh.set('fund:'+x.platform+':'+x.code,{label:x.platform+' · '+x.code+'（自动更新失败）',platform:x.platform,product:x.product,code:x.code,reportAsOf:autoNAV.asOf});
+ const latest=JSON.stringify([...fresh]);
+ if(latest!==select.dataset.targets){
+  select.replaceChildren(new Option('选择要手填的项目',''),...[...fresh].map(([k,v])=>new Option(v.label,k)));
+  if(fresh.has(selected))select.value=selected;
+  select.dataset.targets=latest;
+ }
+ manualTargets=fresh;
+ $('manualNAVValue').disabled=!fresh.size;
+ $('manualNAVSave').disabled=!fresh.size||manualNAVSaving;
+}
+async function saveManualNAV(e){
+ e.preventDefault();if(manualNAVSaving)return;
+ const status=$('manualNAVStatus'), value=$('manualNAVValue').valueAsNumber,target=manualTargets.get($('manualNAVTarget').value);
+ if(!target||!Number.isFinite(value)||value<0||value>1e12){status.textContent='请选择一项并填写非负持仓市值。';return;}
+ const asOf=target.reportAsOf||$('manualNAVDate').value||shanghaiDate();
+ if(asOf>shanghaiDate()||(!target.code&&asOf<target.baseDate)){status.textContent='估值日期不能早于现有记录或晚于今天。';return;}
+ if(target.code&&(!autoNAV||target.reportAsOf!==autoNAV.asOf||!autoNAV.positions.some(r=>r.platform===target.platform&&r.code===target.code&&r.status==='failed'))){status.textContent='机器人结果已变化，请重新选择。';return;}
+ manualNAVSaving=true;
+ renderManualNAV();
+ try{
+  const {label,...record}=target;
+  await saveFinanceMeta('nav-manual:'+crypto.randomUUID(),{...record,schema:1,asOf,value:round(value),updatedAt:new Date().toISOString()});
+  status.textContent='已保存在本机，等待同步；没有改动其他持仓。';
+  $('manualNAVValue').value='';
+  renderInvestments(false);
+ }catch(err){status.textContent='未保存：'+err.message;}
+ finally{manualNAVSaving=false;renderManualNAV();}
+}
+function renderInvestments(refresh=true){void refreshAutoNAV();const date=dayToday();financeUI.investments(balancesAsOf(date),all(),date);renderManualNAV();if(refresh)refreshFx();}
 let diagnostics=[];try{diagnostics=JSON.parse(localStorage.getItem('financeledger-diagnostics')||'[]');}catch{}
 function logEvent(event,result,ms=0){diagnostics.push({at:new Date().toISOString(),event,result,durationMs:Math.round(ms),version:'42'});diagnostics=diagnostics.slice(-300);try{localStorage.setItem('financeledger-diagnostics',JSON.stringify(diagnostics));}catch{}}
 window.addEventListener('error',()=>logEvent('script','error'));window.addEventListener('unhandledrejection',()=>logEvent('promise','error'));
