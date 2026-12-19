@@ -17,3 +17,6 @@ dialog{width:min(560px,94vw);max-height:90vh;border:1px solid #cbdadd;border-rad
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.sync-controls{display:flex;flex-wrap:wrap;gap:.55rem;margin:.8rem 0}
+.sync-controls [hidden]{display:none}
