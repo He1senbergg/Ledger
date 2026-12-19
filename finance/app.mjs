@@ -8,7 +8,7 @@ import {portfolio,portfolioBefore,round,buildPlatformValuations} from './investm
 import {tagCatalog,availableTags,updateTag,toggleTag,changeTags,resolveTags} from './tags.mjs';
 import {createLedgerCache} from './data-store.mjs';
 import {createFinanceUI} from './finance-ui.mjs';
-import {providentEntries,splitStockBalances,kindLabel,isInvestment,isValuation,normalizeTags,inferTags,tagsOf} from './finance.mjs';
+import {providentEntries,splitStockBalances,kindLabel,accountOfAsset,isInvestment,isValuation,normalizeTags,inferTags,tagsOf} from './finance.mjs';
 import {balanceHistory} from './history.mjs';
 function kindColor(kind){kind=kind.replaceAll('投资','理财');return ({'收入':'kind-income','其它':'kind-income','支出':'kind-expense','-':'kind-transfer','理财支出':'kind-investment','国债支出':'kind-investment','理财余额':'kind-balance','国债余额':'kind-balance'})[kind]||'kind-legacy';}
 import {createProjectsUI,mergeProjectMeta} from './projects.mjs';
@@ -158,7 +158,11 @@ const VIEW_STORAGE_KEY='financeledger-active-view';
 const VIEW_NAMES=['ledger','overview','accounts','investments','planning','projects','import','settings'];
 function setView(v){if(!VIEW_NAMES.includes(v))v='ledger';sessionStorage.setItem(VIEW_STORAGE_KEY,v);if(v==='accounts'){balanceTrendToLatest=true;selectedBalancePoint=null;accountAsOf=null;$('balanceTrendDetail').hidden=true;}if(v==='overview')overviewToLatest=true;view=v;for(const n of VIEW_NAMES)$(n+'View').hidden=n!==v;document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===v));$('pageTitle').textContent={ledger:'流水账本',overview:'收支概览',accounts:'账户余额',investments:'投资收益',planning:'资产规划',projects:'大项支出',import:'历史导入',settings:'同步与备份'}[v];$('subtitle').textContent={ledger:'每一笔，都有来处。',overview:'看清每个月的进与出。',accounts:'钱在哪里，一目了然。',investments:'本金、持仓与回款，一起算清。',planning:'资产里程碑与财富动态平衡。',projects:'把一件事的费用，完整算清楚。',import:'把旧账接进来，保留每一处来源。',settings:'同一份账本，三个设备。'}[v];render();delete document.documentElement.dataset.financeRestoring;}
 let labTagKind=null;
-const labTagOptional=new Set(['投资支出','投资余额','国债支出','国债余额','历史净额']);
+// This value is an editor control, never a persisted ledger kind.
+const editorTrade='investment-record';
+const editorKind=kind=>isInvestment({kind})||isValuation({kind})?editorTrade:kindLabel(kind);
+const oldTradeAction=r=>r?.investment?.action||(r&&isValuation(r)?'valuation':r?.amount<0?'sell':'buy');
+const labTagOptional=new Set([editorTrade,'历史净额']);
 function syncEditorTags(kind){
  const key=kindLabel(kind),optional=labTagOptional.has(key),region=$('labRecordTags'),summary=$('labRecordTagsSummary');
  if(labTagKind!==key){region.open=!optional;labTagKind=key;}
@@ -166,8 +170,13 @@ function syncEditorTags(kind){
  const count=normalizeTags($('recordForm').elements.tags.value).length;
  $('labTagCount').textContent=count?' · 已有 '+count+' 个':'';
 }
-function hint(){const kind=$('recordForm').elements.kind.value;syncEditorTags(kind);$('investmentFields').disabled=$('investmentFields').hidden=!['理财支出','投资支出','国债支出','理财余额','投资余额','国债余额'].includes(kind);$('amountHint').textContent=kind==='收入'?'收入填正数，退款或冲回填负数。保存时自动转换为原账本的入账负号。':['理财余额','投资余额','国债余额'].includes(kind)?'这里填写当前余额，不计入收入和支出。':'支出、投入填正数；退款、转入填负数。账户往来不计入日常收支。';}
-function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.transferGroup)return openLedgerTransfer(grouped.transferGroup);if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;labTagKind=null;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(kindLabel))].map(k=>`<option value="${escape(k)}">${escape(kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?kindLabel(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:$('currency').value==='ALL'?'CNY':$('currency').value}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=r?.investment?.action||(r&&isValuation(r)?'valuation':r?.amount<0?'sell':'buy');f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
+function hint(){
+ const kind=$('recordForm').elements.kind.value;
+ syncEditorTags(kind);
+ $('investmentFields').disabled=$('investmentFields').hidden=kind!==editorTrade;
+ $('amountHint').textContent=kind==='收入'?'收入填正数，退款或冲回填负数。保存时自动转换为原账本的入账负号。':'支出、投入填正数；退款、转入填负数。账户往来不计入日常收支。';
+}
+function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.transferGroup)return openLedgerTransfer(grouped.transferGroup);if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;labTagKind=null;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(editorKind))].map(k=>`<option value="${escape(k)}">${escape(k===editorTrade?'投资记录':k==='-'?'账户往来':kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?editorKind(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:$('currency').value==='ALL'?'CNY':$('currency').value}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=oldTradeAction(r);f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
 function replacePending(s,record,old){return queueRecord(s,record,old);}
 function prepareTrade(r,old,f,product){
  const i=r.investment,{market,platform,action}=i;
@@ -214,17 +223,34 @@ function prepareTrade(r,old,f,product){
  if(closed&&target?.cost!=null)i.costSold=target.cost;
  if(f.costSold.value)i.costSold=Number(f.costSold.value);
 }
-async function saveRecord(again=false){if(saving)return;const f=$('recordForm');if(!f.reportValidity())return;saving=true;const old=editingRecord,kind=f.elements.kind.value;const r={...old,id:old?.id||uid(),version:uid(),date:f.elements.date.value,kind,category:f.elements.category.value.trim(),description:f.elements.description.value.trim(),account:f.elements.account.value.trim(),currency:f.elements.currency.value,amount:Math.round(Number(f.elements.amount.value)*100)/100*(kind==='收入'?-1:1),deleted:false,updatedAt:new Date().toISOString()};try{r.tags=normalizeTags(f.elements.tags.value);r.tagSource={method:'manual',at:new Date().toISOString(),reviewed:true};if(!r.tags.length&&!old)r.tags=inferTags(r,currentLedger().meta);if(!isInvestment(r)&&!isValuation(r))delete r.investment;else{
+async function saveRecord(again=false){if(saving)return;const f=$('recordForm');if(!f.reportValidity())return;saving=true;const old=editingRecord,kind=f.elements.kind.value,trade=kind===editorTrade;const r={...old,id:old?.id||uid(),version:uid(),date:f.elements.date.value,kind,category:f.elements.category.value.trim(),description:f.elements.description.value.trim(),account:f.elements.account.value.trim(),currency:f.elements.currency.value,amount:Math.round(Number(f.elements.amount.value)*100)/100*(kind==='收入'?-1:1),deleted:false,updatedAt:new Date().toISOString()};try{r.tags=normalizeTags(f.elements.tags.value);r.tagSource={method:'manual',at:new Date().toISOString(),reviewed:true};if(!r.tags.length&&!old&&!trade)r.tags=inferTags(r,currentLedger().meta);if(!trade)delete r.investment;else{
  const choice=tradeChoices.get(f.elements.investmentAsset.value);
  if(!choice)throw Error('请选择投资资产。');
  const {market,product,platforms}=choice,action=f.elements.investmentAction.value;
  const asset=['cn','us'].includes(market)?'fund':market;
  const platform=f.elements.investmentPlatform.value;
  if(platforms.length&&!platforms.includes(platform))throw Error('请选择该资产对应的平台。');
+ const sameOperation=old&&editorKind(old.kind)===editorTrade&&oldTradeAction(old)===action;
+ const oldChoice=old?tradeOptions(old):null;
+ if(f.elements.investmentAsset.value==='legacy'&&!sameOperation)throw Error('请先选择具体资产，再更改这笔历史记录的动作。');
+ const sameAsset=oldChoice?.selected===f.elements.investmentAsset.value&&oldChoice?.platform===platform;
+ const outputKind=tradeKind(market,action);
+ const equivalentKind=sameOperation&&kindLabel(old.kind)===outputKind;
+ r.kind=equivalentKind?old.kind:outputKind;
+ if(action==='valuation')r.account=equivalentKind&&sameAsset?old.account:accountOfAsset[asset];
+ if(r.currency!=='CNY')throw Error('当前投资收益按人民币成本核算，请先填写实际人民币金额。');
+ if(action==='buy'||action==='valuation')r.amount=Math.abs(r.amount);else r.amount=-Math.abs(r.amount);
+ // An unchanged legacy cash flow keeps its original inference and old data shape on a note edit.
+ const inferred=old&&!old.investment?tradeOptions(r):null;
+ const retainLegacy=!!(inferred&&equivalentKind&&sameAsset&&r.date===old.date&&inferred.selected===oldChoice.selected&&inferred.platform===oldChoice.platform&&inferred.choices.get(inferred.selected)?.market===market);
+ // Memo/tag changes must not re-price or re-split an existing investment row.
+ const retainInvestment=old?.investment&&equivalentKind&&sameAsset&&r.date===old.date&&r.amount===old.amount&&r.currency===old.currency&&(r.account===old.account||action!=='valuation')&&(action!=='sell'||(Number(f.elements.costSold.value||0)===Number(old.investment.costSold||0)&&f.elements.investmentClosed.checked===!!old.investment.closed));
+ if(!retainLegacy&&!retainInvestment){
  r.investment={...(old?.investment||{}),asset,action,platform};delete r.investment.market;if(action!=='valuation'){delete r.investment.breakdown;delete r.investment.breakdownPartial;delete r.investment.positionValue;}if(action!=='sell')for(const k of ['remainingValue','positionRemainingValue','costSold','closed'])delete r.investment[k];
  if(['cn','us'].includes(market))r.investment.market=market;
- if(r.currency!=='CNY')throw Error('当前投资收益按人民币成本核算，请先填写实际人民币金额。');r.kind=tradeKind(market,action);if(action==='buy'||action==='valuation')r.amount=Math.abs(r.amount);else r.amount=-Math.abs(r.amount);prepareTrade(r,old,f.elements,product);
- }validateLedger({schema:1,records:[r]});await persist(s=>replacePending(s,r,old));localStorage.setItem('financeledger-last-account',r.account);$('editor').close();if(!old){$('month').value=r.date.slice(0,7);$('monthEnd').value=$('month').value;$('currency').value=r.currency;}render();toast(autoSyncEnabled()?'已保存到本机，等待自动同步。':'已保存到本机，可点「同步账本」上传。');scheduleSync();if(again)openEditor();}catch(e){logEvent('record-save','failed');$('tradeError').textContent='保存失败：'+e.message;$('tradeError').scrollIntoView({block:'nearest'});}finally{saving=false;}}
+ prepareTrade(r,old,f.elements,product);
+ }
+ }validateLedger({schema:1,records:[r]});await persist(s=>replacePending(s,r,old));if(!isValuation(r))localStorage.setItem('financeledger-last-account',r.account);$('editor').close();if(!old){$('month').value=r.date.slice(0,7);$('monthEnd').value=$('month').value;$('currency').value=r.currency;}render();toast(autoSyncEnabled()?'已保存到本机，等待自动同步。':'已保存到本机，可点「同步账本」上传。');scheduleSync();if(again)openEditor();}catch(e){logEvent('record-save','failed');$('tradeError').textContent='保存失败：'+e.message;$('tradeError').scrollIntoView({block:'nearest'});}finally{saving=false;}}
 async function deleteRecord(){if(saving||!editingRecord||!confirm('删除这笔账？同步后其他设备也会删除，原始 Excel 不会修改。'))return;const old=editingRecord,record={...old,version:uid(),deleted:true,updatedAt:new Date().toISOString()};await persist(s=>replacePending(s,record,old));$('editor').close();render();toast('已删除，等待同步。');scheduleSync();}
 function b64(s){const b=new TextEncoder().encode(s);let v='';for(let i=0;i<b.length;i+=0x8000)v+=String.fromCharCode(...b.subarray(i,i+0x8000));return btoa(v);}
 function decode(s){return new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,'')),c=>c.charCodeAt(0)));}
@@ -793,8 +819,12 @@ function refreshPlatforms(preferred=tradeForm.investmentPlatform.value,initial=f
  else syncPlatformCategory();
 }
 function investmentHint(){
- if($('investmentFields').hidden)return;
- const action=tradeForm.investmentAction.value;
+ const isTrade=!$('investmentFields').hidden,action=tradeForm.investmentAction.value;
+ const needsAccount=!isTrade||action!=='valuation';
+ $('editorAccountField').hidden=!needsAccount;
+ tradeForm.account.disabled=!needsAccount;
+ $('editorAccountLabel').textContent=!isTrade?'账户':action==='buy'?'付款账户':'收款账户';
+ if(!isTrade)return;
  document.querySelectorAll('[data-sell-only]').forEach(el=>el.hidden=action!=='sell');
  $('amountHint').textContent=({
   buy:'填写买入金额；更新现金和本金，不更新持仓市值。',
@@ -804,8 +834,7 @@ function investmentHint(){
  })[action];
 }
 function investmentActionChanged(){
- const choice=tradeChoices.get(tradeForm.investmentAsset.value);
- tradeForm.kind.value=tradeKind(choice?.market,tradeForm.investmentAction.value);
+ tradeForm.kind.value=editorTrade;
  hint();
  investmentHint();
 }
@@ -814,12 +843,6 @@ tradeForm.investmentAsset.onchange=()=>{refreshPlatforms();investmentActionChang
 tradeForm.investmentPlatform.onchange=syncPlatformCategory;
 tradeForm.kind.onchange=()=>{
  hint();
- if($('investmentFields').hidden)return;
- const {kind,investmentAction,investmentAsset}=tradeForm;
- investmentAction.value=isValuation({kind:kind.value})?'valuation':'buy';
- if(kind.value.startsWith('国债'))investmentAsset.value='bond';
- else if(investmentAsset.value==='bond')investmentAsset.value='';
- refreshPlatforms(investmentAsset.value?tradeForm.investmentPlatform.value:'');
  investmentHint();
 };
 function renderEditorOptions(){renderFilterOptions();}
