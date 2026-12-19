@@ -523,7 +523,7 @@ async function render(query = '', keepContent = false) {
    if (error.status===401) {
     disconnect();
     $('auth-status').textContent=error.message;
-   } else status(error.message);
+   } else if (!keepContent) status(error.message);
   }
  }
 }
@@ -587,6 +587,7 @@ function disconnect() {
 }
 function useIndex(s,index) {
  s.ref=index.ref;
+ s.checkedAt=index.checkedAt || s.checkedAt;
  s.entries=new Map(index.entries);
  s.reviews=[...s.entries.keys()].filter(path=>journal.test(path)).sort((a,b)=>reviewDate(b).localeCompare(reviewDate(a)));
  return s;
@@ -599,6 +600,7 @@ async function loadIndex(s) {
 }
 async function latestIndex(s) {
  const branch = await request(s,'/branches/main');
+ if (!/^[\da-f]{40}$/.test(branch.commit?.sha || '') || !/^[\da-f]{40}$/.test(branch.commit?.commit?.tree?.sha || '')) throw Error('无法确认数据仓版本。');
  if (branch.commit.sha===s.ref) return;
  const tree = await request(s,'/git/trees/' + branch.commit.commit.tree.sha + '?recursive=1');
  if (tree.truncated) throw Error('仓库索引未完整返回。');
@@ -629,17 +631,22 @@ function scheduleArchivePrefetch(s) {
  if ('requestIdleCallback' in window) window.requestIdleCallback(run,{timeout:1500});
  else setTimeout(run,200);
 }
+function syncStatus(s, message) {
+ const version = s?.ref ? ' · 当前版本 '+s.ref.slice(0,7) : '';
+ const checked = s?.checkedAt ? ' · 上次成功检查 '+new Date(s.checkedAt).toLocaleString('zh-CN') : ' · 尚无成功检查记录';
+ $('session-status').textContent=message+version+checked;
+}
 async function connect(token, automatic = false) {
  const button = $('open-archive');
  if (button.disabled) return;
  button.disabled=true;
- $('sync-retry').hidden=true;
+ $('sync-retry').disabled=true;
  const s = automatic && session?.token===token ? session : {token,abort:new AbortController(),documents:new Map()};
  session=s;
  if (automatic) {
   showWorkspace();
   if (!s.entries) status('正在打开档案…');
-  $('session-status').textContent='正在检查 GitHub 更新…';
+  syncStatus(s,'正在检查 GitHub 更新…');
  } else $('auth-status').textContent='正在连接 GitHub…';
  let firstRender;
  try {
@@ -650,6 +657,7 @@ async function connect(token, automatic = false) {
    if (session!==s) return;
    if (index) {
     useIndex(s,index);
+    syncStatus(s,'正在使用本地缓存，同时检查 GitHub 更新…');
     firstRender=render();
    }
   }
@@ -662,20 +670,26 @@ async function connect(token, automatic = false) {
   if (session!==s) return;
   $('token').value='';
   showWorkspace();
-  $('session-status').textContent=stored ? '' : '浏览器阻止保存令牌，本次连接已打开。';
+  const checkedAt = new Date().toISOString();
+  const result = index || {ref:s.ref,entries:[...s.entries]};
+  result.checkedAt=checkedAt;
+  if (s.cache) void remember(s,indexKey,Response.json(result));
   if (index) {
-   if (s.cache) void remember(s,indexKey,Response.json(index));
    await firstRender;
    if (session!==s) return;
    const keepContent = Boolean(s.entries);
    session=useIndex({...s,documents:new Map(),prefetchScheduled:false},index);
    await render(activeQuery,keepContent);
-  } else await firstRender;
-  if (session?.abort===s.abort) scheduleArchivePrefetch(session);
+  } else { s.checkedAt=checkedAt; await firstRender; }
+  if (session?.abort===s.abort) {
+   syncStatus(session,(index ? '已更新' : '已是最新版本') + (stored ? '' : '（浏览器未保存令牌）'));
+   $('sync-retry').hidden=false;
+   scheduleArchivePrefetch(session);
+  }
  } catch (error) {
   if (session!==s) return;
   if (automatic && ![401,404].includes(error.status)) {
-   $('session-status').textContent=(s.entries ? '正在使用本地缓存。' : '')+error.message;
+   syncStatus(s,(s.entries ? '检查失败，保留当前版本。' : '检查失败。')+error.message);
    if (!s.entries) status('档案暂时无法打开。');
    $('sync-retry').hidden=false;
   } else {
@@ -683,13 +697,13 @@ async function connect(token, automatic = false) {
    $('auth-status').textContent=error.message;
   }
  }
- finally { button.disabled=false; }
+ finally { button.disabled=false; $('sync-retry').disabled=false; }
 }
 $('auth').addEventListener('submit',event=>{
  event.preventDefault();
  connect($('token').value.trim());
 });
-$('sync-retry').addEventListener('click',()=>connect(savedToken(),true));
+$('sync-retry').addEventListener('click',()=>{ if (session?.token) connect(session.token,true); });
 $('nav').addEventListener('click',event=>{
  const view=event.target.closest('[data-view]')?.dataset.view;
  if (!view) return;
