@@ -1,3 +1,4 @@
+import {createOverviewV6} from './overview-v6.mjs';
 import {readManualNAV,applyWeBankManual,applyFailedCodeManual} from './manual-valuation.mjs';
 import {applyAutoValuation,readAutoValuation,autoReportAsOf,readRowValuations,valuationStatus} from './auto-valuation.mjs';
 import {tradeOptions,tradeKind} from './trade-options.mjs';
@@ -24,9 +25,9 @@ function uid(){return crypto.randomUUID();}
 const moneyFormats=new Map(), weekdayFormat=new Intl.DateTimeFormat('zh-CN',{weekday:'long'});
 function money(n,c='CNY'){if(!moneyFormats.has(c))moneyFormats.set(c,new Intl.NumberFormat('zh-CN',{style:'currency',currency:c,minimumFractionDigits:2,maximumFractionDigits:2}));return moneyFormats.get(c).format(n);}
 let metricLayoutFrame;
-function layoutLedgerMetrics(){cancelAnimationFrame(metricLayoutFrame);metricLayoutFrame=requestAnimationFrame(()=>{const grid=document.querySelector('#ledgerView>.metrics');if(!grid||!grid.clientWidth)return;const gap=parseFloat(getComputedStyle(grid).columnGap)||0;let contentWidth=0;grid.querySelectorAll('.currency-metric-line').forEach(line=>{const parts=[...line.children];const width=parts.reduce((sum,part)=>sum+part.scrollWidth,0)+(parts.length-1)*(parseFloat(getComputedStyle(line).columnGap)||0);contentWidth=Math.max(contentWidth,width);});grid.querySelectorAll('[data-period-label]').forEach(label=>{contentWidth=Math.max(contentWidth,label.getBoundingClientRect().width);});const columns=[4,2,1].find(n=>(grid.clientWidth-(n-1)*gap)/n>=contentWidth+28)||1;grid.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`;grid.dataset.columns=columns;const cardWidth=(grid.clientWidth-(columns-1)*gap)/columns,padding=Math.max(12,Math.min(23,(cardWidth-contentWidth-4)/2));grid.querySelectorAll('article').forEach(card=>card.style.paddingInline=padding+'px');});}
+function layoutLedgerMetrics(){cancelAnimationFrame(metricLayoutFrame);metricLayoutFrame=requestAnimationFrame(()=>{const grid=document.querySelector('#labMetrics>.metrics');if(!grid||!grid.clientWidth)return;const gap=parseFloat(getComputedStyle(grid).columnGap)||0;let contentWidth=0;grid.querySelectorAll('.currency-metric-line').forEach(line=>{const parts=[...line.children];const width=parts.reduce((sum,part)=>sum+part.scrollWidth,0)+(parts.length-1)*(parseFloat(getComputedStyle(line).columnGap)||0);contentWidth=Math.max(contentWidth,width);});grid.querySelectorAll('[data-period-label]').forEach(label=>{contentWidth=Math.max(contentWidth,label.getBoundingClientRect().width);});const columns=[4,2,1].find(n=>(grid.clientWidth-(n-1)*gap)/n>=contentWidth+28)||1;grid.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`;grid.dataset.columns=columns;const cardWidth=(grid.clientWidth-(columns-1)*gap)/columns,padding=Math.max(12,Math.min(23,(cardWidth-contentWidth-4)/2));grid.querySelectorAll('article').forEach(card=>card.style.paddingInline=padding+'px');});}
 window.addEventListener('resize',layoutLedgerMetrics);
-new ResizeObserver(layoutLedgerMetrics).observe(document.querySelector('#ledgerView>.metrics'));
+new ResizeObserver(layoutLedgerMetrics).observe(document.querySelector('#labMetrics>.metrics'));
 const ledgerCache=createLedgerCache();
 function all(){return ledgerCache.get(state).records;}
 function currentLedger(){return ledgerCache.get(state).ledger;}
@@ -45,14 +46,15 @@ function monthRange(){const start=$('month').value,end=$('monthEnd').value||star
 function monthName(m){return m.slice(0,4)+'年'+Number(m.slice(5))+'月';}
 function inMonthRange(r){const {start,end}=monthRange();return r.date.slice(0,7)>=start&&r.date.slice(0,7)<=end;}
 function filtered(){const {start,end}=monthRange(),currency=$('currency').value,kind=$('kindFilter').value,account=$('accountFilter').value,tag=$('tagFilter').value,q=$('search').value.trim().toLowerCase(),meta=currentLedger().meta;return all().filter(r=>{const month=r.date.slice(0,7);return month>=start&&month<=end&&(currency==='ALL'||r.currency===currency)&&(!kind||kindLabel(r.kind)===kindLabel(kind))&&(!account||r.account===account)&&(!tag||tagsOf(r,meta).includes(tag))&&(!q||[r.category,r.description,r.account,r.kind].join(' ').toLowerCase().includes(q));}).sort((a,b)=>b.date.localeCompare(a.date)||(b.source?.row??0)-(a.source?.row??0)||(b.orderAt||b.updatedAt).localeCompare(a.orderAt||a.updatedAt));}
+const currCash=(period,sum)=>[...new Set(period.map(r=>r.currency))].map(c=>money(sum(c).net,c)).join(' / ')||'—';
 function renderLedger(){
 const rs=all(),month=$('month').value,c=$('currency').value;
- const range=monthRange(),single=range.start===range.end,period=rs.filter(r=>r.date.slice(0,7)>=range.start&&r.date.slice(0,7)<=range.end),periodTotals=new Map;const sum=currency=>{if(!periodTotals.has(currency))periodTotals.set(currency,totals(period,currency));return periodTotals.get(currency);};const t=sum(c);document.querySelectorAll('[data-period-label]').forEach(el=>el.textContent=(single?'本月':'期间')+el.dataset.periodLabel);for(const k of ['income','expense','net','investment']){const currencies=c==='ALL'?[...new Set(period.map(r=>r.currency))].sort((a,b)=>(a==='CNY'?-1:b==='CNY'?1:a.localeCompare(b))):[c];$(k).innerHTML=currencies.length?currencies.map(currency=>`<span class="currency-metric-line"><span>${escape(money(sum(currency)[k],currency))}</span>${c==='ALL'?`<small>${currency}</small>`:''}</span>`).join(''):'—';$(k).classList.toggle('all-currency-sum',c==='ALL');}layoutLedgerMetrics();
+ const range=monthRange(),single=range.start===range.end,period=rs.filter(r=>r.date.slice(0,7)>=range.start&&r.date.slice(0,7)<=range.end),periodTotals=new Map;const sum=currency=>{if(!periodTotals.has(currency))periodTotals.set(currency,totals(period,currency));return periodTotals.get(currency);};const t=sum(c);document.querySelectorAll('[data-period-label]').forEach(el=>el.textContent=(single?'本月':'期间')+el.dataset.periodLabel);for(const k of ['income','expense','net','investment']){const currencies=c==='ALL'?[...new Set(period.map(r=>r.currency))].sort((a,b)=>(a==='CNY'?-1:b==='CNY'?1:a.localeCompare(b))):[c];$(k).innerHTML=currencies.length?currencies.map(currency=>`<span class="currency-metric-line"><span>${escape(money(k==='net'?sum(currency).income-sum(currency).expense:sum(currency)[k],currency))}</span>${c==='ALL'?`<small>${currency}</small>`:''}</span>`).join(''):'—';$(k).classList.toggle('all-currency-sum',c==='ALL');}$('labCashFlow').textContent=c==='ALL'?currCash(period,sum):money(t.net,c);layoutLedgerMetrics();
  renderFilterOptions();const list=filtered();const visibleIds=new Set(list.map(r=>r.id));bulkSelection=new Set([...bulkSelection].filter(id=>visibleIds.has(id)));renderBulkToolbar();$('count').textContent=`${list.length.toLocaleString()} 笔${t.legacyNet?' · 历史净流出 '+money(t.legacyNet,c):''}`;$('listTitle').textContent=single?monthName(range.start)+'流水':monthName(range.start)+'—'+monthName(range.end)+'流水';
  const meta=currentLedger().meta,pendingIds=new Set(state.pending.map(op=>op.record.id));
- const dayCounts=new Map,monthCounts=new Map;for(const r of list){dayCounts.set(r.date,(dayCounts.get(r.date)||0)+1);const month=r.date.slice(0,7);monthCounts.set(month,(monthCounts.get(month)||0)+1);}let html='',day='',groupMonth='';for(const r of list.slice(0,pageSize)){
+ const dayCounts=new Map,monthCounts=new Map,dayMoney=new Map;for(const r of list){dayCounts.set(r.date,(dayCounts.get(r.date)||0)+1);if(['支出','收入','其它'].includes(r.kind)){const ds=dayMoney.get(r.date)||{};const line=ds[r.currency]||{inc:0,out:0};if(r.kind==='支出')line.out+=Math.round(r.amount*100);else line.inc-=Math.round(r.amount*100);ds[r.currency]=line;dayMoney.set(r.date,ds);}const month=r.date.slice(0,7);monthCounts.set(month,(monthCounts.get(month)||0)+1);}let html='',day='',groupMonth='';for(const r of list.slice(0,pageSize)){
   const recordMonth=r.date.slice(0,7);if(!single&&recordMonth!==groupMonth){groupMonth=recordMonth;html+=`<div class="month-heading"><h3>${monthName(recordMonth)}流水</h3><span>${monthCounts.get(recordMonth)} 笔</span></div>`;}
-  if(r.date!==day){day=r.date;html+=`<div class="day-heading"><span>${escape(day)} · ${weekdayFormat.format(new Date(day+'T12:00:00'))}</span><span>${dayCounts.get(day)} 笔</span></div>`;}
+  if(r.date!==day){day=r.date;html+=`<div class="day-heading"><span>${escape(day)} · ${weekdayFormat.format(new Date(day+'T12:00:00'))}</span><span class="lab-day-sum">${Object.entries(dayMoney.get(day)||{}).map(([c,v])=>[v.inc?'收 '+money(v.inc/100,c):'',v.out?'支 '+money(v.out/100,c):''].filter(Boolean).join(' · ')).filter(Boolean).join(' / ')||dayCounts.get(day)+' 笔'}</span></div>`;}
   const tags=tagsOf(r,meta),snapshot=isValuation(r),label=snapshot?money(r.amount,r.currency):(r.amount<0?'+':'−')+money(Math.abs(r.amount),r.currency);
   html+=`<div class="row ${bulkMode?'bulk-selectable':''} ${bulkMode&&bulkSelection.has(r.id)?'bulk-selected':''}" tabindex="0" role="button" ${bulkMode?`aria-pressed="${bulkSelection.has(r.id)}"`:""} data-id="${escape(r.id)}" aria-label="${bulkMode?'选择':'编辑'} ${escape(r.category||r.description)} ${escape(label)}"><div class="row-icon ${kindColor(r.kind)}">${bulkMode?(bulkSelection.has(r.id)?'☑':'☐'):r.kind==='收入'?'↙':snapshot?'≈':r.kind.includes('支出')?'↗':'·'}</div><div><div class="row-title">${escape(r.category||r.description||'未填写事项')}</div><div class="row-note">${escape(r.description||r.account)}${tags.length?'<span class="record-tags">'+tags.map(t=>'<i>'+escape(t)+'</i>').join('')+'</span>':''}${r.tagSource&&!r.tagSource.reviewed&&r.tags?.length?' · 自动标签，可编辑':''}${pendingIds.has(r.id)?' · 待同步':''}</div></div><span class="badge">${escape(r.kind==='-'?'账户往来':kindLabel(r.kind))}</span><span class="row-account">${escape(r.account)}</span><div class="amount ${kindColor(r.kind)}">${escape(label)}</div><span class="row-arrow">›</span></div>`;
  }
@@ -61,18 +63,12 @@ const rs=all(),month=$('month').value,c=$('currency').value;
 function render(){const started=performance.now();syncStatus();if(view==='ledger')renderLedger();else if(view==='overview'){renderOverview();financeUI.statistics(all(),currentLedger().meta||{});}else if(view==='investments')renderInvestments();else if(view==='accounts')renderAccounts();else if(view==='planning')renderPlanning();else if(view==='import')renderImport();else if(view==='projects')projectsUI.render();renderConflicts();
  const completed=state.ledger.meta?.backupCompleted,request=state.ledger.meta?.backupRequest;$('backupStatus').textContent=state.pendingMeta.backupRequest?'备份请求保存在本机，等待同步。':completed?`上次备份：${new Date(completed.at).toLocaleString('zh-CN')} · ${completed.files.length} 个固定名称文件${request&&request.id!==completed.id?' · 有请求等待 Windows 执行':''}`:request?'备份请求已同步，等待 Windows 执行。':'尚未备份。';
 if(performance.getEntriesByName('render:'+view).length>=40)performance.clearMeasures('render:'+view);document.documentElement.dataset.renderMs=(performance.now()-started).toFixed(2);document.documentElement.dataset.renderView=view;performance.measure('render:'+view,{start:started,end:performance.now()});}
-function hideChartDetail(){ $('chartDetail').hidden=true;$('investmentDetail').hidden=true;document.querySelectorAll('.chart-col').forEach(el=>{el.classList.remove('selected-month');el.setAttribute('aria-expanded','false');});}
+let overviewV6;
 function renderOverview(){
- hideChartDetail();
- const c=$('currency').value==='ALL'?'CNY':$('currency').value,rs=all();const months=[...new Set(rs.map(r=>r.date.slice(0,7)))].sort().reverse();
- $('overviewCurrencyNote').textContent=$('currency').value==='ALL'?'全部币种流水模式下，此概览显示人民币 CNY；各币种流水仍独立保留。':'当前统计币种：'+c;
- const data=months.map(month=>{const records=rs.filter(r=>r.date.startsWith(month)&&r.currency===c);return {month,...totals(records,c),fund:records.filter(r=>['理财支出','投资支出'].includes(r.kind)).reduce((v,r)=>v+Math.round(r.amount*100),0)/100,bond:records.filter(r=>r.kind==='国债支出').reduce((v,r)=>v+Math.round(r.amount*100),0)/100,legacy:records.some(r=>r.kind==='历史净额'),classified:records.some(r=>['收入','其它','支出','理财支出','国债支出'].includes(r.kind))};});
- const chartData=data.filter(t=>t.month>='2025-06').reverse();const max=Math.max(1,...chartData.flatMap(t=>[Math.abs(t.income),Math.abs(t.expense),Math.abs(t.legacyNet)]));
- $('chart').style.minWidth=Math.max(720,chartData.length*76)+'px';$('chart').innerHTML=chartData.map(t=>{const summary=`${t.month}：${t.legacy&&!t.classified?'收入与支出未拆分':`收入 ${money(t.income,c)} / 支出 ${money(t.expense,c)} / 日常结余 ${money(t.net,c)} / 投资与国债净投入 ${money(t.investment,c)}`}${t.legacy?` / 历史净${t.legacyNet<0?'流入':'流出'} ${money(Math.abs(t.legacyNet),c)}`:''}`;return `<div class="chart-col" role="button" data-month="${t.month}" data-detail="${escape(summary)}" aria-label="查看 ${t.month} 金额" aria-expanded="false" tabindex="0"><div class="chart-bar" style="height:${Math.abs(t.income)/max*150}px"></div><div class="chart-bar out" style="height:${Math.abs(t.expense)/max*150}px"></div>${t.legacy?`<div class="chart-bar legacy ${t.legacyNet<0?'legacy-in':''}" style="height:${Math.abs(t.legacyNet)/max*150}px"></div>`:''}<span>${t.month}</span></div>`;}).join('');
- const fundMax=Math.max(1,...chartData.map(t=>Math.abs(t.fund))),bondMax=Math.max(1,...chartData.map(t=>Math.abs(t.bond)));$('investmentChart').style.minWidth=$('chart').style.minWidth;$('investmentChart').innerHTML=chartData.map(t=>`<div class="chart-col" role="button" data-month="${t.month}" data-detail="${escape(t.month+'：投资净投入 '+money(t.fund,c)+' / 国债投入 '+money(t.bond,c)+' / 合计 '+money(t.investment,c))}" aria-label="查看 ${t.month} 投资金额" aria-expanded="false" tabindex="0"><div class="chart-bar investment fund" style="height:${Math.abs(t.fund)/fundMax*140}px"></div><div class="chart-bar bond" style="height:${Math.abs(t.bond)/bondMax*154}px"></div><span>${t.month}</span></div>`).join('');
- if(overviewToLatest){requestAnimationFrame(()=>{for(const id of ['incomeChartScroll','investmentChartScroll'])$(id).scrollLeft=$(id).scrollWidth;});overviewToLatest=false;}
- $('chartRange').textContent=`2025-06 起共 ${chartData.length} 个月 · 左侧较早，右侧最新 · 点击月份查看金额`;
- $('monthlyTable').innerHTML=table(['月份','收入','日常支出','日常结余','投资 / 国债净投入','历史净流出（负数为净流入）'],data.map(t=>[t.month,...['income','expense','net','investment','legacyNet'].map(k=>t.legacy&&!t.classified&&k!=='legacyNet'?'—':money(t[k],c))]),true);
+ const allCurrency=$('currency').value==='ALL', currency=allCurrency?'CNY':$('currency').value;
+ overviewV6??=createOverviewV6({$,money,escape,table});
+ overviewV6.render(all(),currency,{allCurrency,latest:overviewToLatest});
+ overviewToLatest=false;
 }
 
 let autoNAV=null, autoNAVToken='', autoNAVPending=null, autoNAVChecked=0, autoNAVReadError=false;
@@ -161,8 +157,17 @@ function latestBalanceMonth(){const latest=all().map(r=>r.date.slice(0,7)).sort(
 const VIEW_STORAGE_KEY='financeledger-active-view';
 const VIEW_NAMES=['ledger','overview','accounts','investments','planning','projects','import','settings'];
 function setView(v){if(!VIEW_NAMES.includes(v))v='ledger';sessionStorage.setItem(VIEW_STORAGE_KEY,v);if(v==='accounts'){balanceTrendToLatest=true;selectedBalancePoint=null;accountAsOf=null;$('balanceTrendDetail').hidden=true;}if(v==='overview')overviewToLatest=true;view=v;for(const n of VIEW_NAMES)$(n+'View').hidden=n!==v;document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===v));$('pageTitle').textContent={ledger:'流水账本',overview:'收支概览',accounts:'账户余额',investments:'投资收益',planning:'资产规划',projects:'大项支出',import:'历史导入',settings:'同步与备份'}[v];$('subtitle').textContent={ledger:'每一笔，都有来处。',overview:'看清每个月的进与出。',accounts:'钱在哪里，一目了然。',investments:'本金、持仓与回款，一起算清。',planning:'资产里程碑与财富动态平衡。',projects:'把一件事的费用，完整算清楚。',import:'把旧账接进来，保留每一处来源。',settings:'同一份账本，三个设备。'}[v];render();delete document.documentElement.dataset.financeRestoring;}
-function hint(){const kind=$('recordForm').elements.kind.value;$('investmentFields').disabled=$('investmentFields').hidden=!['理财支出','投资支出','国债支出','理财余额','投资余额','国债余额'].includes(kind);$('amountHint').textContent=kind==='收入'?'收入填正数，退款或冲回填负数。保存时自动转换为原账本的入账负号。':['理财余额','投资余额','国债余额'].includes(kind)?'这里填写当前余额，不计入收入和支出。':'支出、投入填正数；退款、转入填负数。账户往来不计入日常收支。';}
-function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(kindLabel))].map(k=>`<option value="${escape(k)}">${escape(kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?kindLabel(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:$('currency').value==='ALL'?'CNY':$('currency').value}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=r?.investment?.action||(r&&isValuation(r)?'valuation':r?.amount<0?'sell':'buy');f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
+let labTagKind=null;
+const labTagOptional=new Set(['投资支出','投资余额','国债支出','国债余额','历史净额']);
+function syncEditorTags(kind){
+ const key=kindLabel(kind),optional=labTagOptional.has(key),region=$('labRecordTags'),summary=$('labRecordTagsSummary');
+ if(labTagKind!==key){region.open=!optional;labTagKind=key;}
+ summary.hidden=!optional;
+ const count=normalizeTags($('recordForm').elements.tags.value).length;
+ $('labTagCount').textContent=count?' · 已有 '+count+' 个':'';
+}
+function hint(){const kind=$('recordForm').elements.kind.value;syncEditorTags(kind);$('investmentFields').disabled=$('investmentFields').hidden=!['理财支出','投资支出','国债支出','理财余额','投资余额','国债余额'].includes(kind);$('amountHint').textContent=kind==='收入'?'收入填正数，退款或冲回填负数。保存时自动转换为原账本的入账负号。':['理财余额','投资余额','国债余额'].includes(kind)?'这里填写当前余额，不计入收入和支出。':'支出、投入填正数；退款、转入填负数。账户往来不计入日常收支。';}
+function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.transferGroup)return openLedgerTransfer(grouped.transferGroup);if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;labTagKind=null;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(kindLabel))].map(k=>`<option value="${escape(k)}">${escape(kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?kindLabel(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:$('currency').value==='ALL'?'CNY':$('currency').value}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=r?.investment?.action||(r&&isValuation(r)?'valuation':r?.amount<0?'sell':'buy');f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
 function replacePending(s,record,old){return queueRecord(s,record,old);}
 function prepareTrade(r,old,f,product){
  const i=r.investment,{market,platform,action}=i;
@@ -580,7 +585,6 @@ async function start(){
  window.addEventListener('offline',()=>syncStatus());
  if(!localMode&&state.syncBatch&&token&&navigator.onLine)sync(false,true);
  else runAutoSync();
- if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
 }
 let fxData=null,fxBusy=false,fxError='',fxAttempt=0;
 try{const cached=JSON.parse(localStorage.getItem('financeledger-fx')||'null');if(cached&&Number.isFinite(cached.fetchedAt))fxData={...parseRates(cached.rows),fetchedAt:cached.fetchedAt};}catch{}
@@ -620,14 +624,91 @@ const projectsUI=createProjectsUI({ledger:currentLedger,state:()=>state,records:
  save:async(p,old)=>{await persist(s=>{const key='project:'+p.id,current=s.pendingMeta[key]||s.ledger.meta?.[key];if((current?.version??null)!==(old?.version??null))throw Error('项目已在另一个窗口改变，请重新打开后编辑。');const base=s.pendingMeta[key]?s.pendingMeta[key]._baseVersion:s.ledger.meta?.[key]?.version??null;return {...s,pendingMeta:{...s.pendingMeta,[key]:{...p,_baseVersion:base}}};});},
  resolve:async(id,choice)=>{await persist(s=>{const key='project:'+id,pendingMeta={...s.pendingMeta};if(choice==='remote')delete pendingMeta[key];else if(pendingMeta[key])pendingMeta[key]={...pendingMeta[key],_baseVersion:s.ledger.meta?.[key]?.version??null,version:uid()};return {...s,pendingMeta};});scheduleSync();}
 });
+let ledgerTools, activeTransferGroup=null;
+const ledgerAccountKey=(name,currency)=>JSON.stringify([name,currency]);
+function ledgerToolAccounts({reconcile=false}={}){
+ const by=new Map();
+ const add=(name,currency,amount)=>{
+  if(!name||!currency)return;
+  const id=ledgerAccountKey(name,currency);
+  by.set(id,{id,name:kindLabel(name),currency,balance:amount});
+ };
+ const today=dayToday();
+ if(reconcile){
+  for(const r of all())add(r.account,r.currency);
+  for(const snapshot of currentLedger().snapshots||[])for(const r of snapshot.balances||[])add(r.account.replace(/\s*\(\$\)/g,'').trim(),r.currency);
+  for(const a of [...ACCOUNTS,'黄金余额'])if(![...by.keys()].some(id=>JSON.parse(id)[0]===a))add(a,/日元|ICOCA/.test(a)?'JPY':'CNY');
+  for(const r of balancesAsOf(today))add(r.account,r.currency,r.amount);
+ }else{
+  const excluded=new Set(['国债余额','投资余额','理财余额','黄金余额','历史未记录','公积金','补充公积金']);
+  for(const r of baseBalancesAsOf(today))if(!excluded.has(r.account))add(r.account,r.currency,r.amount);
+ }
+ return [...by.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')||a.currency.localeCompare(b.currency));
+}
+function openLedgerTransfer(group){
+ const rows=all().filter(r=>r.transferGroup===group);
+ if(!rows.length)return;
+ activeTransferGroup={id:group,rows};
+ $('labTransferRows').innerHTML=table(['账户','方向','金额'],rows.map(r=>[r.account,r.kind==='支出'?'手续费':r.amount<0?'转入':'转出',money(Math.abs(r.amount),r.currency)]));
+ $('labTransferDialog').showModal();
+}
+const ledgerToolEntry=r=>({id:r.id,date:r.date,accountId:ledgerAccountKey(r.account,r.currency),type:r.kind==='收入'?'income':r.kind==='支出'?'expense':r.transferGroup?(r.amount<0?'transfer-in':'transfer-out'):'other',amount:Math.abs(r.amount),description:r.description,sourceKey:r.importSourceKey});
+function setupLedgerTools(){
+ const mq=matchMedia('(max-width:760px)'),search=$('search'),anchor=document.createComment('搜索原位置');
+ search.before(anchor);
+ const layout=()=>{if(mq.matches)$('labSearchSlot').append(search);else anchor.after(search);};
+ $('labMetrics').open=!mq.matches;
+ $('labMetrics').addEventListener('toggle',layoutLedgerMetrics);
+ mq.addEventListener('change',layout);layout();
+ const dialog=$('labWorkDialog');
+ function buildTools(){
+  return window.FinanceLedgerTools.mount($('labToolsMount'),{
+   getAccounts:()=>ledgerToolAccounts(),
+   getReconcileAccounts:()=>ledgerToolAccounts({reconcile:true}),
+   getEntries:()=>all().map(ledgerToolEntry),
+   getBalance:(id,date)=>{
+    const [account,currency]=JSON.parse(id);
+    return date>dayToday()?null:balancesAsOf(date).find(x=>x.account===account&&x.currency===currency)?.amount??null;
+   },
+   commit:async entries=>{
+    const accounts=new Map(ledgerToolAccounts().map(a=>[a.id,a]));
+    const now=new Date().toISOString();
+    const records=entries.map(x=>{
+     const a=accounts.get(x.accountId);
+     if(!a||x.currency!==a.currency)throw Error('该账户缺少可确定的期初和币种，请先确认账户。');
+     if(x.date>dayToday())throw Error('请不要导入未来日期的流水。');
+     return {id:x.id,version:uid(),date:x.date,kind:x.type==='income'?'收入':x.type==='expense'?'支出':'-',category:x.category||(x.transferId?'账户转账':'未分类'),description:x.description||'',account:JSON.parse(a.id)[0],amount:['income','transfer-in'].includes(x.type)?-x.amount:x.amount,currency:x.currency,updatedAt:now,...(x.transferId?{transferGroup:x.transferId}:{}),...(x.sourceKey?{importSourceKey:x.sourceKey}:{})};
+    });
+    validateLedger({schema:1,records});
+    await persist(s=>{
+     const active=visibleRecords(s.ledger,s.pending),ids=new Set(active.map(r=>r.id)),keys=new Set(active.map(r=>r.importSourceKey).filter(Boolean));
+     if(records.length&&records.every(r=>r.transferGroup&&ids.has(r.id)))return s;
+     for(const r of records){if(ids.has(r.id)||(r.importSourceKey&&keys.has(r.importSourceKey)))throw Error('账本已出现同一笔记录，请重新预览。');ids.add(r.id);if(r.importSourceKey)keys.add(r.importSourceKey);}
+     return records.reduce((next,r)=>queueRecord(next,r),s);
+    });
+    render();scheduleSync();
+   }
+  });
+ }
+ document.querySelectorAll('[data-lab-tool]').forEach(b=>b.onclick=()=>{dialog.showModal();ledgerTools=buildTools();ledgerTools.open(b.dataset.labTool);});
+ $('labWorkClose').onclick=()=>dialog.close();
+ $('labTransferClose').onclick=()=>$('labTransferDialog').close();
+ $('labTransferDelete').onclick=async()=>{
+  if(!activeTransferGroup||!confirm('删除整组转账和手续费？'))return;
+  try{
+   const {id,rows}=activeTransferGroup;
+   await persist(s=>{
+    const latest=visibleRecords(s.ledger,s.pending).filter(r=>r.transferGroup===id);
+    if(latest.length!==rows.length)throw Error('这组流水已变化，请重新打开后再试。');
+    return queueRecordBatch(s,rows.map(old=>({old,record:{...old,deleted:true,version:uid(),updatedAt:new Date().toISOString()}})));
+   });
+   activeTransferGroup=null;$('labTransferDialog').close();render();scheduleSync();toast('转账已整组删除。');
+  }catch(e){toast(e.message);}
+ };
+}
+setupLedgerTools();
+
 start();
-
-function showChartMonth(el){const was=el.getAttribute('aria-expanded')==='true';hideChartDetail();if(was)return;const detail=$(el.closest('#investmentChart')?'investmentDetail':'chartDetail');detail.textContent=el.dataset.detail;detail.hidden=false;el.classList.add('selected-month');el.setAttribute('aria-expanded','true');}
-for(const id of ['chart','investmentChart'])$(id).onclick=ev=>{const el=ev.target.closest('[data-month]');if(el)showChartMonth(el);};
-for(const id of ['chart','investmentChart'])$(id).onkeydown=ev=>{if(ev.key==='Escape'){hideChartDetail();return;}const el=ev.target.closest('[data-month]');if(el&&['Enter',' '].includes(ev.key)){ev.preventDefault();showChartMonth(el);}};
-document.addEventListener('click',ev=>{if(!ev.target.closest('#chart,#investmentChart'))hideChartDetail();});
-
-for(const id of ['incomeChartScroll','investmentChartScroll'])$(id).onscroll=()=>{const other=$(id==='incomeChartScroll'?'investmentChartScroll':'incomeChartScroll');if(Math.abs(other.scrollLeft-$(id).scrollLeft)>1)other.scrollLeft=$(id).scrollLeft;};
 
 function renderBalanceTrend(){
  const ledger=currentLedger(),records=all(),unit=$('balanceTrendUnit').value;const points=getBalanceHistory(unit).map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}));
@@ -764,9 +845,9 @@ $('tagManager').addEventListener('close',()=>{renderTagPicker();render();});
 new MutationObserver(()=>{if($('editor').open)renderTagPicker();}).observe($('editor'),{attributes:true,attributeFilter:['open']});
 
 function renderBulkToolbar(){$('batchTags').textContent=bulkMode?'退出批量选择':'批量改标签';$('batchActions').hidden=!bulkMode;$('batchCount').textContent=`已选择 ${bulkSelection.size} 笔`;$('batchOpen').disabled=!bulkSelection.size;$('batchUndo').hidden=!bulkUndo;}
-function toggleBulkRow(id){if(bulkSelection.has(id))bulkSelection.delete(id);else bulkSelection.add(id);renderLedger();}
+function toggleBulkRow(id){if(all().some(r=>r.id===id&&r.transferGroup))return;if(bulkSelection.has(id))bulkSelection.delete(id);else bulkSelection.add(id);renderLedger();}
 $('batchTags').onclick=()=>{bulkMode=!bulkMode;bulkSelection.clear();renderLedger();};
-$('batchSelectAll').onclick=()=>{bulkSelection=new Set(filtered().map(r=>r.id));renderLedger();};$('batchClearSelection').onclick=()=>{bulkSelection.clear();renderLedger();};
+$('batchSelectAll').onclick=()=>{bulkSelection=new Set(filtered().filter(r=>!r.transferGroup).map(r=>r.id));renderLedger();};$('batchClearSelection').onclick=()=>{bulkSelection.clear();renderLedger();};
 function renderBulkPreview(){const chosen=resolveTags(normalizeTags($('bulkTagInput').value),currentLedger().meta),mode=$('bulkTagMode').value;$('bulkTagFields').hidden=mode==='clear';$('bulkTagPicker').innerHTML=pickerMarkup(chosen);$('bulkPreview').textContent=bulkDraft.slice(0,3).map(r=>{try{return `${r.date} ${r.category||r.description}：${changeTags(tagsOf(r,currentLedger().meta),chosen,mode).join('、')||'无标签'}`;}catch(e){return e.message;}}).join('；')+(bulkDraft.length>3?'；…':'');}
 $('batchOpen').onclick=()=>{const meta=currentLedger().meta;bulkDraft=filtered().filter(r=>bulkSelection.has(r.id)).map(r=>({...r,_tagsAtOpen:tagsOf(r,meta)}));$('bulkScope').textContent=`将修改选中的 ${bulkDraft.length} 笔流水（含已选但尚未加载显示的记录）。只改标签，不改金额、日期和账户。`;$('bulkTagInput').value='';$('bulkTagMode').value='add';$('bulkError').textContent='';renderBulkPreview();$('bulkTagEditor').showModal();};
 $('closeBulkTags').onclick=()=>$('bulkTagEditor').close();$('bulkTagInput').oninput=renderBulkPreview;$('bulkTagMode').onchange=renderBulkPreview;

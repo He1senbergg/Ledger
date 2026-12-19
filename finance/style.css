@@ -213,3 +213,78 @@ html[data-finance-restoring] #ledgerView{display:none}html[data-finance-restorin
 /* Mainland market convention, scoped to investment earnings only. */
 #investmentsView .cash-in{color:#c13f3f}
 #investmentsView .cash-out{color:#238052}
+
+/* Inline help: label stays with its title; paint a small circle inside a larger hit area. */
+.lab-help-source[hidden]{display:none!important}
+button.lab-help-trigger{
+ position:relative;display:inline-grid;place-items:center;box-sizing:border-box;
+ inline-size:32px;block-size:32px;padding:0;margin:0 0 0 3px;
+ border:0;border-radius:50%;vertical-align:middle;background:transparent;
+ color:var(--muted);font:700 12px/1 system-ui,sans-serif;cursor:pointer;
+}
+button.lab-help-trigger::before{content:"";position:absolute;inset:7px;border:1px solid currentColor;border-radius:50%;pointer-events:none}
+button.lab-help-trigger:hover{background:#f3e5df;color:var(--primary-color)}
+button.lab-help-trigger:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+button.lab-help-inverse{color:#fff;margin-inline-start:2px}
+button.lab-help-inverse:hover{color:#fff;background:#ffffff22}
+.lab-help-caption{white-space:normal}
+#labHelpDialog{width:min(32rem,calc(100% - 28px));max-height:85dvh;overflow:auto}
+#labHelpDialog .dialog-head{gap:8px;align-items:flex-start}
+#labHelpDialog .dialog-head h2{margin:0;font-size:1.1rem;overflow-wrap:anywhere}
+#labHelpBody{font-size:14px;line-height:1.65;color:var(--muted)}
+#labHelpBody p{margin:.65em 0;color:inherit;font-size:inherit}
+#labHelpBody p:empty{display:none}
+#labHelpBody .chart-legend{margin:.5em 0 0}
+
+/* Match the two summary cards' gap to the date header, and align amounts per row. */
+#accountsView .converted-card,#investmentOverall{margin-block-start:0}
+#investmentOverall{column-gap:14px;row-gap:8px;align-items:stretch}
+#investmentOverall>div{display:grid;grid-template-rows:1fr auto;row-gap:8px;align-items:start}
+#investmentOverall>div>span{margin:0;min-block-size:28px;display:flex;align-items:center;gap:2px;flex-wrap:wrap;align-content:center}
+#investmentOverall>div>span.lab-help-caption{flex-wrap:nowrap}
+#investmentOverall .lab-help-trigger{inline-size:26px;block-size:28px;flex:0 0 26px;margin:0}
+#investmentOverall .lab-help-trigger::before{inset:5px 4px}
+@supports(grid-template-rows:subgrid){
+ #investmentOverall>div{grid-row:span 2;grid-template-rows:subgrid}
+}
+@media(max-width:900px){
+ #investmentOverall>div:nth-child(n+3){margin-block-start:8px}
+}
+#profitLegend[hidden]{display:none}
+#profitLegend:not([hidden]){margin-block:10px 4px}
+
+
+
+.lab-overview-mode-row,.lab-overview-line-options,.lab-overview-month-range { display:flex; flex-wrap:wrap; gap:.5rem .65rem; align-items:flex-end; min-width:0; }
+.lab-overview-mode-row { margin:.55rem 0; }
+.lab-overview-line-options[hidden] { display:none; }
+.lab-overview-mode-row label,.lab-overview-month-range label { display:grid; gap:.15rem; font-size:.83rem; max-width:100%; }
+.lab-overview-mode-row select,.lab-overview-month-range input { width:auto; max-width:100%; min-height:40px; font-size:14px; }
+.lab-overview-month-range { margin:.65rem 0 .35rem; }
+.lab-overview-month-range input { min-width:8.3rem; font-size:16px; }
+.lab-overview-line { margin:.55rem 0 .3rem; overflow:visible; }
+.lab-overview-line svg {display:block;max-width:none;}
+.lab-overview-line text { fill:#69544b;font-size:11px;pointer-events:none; }
+.lab-overview-line g[data-month] { cursor:pointer;outline:none; }
+.lab-overview-line g[data-month]:focus-visible .lab-overview-point-hit,.lab-overview-line g[data-month].selected-month .lab-overview-point-hit { fill:rgba(150,62,50,.08);stroke:var(--primary-color,#963e32);stroke-dasharray:4 3; }
+.lab-overview-empty { padding:.75rem 0; }
+@media(max-width:420px) { .lab-overview-mode-row,.lab-overview-line-options,.lab-overview-month-range{gap:.4rem;} .lab-overview-line-options{flex:1 1 178px;} .lab-overview-mode-row label{max-width:100%;flex:none;} .lab-overview-month-range label{flex:1 1 126px;} }
+
+/* FinanceLedger project disclosure and linked-record scrolling */
+/* Only the related records scroll; project totals, the heading and candidates stay outside. */
+#projectItems[role="region"] {
+  max-block-size: min(420px, 58vh);
+  overflow-y: auto;
+}
+#projectItems:focus-visible,
+.project-evidence-details > summary:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
+}
+.project-evidence-details { margin-block: 12px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; }
+.project-evidence-details > summary {
+  cursor: pointer;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  padding: 8px 0;
+}

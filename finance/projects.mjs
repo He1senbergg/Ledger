@@ -29,7 +29,20 @@ export function mergeProjectMeta(remote,pending){
 }
 export function createProjectsUI(api){
  const $=id=>document.getElementById(id),e=api.escape,m=api.money;let selected=null,query='',from='',to='',formDirty=false,formVersion=null,lastReview=null;
- const expandedGroups=new Map,expandedReview=new Map;let renderedProject=null;
+ const expandedGroups=new Map,expandedReview=new Map,expandedEvidence=new Map;let renderedProject=null;
+ const linkedItems=$('projectItems'), linkedHelp=linkedItems.previousElementSibling, linkedHeading=linkedHelp.previousElementSibling;
+ linkedHeading.id='labProjectLinksTitle';
+ linkedHelp.id='labHelpProjectLinks';
+ linkedHelp.hidden=true;
+ const projectHelp=document.createElement('button');
+ projectHelp.type='button';
+ projectHelp.className='lab-help-trigger';
+ projectHelp.dataset.labHelp=linkedHelp.id;
+ projectHelp.dataset.labHelpTitle='已关联流水与计算依据';
+ projectHelp.setAttribute('aria-label','已关联流水与计算依据说明');
+ projectHelp.setAttribute('aria-haspopup','dialog');
+ projectHelp.textContent='?';
+ linkedHeading.append(' ',projectHelp);
  let candidateProject=null,candidatePageNumber=1;const candidateSelection=new Set;
  const flow=(i,r)=>{const f=projectCashFlow(i,r);return `<span class="project-flow-${f.incoming?'in':'out'}">${f.sign}${e(m(f.amount,r.currency))}</span>`;};
  const defaultGroups=p=>[...new Set(p.items.map(i=>i.group?.trim()).filter(g=>g&&g!=='其它'))].concat('快递费');
@@ -39,7 +52,11 @@ export function createProjectsUI(api){
  const amount=(v,c='CNY')=>v===null?'待补汇率':m(v,c);
  function options(values,value){return Object.entries(values).map(([k,label])=>`<option value="${e(k)}" ${k===value?'selected':''}>${e(label)}</option>`).join('');}
  function render(){
-  if(renderedProject)expandedGroups.set(renderedProject,new Set([...$('projectGroupTable').querySelectorAll('details[open]')].map(el=>el.dataset.group)));
+  if(renderedProject){
+   const table=$('projectGroupTable');
+   expandedGroups.set(renderedProject,new Set([...table.querySelectorAll('.group-evidence[open]')].map(el=>el.dataset.group)));
+   expandedEvidence.set(renderedProject,!!table.querySelector('.project-evidence-details')?.open);
+  }
   if(renderedProject){const details=$('projectReview').querySelectorAll('.review-complete-details')[0];if(details)expandedReview.set(renderedProject,details.open);}
   const ps=projects();if(!ps.some(p=>p.id===selected))selected=ps[0]?.id??null;
   const records=api.records();$('projectCards').innerHTML=ps.map(p=>{const t=projectTotals(p,records);return `<button class="project-card ${p.id===selected?'selected':''}" data-project="${e(p.id)}"><span>${e(p.name)}</span><strong>${amount(t.converted.net.amount)}</strong><small>${p.status==='confirmed'?'已核对':'初步归集'} · ${p.items.length} 笔 · ${t.review?`<b class="review-count">${t.review} 笔待核对 · 点此处理</b>`:'无待核对流水'}</small></button>`;}).join('')||'<p class="muted">还没有项目，点「新建项目」开始。</p>';
@@ -56,8 +73,26 @@ export function createProjectsUI(api){
   const lookup=new Map(records.map(r=>[r.id,r]));
   const groups=[...new Set(p.items.filter(i=>['expense','refund','reimbursement'].includes(i.role)).map(i=>projectItemGroup(i,lookup.get(i.recordId))))];
   const groupTotal=g=>projectTotals({...p,items:p.items.filter(i=>projectItemGroup(i,lookup.get(i.recordId))===g)},records);
-  $('projectGroupTable').innerHTML=api.table(['支出分项','支出折合 CNY','退款折合 CNY','回款折合 CNY','净支出折合 CNY','占比'],groups.map(g=>{const t=groupTotal(g);return [g,...['gross','refunds','reimbursements','net'].map(k=>amount(t.converted[k].amount)),netShare(t.converted.net.amount)];}),true)+`<p class="muted small">点击分项展开每笔计算依据。下方流水的「支出分项」可以直接修改。</p>`+groups.map(g=>`<details class="group-evidence" data-group="${e(g)}" ${expandedGroups.get(p.id)?.has(g)?'open':' '}><summary>${e(g)} · ${p.items.filter(i=>projectItemGroup(i,lookup.get(i.recordId))===g&&['expense','refund','reimbursement'].includes(i.role)).length} 笔 · 净支出 ${amount(groupTotal(g).converted.net.amount)}</summary>${p.items.filter(i=>projectItemGroup(i,lookup.get(i.recordId))===g&&['expense','refund','reimbursement'].includes(i.role)).map(i=>{const r=lookup.get(i.recordId);return !r||r.deleted?'':`<div class="group-evidence-row"><span>${e(r.date)} · ${e(r.description||r.category)}<br><span class="muted">${e(r.category)} · ${e(ROLES[i.role])}</span></span><strong>${flow(i,r)}</strong><button class="secondary" data-group-record="${e(r.id)}">原流水</button></div>`;}).join('')}</details>`).join('');
-$('projectItems').innerHTML=p.items.map(i=>{const r=lookup.get(i.recordId);if(!r||r.deleted)return `<div class="issue">流水已删除或缺失：${e(i.recordId)} <button class="secondary" data-remove-item="${e(i.recordId)}">移出项目</button></div>`;return `<div class="project-item ${i.role==='review'?'needs-review':''}"><div>${i.role==='review'?'<b class="review-count">待核对 · 暂未计入汇总</b>':''}<strong>${e(r.date)} · ${e(r.category||r.description)}</strong><small>${e(r.description)} · ${e(r.account)} · ${flow(i,r)}${i.amountOverride!==undefined?' · 按调整金额计入（原流水不改）':''}</small><small>${e(i.reason||'人工关联')} · ${e(r.source?.file||'软件录入')} ${e(r.source?.cell||'')}</small></div><select aria-label="流水归类" data-item-role="${e(r.id)}">${options(ROLES,i.role)}</select><select aria-label="支出分项" data-item-group="${e(r.id)}">${options(groupOptions(p,i.group),i.group?.trim()||'')}</select><button class="secondary" data-open-record="${e(r.id)}">原流水</button><button class="secondary" data-remove-item="${e(r.id)}">移出项目</button></div>`;}).join('')||'<p class="muted">还没有关联流水。使用下方的搜索选择记录。</p>';
+  $('projectGroupTable').innerHTML=api.table(['支出分项','支出折合 CNY','退款折合 CNY','回款折合 CNY','净支出折合 CNY','占比'],groups.map(g=>{const t=groupTotal(g);return [g,...['gross','refunds','reimbursements','net'].map(k=>amount(t.converted[k].amount)),netShare(t.converted.net.amount)];}),true)+(groups.length?`<details class="project-evidence-details" ${expandedEvidence.get(p.id)?'open':''}><summary>每笔计算依据</summary><p class="muted small">点击分项展开明细。下方流水的「支出分项」可以直接修改。</p>${groups.map(g=>`<details class="group-evidence" data-group="${e(g)}" ${expandedGroups.get(p.id)?.has(g)?'open':' '}><summary>${e(g)} · ${p.items.filter(i=>projectItemGroup(i,lookup.get(i.recordId))===g&&['expense','refund','reimbursement'].includes(i.role)).length} 笔 · 净支出 ${amount(groupTotal(g).converted.net.amount)}</summary>${p.items.filter(i=>projectItemGroup(i,lookup.get(i.recordId))===g&&['expense','refund','reimbursement'].includes(i.role)).map(i=>{const r=lookup.get(i.recordId);return !r||r.deleted?'':`<div class="group-evidence-row"><span>${e(r.date)} · ${e(r.description||r.category)}<br><span class="muted">${e(r.category)} · ${e(ROLES[i.role])}</span></span><strong>${flow(i,r)}</strong><button class="secondary" data-group-record="${e(r.id)}">原流水</button></div>`;}).join('')}</details>`).join('')}</details>`:'');
+  const keepLinkedPosition=renderedProject===p.id, linkedScroll=keepLinkedPosition?linkedItems.scrollTop:0;
+  const active=document.activeElement;
+  const focusKey=keepLinkedPosition&&linkedItems.contains(active)?Object.entries(active.dataset).find(([key])=>['itemRole','itemGroup','openRecord','removeItem'].includes(key)):null;
+  if(p.items.length){
+   linkedItems.setAttribute('role','region');
+   linkedItems.setAttribute('aria-labelledby','labProjectLinksTitle');
+   linkedItems.tabIndex=0;
+  }else{
+   linkedItems.removeAttribute('role');
+   linkedItems.removeAttribute('aria-labelledby');
+   linkedItems.removeAttribute('tabindex');
+  }
+  linkedItems.innerHTML=p.items.map(i=>{const r=lookup.get(i.recordId);if(!r||r.deleted)return `<div class="issue">流水已删除或缺失：${e(i.recordId)} <button class="secondary" data-remove-item="${e(i.recordId)}">移出项目</button></div>`;return `<div class="project-item ${i.role==='review'?'needs-review':''}"><div>${i.role==='review'?'<b class="review-count">待核对 · 暂未计入汇总</b>':''}<strong>${e(r.date)} · ${e(r.category||r.description)}</strong><small>${e(r.description)} · ${e(r.account)} · ${flow(i,r)}${i.amountOverride!==undefined?' · 按调整金额计入（原流水不改）':''}</small><small>${e(i.reason||'人工关联')} · ${e(r.source?.file||'软件录入')} ${e(r.source?.cell||'')}</small></div><select aria-label="流水归类" data-item-role="${e(r.id)}">${options(ROLES,i.role)}</select><select aria-label="支出分项" data-item-group="${e(r.id)}">${options(groupOptions(p,i.group),i.group?.trim()||'')}</select><button class="secondary" data-open-record="${e(r.id)}">原流水</button><button class="secondary" data-remove-item="${e(r.id)}">移出项目</button></div>`;}).join('')||'<p class="muted">还没有关联流水。使用下方的搜索选择记录。</p>';
+  linkedItems.scrollTop=linkedScroll;
+  if(focusKey){
+   const [key,value]=focusKey;
+   const replacement=[...linkedItems.querySelectorAll('select,button')].find(el=>el.dataset[key]===value);
+   (replacement||(p.items.length?linkedItems:projectHelp)).focus({preventScroll:true});
+  }
   renderedProject=p.id;
   const currencies=[...new Set(p.items.map(i=>lookup.get(i.recordId)?.currency).filter(c=>c&&c!=='CNY'))];$('projectRates').innerHTML=currencies.map(c=>`<label>1 ${e(c)} = 多少 CNY<input type="number" min="0.000001" step="0.000001" data-project-rate="${e(c)}" value="${p.rates?.[c]??''}" placeholder="待指定"></label>`).join('');
   if(!from){from=p.start;to=p.end;}$('candidateFrom').value=from;$('candidateTo').value=to;$('candidateSearch').value=query;const candidateGroup=$('candidateGroup');const priorGroup=candidateProject===p.id?candidateGroup.value:'';candidateGroup.innerHTML=options(groupOptions(p),priorGroup);renderCandidates(p,records);
