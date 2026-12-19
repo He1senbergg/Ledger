@@ -8,13 +8,17 @@
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; frame-src blob:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
  <title>LifeLedger · 复盘与决策</title>
  <link rel="icon" href="./icon.svg" type="image/svg+xml">
- <link rel="stylesheet" href="./style.css?v=archive-prefetch">
+ <link rel="stylesheet" href="./style.css?v=header-refresh-1">
  <script type="module" src="./app.mjs?sync=1&amp;v=v=archive-prefetch"></script>
 </head>
 <body>
  <header class="top">
   <a class="brand" href="./"><img src="./icon.svg" width="42" height="42" alt=""><span>LifeLedger</span></a>
   <div class="session"><a href="../">Ledger 总入口</a><button id="disconnect" type="button" hidden>断开连接</button></div>
+  <div class="refresh-toolbar">
+   <p id="session-status" role="status"></p>
+   <button id="sync-retry" type="button" hidden>检查更新</button>
+  </div>
  </header>
  <main>
   <section id="connect" class="login" hidden>
@@ -30,8 +34,6 @@
    <p id="auth-status" role="status"></p>
   </section>
   <section id="workspace" hidden>
-   <p id="session-status" role="status"></p>
-   <button id="sync-retry" type="button" hidden>检查更新</button>
    <nav id="nav" aria-label="LifeLedger">
     <button type="button" data-view="home" aria-current="page">首页</button>
     <button type="button" data-view="reviews">复盘</button>
