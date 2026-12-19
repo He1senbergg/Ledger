@@ -300,16 +300,17 @@ function decisionGroups(records) {
 const recentOrder = (a,b) => b.date.localeCompare(a.date) || b.line - a.line;
 function firstTitle(text, fallback) { return text.match(/^#\s+(.+)/m)?.[1] || fallback; }
 async function home(s) {
- const [decisionText, plan, reviews] = await Promise.all([
-  read(s,decisionsPath),read(s,planPath),
-  mapLimit(s.reviews,async path => journalRecords(await read(s,path),path,reviewDate(path)))
- ]);
+ const [decisionText, plan] = await Promise.all([read(s,decisionsPath),read(s,planPath)]);
+ const reviews = s.reviews.map(path => {
+  const date = reviewDate(path);
+  return {title: date + ' · 日复盘',date,path,line:0};
+ });
  const decisions = decisionRecords(decisionText);
  const layout = element('div','','layout'), sidebar = element('div','','stack');
  const recent = panel('最近记录');
- for (const entry of [...decisions,...reviews.flat()].sort(recentOrder).slice(0,12)) {
+ for (const entry of [...decisions,...reviews].sort(recentOrder).slice(0,12)) {
   recent.append(item(entry.title,entry.group ? internal('decisions',entry.id) : internal('reviews',entry.path),
-   entry.date ? '记录于 ' + entry.date : '记录日期未标注'));
+   entry.group ? (entry.date ? '记录于 ' + entry.date : '记录日期未标注') : '复盘日期 ' + entry.date));
  }
  const follow = panel('待回看');
  const checks = decisions.flatMap(entry => entry.body.split('\n').filter(line =>
@@ -331,9 +332,7 @@ async function reviews(s, key) {
   const stack = element('section');
   const date = reviewDate(key);
   stack.append(link('返回复盘列表',internal('reviews')),element('h1',date));
-  const entries = journalRecords(text,key,date);
-  for (const entry of entries) stack.append(source(entry.title,entry.body,key,entry.line,'记录于 ' + entry.date));
-  if (!entries.length) stack.append(source(firstTitle(text,date),text,key));
+  stack.append(source(firstTitle(text,date),text,key,0,'复盘日期 ' + date));
   return stack;
  }
  const result = panel('按日期回看');
