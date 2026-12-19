@@ -24,9 +24,75 @@ async function request(token, path, signal, raw = false) {
   return raw ? response.text() : response.json();
 }
 
-function readFile(path, signal) {
-  return request(session.token, "/contents/" + path + "?ref=" + session.ref, signal, true);
+function readFile(path, signal, s = session) {
+  return request(s.token, "/contents/" + path + "?ref=" + s.ref, signal, true);
 }
+function syncStatus(s, message) {
+  const version = s?.ref ? " · 当前版本 " + s.ref.slice(0, 7) : "";
+  const checked = s?.checkedAt ? " · 上次成功检查 " + new Date(s.checkedAt).toLocaleString("zh-CN") : "";
+  $("sync-detail").textContent = message + version + checked;
+}
+async function latestRef(s) {
+  const repo = await request(s.token, "", s.controller.signal);
+  if (!repo.private || repo.full_name.toLowerCase() !== "he1senbergg/weeklyledger-data") throw Error("数据源必须是指定的私有仓库。");
+  const commit = await request(s.token, "/commits/" + encodeURIComponent(repo.default_branch), s.controller.signal);
+  if (!/^[\da-f]{40}$/.test(commit.sha)) throw Error("无法确认数据仓版本。");
+  return commit.sha;
+}
+async function readIndex(s) {
+  const index = JSON.parse(await readFile("index.json", s.controller.signal, s));
+  if (!Array.isArray(index.reports)) throw Error("周报索引无效。");
+  return index.reports.filter(({ id, topic }) => reportId.test(id) && id.startsWith(topic + "/")).sort((a,b) => b.date.localeCompare(a.date));
+}
+async function checkUpdates() {
+  const s = session;
+  const button = $("check-updates");
+  if (!s?.ref || !library || button.disabled) return;
+  button.disabled = true;
+  syncStatus(s, "正在检查 GitHub 更新…");
+  try {
+    const ref = await latestRef(s);
+    if (session !== s) return;
+    if (ref === s.ref) {
+      s.checkedAt = new Date().toISOString();
+      syncStatus(s, "已是最新版本");
+      return;
+    }
+    const candidate = { ...s, ref };
+    const nextLibrary = await readIndex(candidate);
+    if (session !== s) return;
+    // A refresh must not evict the live report if its replacement cannot be fetched.
+    const hash = location.hash;
+    const id = /^#report\/(.+\/W\d\d)(?:\/|$)/.exec(hash)?.[1];
+    const item = nextLibrary.find(entry => entry.id === id);
+    let prepared;
+    if (item) {
+      const path = "reports/" + id;
+      const [markdown, data] = await Promise.all([readFile(path + "/report.md", s.controller.signal, candidate), readFile(path + "/data.json", s.controller.signal, candidate)]);
+      prepared = { markdown, data: JSON.parse(data) };
+    } else if (hash === "#biren") {
+      prepared = { tracker:JSON.parse(await readFile("trackers/biren.json", s.controller.signal, candidate)) };
+    }
+    if (session !== s) return;
+    if (location.hash !== hash) {
+      syncStatus(s, "阅读位置已变化，未替换当前内容，请再次检查");
+      return;
+    }
+    const scrollY = window.scrollY;
+    candidate.checkedAt = new Date().toISOString();
+    session = candidate;
+    library = nextLibrary;
+    active = undefined;
+    await route(prepared);
+    if (session === candidate) {
+      window.scrollTo(0, scrollY);
+      syncStatus(candidate, "已更新");
+    }
+  } catch (error) {
+    if (session === s && !s.controller.signal.aborted) syncStatus(s, "检查失败，保留当前版本。" + error.message);
+  } finally { button.disabled = false; }
+}
+$("check-updates").addEventListener("click", checkUpdates);
 
 function stats() {
   const unread = library.filter(({ id }) => !reading[id]?.read).length;
@@ -185,7 +251,7 @@ function jump(section) {
   else window.scrollTo(0, 0);
 }
 
-async function route() {
+async function route(prepared) {
   if (!library) return;
   const hash = location.hash.slice(1);
   const match = /^report\/(.+\/W\d\d)(?:\/((?:section|extra)-\d+|sources))?$/.exec(hash);
@@ -203,7 +269,7 @@ async function route() {
   if (hash === "biren") {
     report.replaceChildren(element("h1", "壁仞科技追踪"), element("p", "正在读取公开披露…"));
     try {
-      const data = JSON.parse(await readFile("trackers/biren.json", signal));
+      const data = prepared?.tracker ?? JSON.parse(await readFile("trackers/biren.json", signal));
       if (signal.aborted) return;
       for (const item of data.events) {
         report.append(element("h2", item.label), element("p", item.date + " · " + item.summary));
@@ -225,9 +291,10 @@ async function route() {
   report.replaceChildren(element("p", "正在读取周报…"));
   try {
     const path = "reports/" + item.id;
-    const [markdown, data] = await Promise.all([readFile(path + "/report.md", signal), readFile(path + "/data.json", signal)]);
+    const [markdown, data] = prepared ? [prepared.markdown, prepared.data] :
+      await Promise.all([readFile(path + "/report.md", signal), readFile(path + "/data.json", signal).then(JSON.parse)]);
     if (signal.aborted) return;
-    renderReport(item, markdown, JSON.parse(data));
+    renderReport(item, markdown, data);
     jump(match[2]);
   } catch (error) {
     if (!signal.aborted) report.replaceChildren(element("p", error.message));
@@ -301,15 +368,13 @@ async function connect(token, remember) {
   session = candidate;
   $("connection-status").textContent = "正在验证私有仓库…";
   try {
-    const repo = await request(token, "", controller.signal);
-    if (!repo.private || repo.full_name.toLowerCase() !== "he1senbergg/weeklyledger-data") throw Error("数据源必须是指定的私有仓库。");
-    const commit = await request(token, "/commits/" + encodeURIComponent(repo.default_branch), controller.signal);
-    if (!/^[\da-f]{40}$/.test(commit.sha)) throw Error("无法确认数据仓版本。");
+    candidate.ref = await latestRef(candidate);
     if (session !== candidate) return;
-    candidate.ref = commit.sha;
-    const index = JSON.parse(await readFile("index.json", controller.signal));
+    const nextLibrary = await readIndex(candidate);
     if (session !== candidate) return;
-    library = index.reports.filter(({ id, topic }) => reportId.test(id) && id.startsWith(topic + "/")).sort((a, b) => b.date.localeCompare(a.date));
+    library = nextLibrary;
+    candidate.checkedAt = new Date().toISOString();
+    syncStatus(candidate, "已连接 · 只读");
     $("library").hidden = $("stats").hidden = false;
     $("status").hidden = true;
     if (remember !== undefined) {

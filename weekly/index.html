@@ -8,14 +8,15 @@
 <title>WeeklyLedger</title>
 <link rel="icon" type="image/svg+xml" href="icon.svg?v=2">
 <link rel="stylesheet" href="style.css?v=20261206-2">
-<script type="module" src="app.mjs?v=20261206-1"></script>
+<script type="module" src="app.mjs?v=sync-1"></script>
 </head>
 <body>
-<header class="top"><a href="../">← Ledger</a><button id="connect" type="button">GitHub 同步</button></header>
+<header class="top"><a href="../">← Ledger</a><button id="connect" type="button">GitHub 连接</button></header>
 <main>
   <section class="hero"><h1><a href="./"><img src="icon.svg?v=2" width="64" height="64" alt="">WeeklyLedger</a></h1><p>AI Infra 与 Agent Harness 周报</p><p id="stats" hidden></p></section>
   <p id="status" role="status">连接私有数据仓后即可阅读周报。</p>
   <section id="library" hidden>
+    <div><button id="check-updates" type="button">检查更新</button><p id="sync-detail" role="status"></p></div>
     <nav class="filters" aria-label="报告分类">
       <button data-topic="all">全部</button><button data-topic="ai-infra">AI Infra</button><button data-topic="agent">Agent Harness</button><button data-topic="saved">收藏</button><a href="#biren">壁仞追踪</a>
       <input id="search" type="search" aria-label="搜索报告" placeholder="搜索标题、标签或期数">
