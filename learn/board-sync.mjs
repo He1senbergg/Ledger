@@ -1,4 +1,4 @@
-import { boardKey, readBoard, writeBoard, startSync } from "./sync.mjs";
+import { boardKey, readBoard, writeBoard, startSync } from "./sync.mjs?v=sync1";
 
 const quadrants = [
   { id: "now", title: "优先学", axes: "重要 · 紧急" },
@@ -19,6 +19,7 @@ const remove = document.querySelector("#remove");
 const quadrantTemplate = document.querySelector("#quadrant-template");
 const taskTemplate = document.querySelector("#task-template");
 let editingId = null;
+let editingOriginal = null;
 
 const panels = quadrants.map(({ id, title, axes }) => {
   const panel = quadrantTemplate.content.firstElementChild.cloneNode(true);
@@ -73,8 +74,8 @@ function update(change) {
     render(updated);
     syncLocalChange();
     return true;
-  } catch {
-    const message = "保存失败，请检查浏览器的存储设置。";
+  } catch (error) {
+    const message = error.name === "DraftChanged" ? error.message : "保存失败，请检查浏览器的存储设置。";
     (editor.open ? editorError : status).textContent = message;
     return false;
   }
@@ -109,6 +110,7 @@ function taskRow(task) {
 function openEditor(quadrant, task) {
   form.reset();
   editingId = task?.id ?? null;
+  editingOriginal = task ? structuredClone(task) : null;
   editorTitle.textContent = task ? "编辑学习事项" : "添加学习事项";
   fields.title.value = task?.title ?? "";
   fields.quadrant.value = quadrant;
@@ -129,8 +131,13 @@ form.addEventListener("submit", (event) => {
   const details = { title, quadrant: fields.quadrant.value, notes: fields.notes.value.trim() };
   const saved = update((tasks) => {
     if (!editingId) return [...tasks, { ...details, id: crypto.randomUUID(), completed: false }];
-    if (!tasks.some((task) => task.id === editingId)) throw new Error("Task no longer exists");
-    return tasks.map((task) => task.id === editingId ? { ...task, ...details } : task);
+    const latest = tasks.find((task) => task.id === editingId);
+    if (!latest) throw draftChanged("这项已在别处删除。请关闭编辑窗口确认；当前输入不会自动恢复为新事项。");
+    const patch = Object.fromEntries(Object.entries(details).filter(([key, value]) => value !== (editingOriginal[key] ?? "")));
+    if (Object.entries(patch).some(([key, value]) => latest[key] !== editingOriginal[key] && latest[key] !== value)) {
+      throw draftChanged("这项的同一字段已在别处修改。请先复制需要保留的输入，再关闭编辑窗口重新查看。");
+    }
+    return tasks.map((task) => task.id === editingId ? { ...task, ...patch } : task);
   });
   if (saved) {
     editor.close();
@@ -139,9 +146,20 @@ form.addEventListener("submit", (event) => {
   }
 });
 document.querySelector("#cancel").addEventListener("click", () => editor.close());
+function draftChanged(message) {
+  const error = new Error(message);
+  error.name = "DraftChanged";
+  return error;
+}
 remove.addEventListener("click", () => {
   if (!window.confirm("删除这项学习事项？")) return;
-  if (update((tasks) => tasks.filter((task) => task.id !== editingId))) {
+  if (update((tasks) => {
+    const latest = tasks.find((task) => task.id === editingId);
+    if (latest && JSON.stringify(latest) !== JSON.stringify(editingOriginal)) {
+      throw draftChanged("这项在编辑窗口打开后已更新。关闭并重新查看，再决定是否删除。");
+    }
+    return tasks.filter((task) => task.id !== editingId);
+  })) {
     editor.close();
     panels.find((panel) => panel.id === fields.quadrant.value).add.focus();
     status.textContent = "已删除学习事项。";

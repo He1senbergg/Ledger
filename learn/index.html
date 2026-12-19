@@ -6,8 +6,8 @@
   <meta name="description" content="用四象限安排待学事项，随时回看已完成的学习。">
   <title>LearnLedger · 学习账本</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml" sizes="any">
-  <link rel="stylesheet" href="./style.css?v=blue">
-  <script type="module" src="./board-sync.mjs"></script>
+  <link rel="stylesheet" href="./style.css?v=sync1">
+  <script type="module" src="./board-sync.mjs?v=sync1"></script>
 </head>
 <body>
   <main>
@@ -44,6 +44,7 @@
     </header>
     <div class="sync-body">
       <p class="sync-message" id="sync-message" role="status">仅保存在当前浏览器</p>
+      <p class="sync-details" id="sync-details"></p>
       <form id="connect">
         <label class="sync-token">GitHub 令牌<input name="token" type="password" autocomplete="off" spellcheck="false" required></label>
         <label class="remember"><input name="remember" type="checkbox">在当前浏览器记住令牌</label>
@@ -51,39 +52,16 @@
           <button class="primary" type="submit">连接仓库</button>
         </div>
       </form>
-      <p class="sync-help">令牌需要此仓库的 Contents 读写权限。</p>
+      <p class="sync-help" id="sync-help">令牌需要此仓库的 Contents 读写权限。</p>
       <div class="sync-actions" id="sync-connected">
         <button class="primary" type="button" id="sync-now" hidden>立即同步</button>
+        <button type="button" id="sync-stop" hidden>暂停同步</button>
         <button class="sync-disconnect" type="button" id="disconnect" hidden>断开同步</button>
       </div>
+      <div id="sync-conflicts" class="sync-conflicts" hidden></div>
+      <button class="primary" type="button" id="sync-apply" hidden>按选择同步</button>
     </div>
   </dialog>
-
-  <script>
-    const syncDialog = document.querySelector("#sync-dialog");
-    const syncMessage = document.querySelector("#sync-message");
-    const syncForm = document.querySelector("#connect");
-    const syncHelp = document.querySelector(".sync-help");
-    const syncState = document.querySelector("#sync-state");
-    const connected = document.querySelector("#sync-connected");
-    const disconnectSync = document.querySelector("#disconnect");
-    function renderSyncStatus() {
-      const message = syncMessage.textContent;
-      const local = disconnectSync.hidden;
-      const ready = message.startsWith("已同步") || message.startsWith("已保存到本地");
-      const busy = message.startsWith("正在连接");
-      syncState.textContent = local ? "仅本地" : ready ? "已连接" : busy ? "连接中" : "待检查";
-      syncState.dataset.tone = ready ? "ready" : !local && !busy ? "attention" : "";
-      syncForm.hidden = syncHelp.hidden = !local && (ready || busy);
-      connected.hidden = local;
-    }
-    document.querySelector("#open-sync").addEventListener("click", () => syncDialog.showModal());
-    document.querySelector("#close-sync").addEventListener("click", () => syncDialog.close());
-    const syncObserver = new MutationObserver(renderSyncStatus);
-    syncObserver.observe(syncMessage, { childList: true });
-    syncObserver.observe(disconnectSync, { attributes: true, attributeFilter: ["hidden"] });
-    renderSyncStatus();
-  </script>
 
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="task-form">
