@@ -132,7 +132,17 @@ test('daily and monthly charts preserve old US history and never backfill the ne
   assert.ok(points.some(p=>p.date<date && p.us===null && p.states.us==='awaiting-valuation'));
   assert.ok(points.filter(p=>p.date<date).every(p=>p.sp500===null&&p.nasdaq100===null));
   assert.equal(points.find(p=>p.sp500!==null).date,date);
-  assert.ok(points.filter(p=>p.date>=date).every(p=>p.sp500+p.nasdaq100===p.us));
+  for(const p of points.filter(p=>p.date>=date)){
+   if(unit==='month'&&p.date==='2025-02-01'){
+    for(const k of ['sp500','nasdaq100','us','total']){
+     assert.equal(p[k],null);
+     assert.equal(p.states[k],'no-observation');
+    }
+   }else{
+    assert.deepEqual([p.sp500,p.nasdaq100,p.us],[-10,20,10]);
+    assert.equal(p.sp500+p.nasdaq100,p.us);
+   }
+  }
  }
 });
 
@@ -147,8 +157,15 @@ test('custom curves start at the first selected investment and keep each series 
   assert.equal(combined[0].sp500,null);
   assert.equal(combined[0].nasdaq100,null);
   assert.deepEqual(combined.filter(p=>p.date>=date),selected);
-  assert.equal(combined.at(-1).us,10);
-  assert.equal(combined.at(-1).total,30);
+  assert.equal(combined.at(-1).date,options.to);
+  const observed=unit==='month'?combined.at(-2):combined.at(-1);
+  if(unit==='month'){
+   assert.equal(observed.date,'2025-01-31');
+   assert.equal(combined.at(-1).us,null);
+   assert.equal(combined.at(-1).total,null);
+  }
+  assert.equal(observed.us,10);
+  assert.equal(observed.total,30);
  }
 });
 
