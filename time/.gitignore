@@ -1,0 +1,4 @@
+node_modules/
+workhours.json
+*.token
+.env*

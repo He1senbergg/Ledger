@@ -1,0 +1,222 @@
+
+import {totals} from './core.mjs';
+
+const start = '2025-06';
+const byUnit = {year:4,month:7,day:10};
+const unitNames = {year:'年',month:'月',day:'日'};
+const fundKinds = new Set(['理财支出','投资支出']);
+const incomeKinds = new Set(['收入','其它','支出']);
+const chartKinds = new Set([...fundKinds,...incomeKinds,'历史净额','国债支出']);
+const monthPattern=/^\d{4}-(?:0[1-9]|1[0-2])$/;
+const cent=n=>Math.round(n*100);
+const sum=(rs,match)=>rs.reduce((s,r)=>s+(match(r)?cent(r.amount):0),0)/100;
+
+export function bucketOverview(records,currency,unit='month',mode='all',chart=true) {
+ const grouping=new Map();
+ for(const r of records) {
+  if(r.deleted || r.currency!==currency || (chart&&(r.date.slice(0,7)<start||!chartKinds.has(r.kind))))continue;
+  if(chart&&mode==='invest'&&!fundKinds.has(r.kind)&&r.kind!=='国债支出'&&r.kind!=='历史净额')continue;
+  if(chart&&mode==='income'&&!incomeKinds.has(r.kind)&&r.kind!=='历史净额'&&unit!=='month')continue;
+  const key=r.date.slice(0,byUnit[unit]||7);
+  if(!grouping.has(key))grouping.set(key,[]);
+  grouping.get(key).push(r);
+ }
+ return [...grouping].sort(([a],[b])=>a.localeCompare(b)).map(([key,rs])=>{
+  const ledgerMonths=new Map();
+  const relevant=r=>mode==='invest'?fundKinds.has(r.kind)||r.kind==='国债支出':incomeKinds.has(r.kind)||fundKinds.has(r.kind)||r.kind==='国债支出';
+  for(const r of rs) {
+   const m=r.date.slice(0,7), o=ledgerMonths.get(m)||{legacy:false,classified:false};
+   o.legacy||=r.kind==='历史净额';
+   o.classified||=relevant(r);
+   ledgerMonths.set(m,o);
+  }
+  const legacy=rs.some(r=>r.kind==='历史净额');
+  const hasReal=rs.some(relevant);
+  const unresolved=[...ledgerMonths.values()].some(m=>m.legacy&&!m.classified);
+  return {key,month:key,...totals(rs,currency),fund:sum(rs,r=>fundKinds.has(r.kind)),bond:sum(rs,r=>r.kind==='国债支出'),legacy,unknownSplit:legacy&&(!hasReal||(unit==='year'&&unresolved))};
+ });
+}
+
+export function rangeOverview(data,from,to) {
+ if((from&&!monthPattern.test(from))||(to&&!monthPattern.test(to))||(from&&to&&from>to))return null;
+ return data.filter(p=>(!from||p.key>=from)&&(!to||p.key<=to));
+}
+
+const titleCase = type=>type==='income'?'Income':'Investment';
+const config = {
+ income:{chart:'chart',scroll:'incomeChartScroll',detail:'chartDetail',label:'每月收支',mode:'bar',baseSeries:[
+  {key:'income',label:'收入',color:'#b06855',bar:''},
+  {key:'expense',label:'日常支出',color:'#754036',bar:'out'},
+  {key:'legacyNet',label:'历史净额',color:'#8756a0',bar:'legacy'},
+ ]},
+ investment:{chart:'investmentChart',scroll:'investmentChartScroll',detail:'investmentDetail',label:'投资与国债投入',mode:'independent',baseSeries:[
+  {key:'fund',label:'投资净投入',color:'#8c4b3d',bar:'investment fund'},
+  {key:'bond',label:'国债净投入',color:'#b47a39',bar:'bond'},
+ ]},
+};
+const noteByMode = {
+ independent:'投资和国债分别按各自最高绝对值缩放。国债最高柱略高于投资最高柱；柱高不代表两者金额比例。点击月份查看实际净投入（负值表示净赎回）。',
+ shared:'投资和国债采用同一金额刻度，柱高可直接比较。柱高显示绝对金额，净赎回仍以负额显示在详情中。',
+ line:'投资和国债按所选时间单位汇总净投入，两条曲线共用金额刻度。负值表示净赎回；只绘制有相关记录的期间，未拆分的历史期间不当作零。',
+};
+
+export function createOverviewV6({$,money,escape,table}){
+ const prefix=type=>'month'+titleCase(type);
+ const states = Object.keys(config).reduce((o,type)=>(o[type]={selection:{},unitState:{},points:[],unit:'month',mode:config[type].mode,spacing:55,positions:[]},o),{});
+ let current={records:[],currency:'CNY',allCurrency:false};
+ let monthData=[];
+ function createControls(type){
+  const id=prefix(type), c=config[type];
+  if(!$(id+'Mode')){
+   const row=document.createElement('div');row.className='lab-overview-mode-row';
+   row.innerHTML='<label>图形<select id="'+id+'Mode">'+(type==='income'
+    ?'<option value="bar">柱形图</option><option value="line">折线图</option>'
+    :'<option value="independent">柱形图（独立比例）</option><option value="shared">柱形图（同一比例）</option><option value="line">折线图</option>')+'</select></label>'+
+    '<div id="'+id+'LineOptions" class="lab-overview-line-options" hidden><label>时间单位<select id="'+id+'Unit"><option value="year">年</option><option value="month" selected>月</option><option value="day">日</option></select></label>'+
+    '<label>点间距<select id="'+id+'Spacing"><option value="110">宽松</option><option value="55" selected>标准</option><option value="30">紧凑（斜排）</option><option value="12">密集（竖排）</option></select></label></div>';
+   $(c.scroll).before(row);
+  }
+  for(const key of ['Mode','Unit','Spacing'])$(id+key).addEventListener('change',()=>renderChart(type));
+  $(c.chart).addEventListener('click',ev=>{const p=ev.target.closest('[data-month]');if(p)select(type,p.dataset.month,true);});
+  $(c.chart).addEventListener('keydown',ev=>{
+   if(ev.key==='Escape'){select(type,null,false);return;}
+   const p=ev.target.closest('[data-month]');
+   if(p&&['Enter',' '].includes(ev.key)){ev.preventDefault();select(type,p.dataset.month,true);}
+  });
+ }
+ function createMonthlyList(){
+  if(!$('overviewMonthList')){
+   const original=$('monthlyTable'), d=document.createElement('details');
+   d.className='finance-disclosure';d.id='overviewMonthList';
+   d.innerHTML='<summary>每月收支明细</summary><div class="lab-overview-month-range"><label>起始月（含）<input id="overviewMonthsFrom" type="month"></label><label>结束月（含）<input id="overviewMonthsTo" type="month"></label><button type="button" id="overviewMonthsReset" class="secondary">全部月份</button></div><p class="muted small" id="overviewMonthsStatus" role="status"></p>';
+   original.before(d);d.append(original);
+  }
+  $('overviewMonthList').addEventListener('toggle',renderTable);
+  for(const input of ['overviewMonthsFrom','overviewMonthsTo'])$(input).addEventListener('change',renderTable);
+  $('overviewMonthsReset').addEventListener('click',()=>{
+   $('overviewMonthsFrom').value='';$('overviewMonthsTo').value='';renderTable();
+  });
+ }
+ function renderTable(){
+  const details=$('overviewMonthList'), target=$('monthlyTable');
+  if(!details.open){target.replaceChildren();return;}
+  const left=$('overviewMonthsFrom').value, right=$('overviewMonthsTo').value,
+   selected=rangeOverview(monthData,left,right), status=$('overviewMonthsStatus');
+  if(!selected){status.textContent='起始月不能晚于结束月。';target.replaceChildren();return;}
+  status.textContent=selected.length+' 个月 · 起止月均包含 · 此筛选只影响下方明细';
+  if(!selected.length){target.innerHTML='<p class="muted">所选范围内暂无记录。</p>';return;}
+  const c=current.currency;
+  target.innerHTML=table(['月份','收入','日常支出','日常结余','投资后剩余','投资 / 国债净投入','历史净流出（负数为净流入）'],
+   [...selected].reverse().map(t=>[t.key,...['income','expense','net','netCash','investment','legacyNet'].map(k=>
+    k==='legacyNet'&&!t.legacy?'—':t.unknownSplit&&k!=='legacyNet'?'—':money(k==='net'?t.income-t.expense:k==='netCash'?t.net:t[k],c))]),true);
+ }
+ function summary(type,t){
+  const f=x=>money(x,current.currency);
+  const legacy=t.legacy?' / 历史净'+(t.legacyNet<0?'流入 ':'流出 ')+f(Math.abs(t.legacyNet)):'';
+  if(type==='investment')return t.key+'：'+(t.unknownSplit?'投资、国债未拆分':'投资净投入 '+f(t.fund)+' / 国债净投入 '+f(t.bond)+' / 合计 '+f(t.investment))+legacy;
+  return t.key+'：'+(t.unknownSplit?'收入与支出未拆分':'收入 '+f(t.income)+' / 支出 '+f(t.expense)+' / 日常结余 '+f(t.income-t.expense)+(states[type].unit==='month'?' / 投资与国债净投入 '+f(t.investment):''))+legacy;
+ }
+ function select(type,key,toggle){
+  const c=config[type], d=states[type], box=$(c.detail);
+  const prior=d.selection[d.unit];
+  const selected=toggle&&key===prior?null:key;
+  d.selection[d.unit]=selected;
+  const p=d.points.find(x=>x.key===selected);
+  box.hidden=!p;
+  box.textContent=p?summary(type,p):'';
+  for(const node of $(c.chart).querySelectorAll('[data-month]')){
+   const hit=!!p&&node.dataset.month===selected;
+   node.classList.toggle('selected-month',hit);
+   node.setAttribute('aria-expanded',String(hit));
+  }
+ }
+ function value(t,key){
+  if(key==='legacyNet')return t.legacy?t.legacyNet:null;
+  return t.unknownSplit?null:t[key];
+ }
+ function seriesFor(type,points,line){
+  const out=[...config[type].baseSeries];
+  return out.filter(s=>s.key!=='legacyNet'||points.some(t=>t.legacy));
+ }
+ function barGraph(type,d,host,scroll,series){
+  const p=d.points,w=Math.max(720,p.length*76);
+  const amount=s=>Math.max(1,...p.map(t=>Math.abs(value(t,s.key)??0)));
+  const shared=Math.max(...series.map(amount));
+  const scales=Object.fromEntries(series.map(s=>[s.key,d.mode==='independent'?amount(s):shared]));
+  host.style.minWidth=w+'px';host.style.width='';host.classList.add('chart');host.classList.remove('lab-overview-line');
+  host.innerHTML=p.map(t=>'<div class="chart-col" role="button" data-month="'+t.key+'" aria-label="'+escape(summary(type,t))+'" aria-expanded="false" tabindex="0">'+
+   series.map(s=>{const n=value(t,s.key);if(n===null)return '';const col=s.key==='legacyNet'&&n<0?s.bar+' legacy-in':s.bar;
+    const maxHeight=type==='income'?150:(d.mode==='independent'&&s.key==='bond'?154:140);
+    return '<div class="chart-bar '+col+'" aria-hidden="true" style="height:'+Math.abs(n)/scales[s.key]*maxHeight+'px"></div>';}).join('')+
+   '<span>'+t.key+'</span></div>').join('');
+ }
+ function lineGraph(type,d,host,scroll,series){
+  const p=d.points,s=d.spacing,width=Math.max(scroll.clientWidth||320,100+Math.max(1,p.length-1)*s),
+   height=s<25?300:s<50?270:240,pad=50,yMin=22,yMax=175;
+  const values=p.flatMap(t=>series.map(o=>value(t,o.key)).filter(n=>n!==null)),min=Math.min(0,...values),max=Math.max(1,...values);
+  const x=i=>p.length===1?width/2:pad+i*(width-2*pad)/Math.max(1,p.length-1),y=n=>yMax-(n-min)/(max-min)*(yMax-yMin);
+  const paths=series.map(o=>{
+   const fragments=[];let parts=[];
+   const flush=()=>{if(parts.length>1)fragments.push(parts.join(' '));parts=[];};
+   p.forEach((t,i)=>{const n=value(t,o.key);if(n===null)flush();else parts.push(x(i)+','+y(n));});flush();
+   return fragments.map(points=>'<polyline points="'+points+'" fill="none" stroke="'+o.color+'" stroke-width="2.25" '+(o.key==='legacyNet'?'stroke-dasharray="5 4"':'')+'/>').join('');
+  }).join('');
+  const step=p.length===1?width:Math.max(12,(width-2*pad)/(p.length-1)), labelY=207;
+  const ticks=[...new Set([min,0,max])].map(v=>'<line x1="'+pad+'" x2="'+(width-pad)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="'+(v===0?'#b9a69b':'#e7dbd3')+'"/>').join('');
+  host.classList.remove('chart');host.classList.add('lab-overview-line');host.style.width=width+'px';host.style.minWidth='';
+  host.innerHTML='<svg width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="group" aria-label="'+config[type].label+'折线图">'+ticks+paths+p.map((t,i)=>
+   '<g tabindex="0" role="button" data-month="'+t.key+'" aria-expanded="false" aria-label="'+escape(summary(type,t))+'"><rect class="lab-overview-point-hit" x="'+(x(i)-step/2)+'" y="13" width="'+step+'" height="181" fill="transparent"/>'+
+   series.map(o=>{const v=value(t,o.key);return v===null?'':'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(s<25?2.5:4)+'" fill="'+o.color+'"/>';}).join('')+
+   '<text x="'+x(i)+'" y="'+labelY+'" text-anchor="'+(s<50?'end':'middle')+'" '+(s<50?'transform="rotate('+(s<25?-90:-50)+' '+x(i)+' '+labelY+')"':'')+'>'+t.key+'</text></g>').join('')+'</svg>';
+ }
+ function renderChart(type,{latest=false}={}){
+  const c=config[type], d=states[type], id=prefix(type), scroll=$(c.scroll), host=$(c.chart);
+  const nextMode=$(id+'Mode').value,line=nextMode==='line',nextUnit=line?$(id+'Unit').value:'month',spacing=Number($(id+'Spacing').value)||55;
+  const preserve=Math.abs(scroll.scrollWidth-scroll.clientWidth-scroll.scrollLeft)>6 && !latest;
+  const oldScroll=scroll.scrollLeft,oldPoints=d.points,oldPosition=d.positions;
+  if(preserve&&oldPoints.length){
+   const nth=oldPosition.findIndex(x=>x>=oldScroll);
+   if(nth>=0)d.unitState[d.unit]={key:oldPoints[nth].key,offset:oldPosition[nth]-oldScroll};
+  }else if(!latest)delete d.unitState[d.unit];
+  d.mode=nextMode;d.unit=nextUnit;d.spacing=spacing;d.points=bucketOverview(current.records,current.currency,nextUnit,line?(type==='investment'?'invest':'income'):'all',line);
+  if(!line)d.points=d.points.filter(p=>p.key>=start);
+  $(id+'LineOptions').hidden=!line;
+  const series=seriesFor(type,d.points,line);
+  if(type==='investment'){
+   const note=$('monthInvestmentScaleNote')||document.querySelector('#labHelpInvestInputs p');
+   const legend=$('monthInvestmentBondLegend')||document.querySelector('.investment-legend span:last-child');
+   if(note)note.textContent=noteByMode[d.mode];
+   if(legend)legend.textContent='● 国债'+(d.mode==='independent'?'（独立比例绘图）':'');
+  }else $('chartRange').textContent=start+' 起 · '+d.points.length+' 个有记录的'+unitNames[d.unit]+'度区间 · 左侧较早，右侧最新 · 点击查看金额';
+  if(d.points.length){
+   if(line)lineGraph(type,d,host,scroll,series);
+   else barGraph(type,d,host,scroll,series);
+  }else{
+   host.classList.remove('chart','lab-overview-line');host.style.width='';host.style.minWidth='';
+   host.innerHTML='<p class="muted lab-overview-empty">当前币种暂无可绘制的'+(type==='investment'?'投资/国债':'收支')+'记录。</p>';
+  }
+  const first=scroll.getBoundingClientRect().left;
+  d.positions=[...host.querySelectorAll('[data-month]')].map(n=>n.getBoundingClientRect().left-first+scroll.scrollLeft);
+  const anchor=d.unitState[d.unit], i=anchor?d.points.findIndex(p=>p.key===anchor.key):-1;
+  scroll.scrollLeft=latest||i<0?scroll.scrollWidth:d.positions[i]-anchor.offset;
+  select(type,d.selection[d.unit],false);
+ }
+ for(const type of Object.keys(config))createControls(type);
+ document.addEventListener('click',ev=>{
+  const target=ev.target;
+  if(!(target instanceof Element)||$('overviewView').hidden||
+   target.closest('[data-month], [role="button"], button, input, select, textarea, summary, label, a, #chartDetail, #investmentDetail, .lab-overview-mode-row, dialog'))return;
+  for(const type of Object.keys(config)){
+   const d=states[type];
+   if(d.mode==='line'&&d.selection[d.unit])select(type,null,false);
+  }
+ });
+ createMonthlyList();
+ return {render(records,currency,{allCurrency=false,latest=false,missing=0}={}){
+  current={records,currency,allCurrency};
+  $('overviewCurrencyNote').textContent=allCurrency?(missing?'有 '+missing+' 笔外币流水缺少历史汇率，暂不显示不完整的人民币汇总。':'全部币种按实际购汇／手工汇率或交易当日公开参考汇率折合人民币 CNY。每月图保留完整历史。'):'当前统计币种：'+currency;
+  for(const type of Object.keys(config))renderChart(type,{latest});
+  monthData=bucketOverview(records,currency,'month','all',false);
+  renderTable();
+ }};
+}

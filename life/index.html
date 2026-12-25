@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="referrer" content="no-referrer">
+ <meta name="theme-color" content="#1e4039">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; frame-src blob:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+ <title>LifeLedger · 复盘与决策</title>
+ <link rel="icon" href="./icon.svg" type="image/svg+xml">
+ <link rel="stylesheet" href="./style.css?v=review-switch-1">
+ <script type="module" src="./app.mjs?v=health-tabs-1"></script>
+</head>
+<body>
+ <header class="top">
+  <a class="brand" href="./"><img src="./icon.svg" width="42" height="42" alt=""><span>LifeLedger</span></a>
+  <div class="session"><a href="../">Ledger 总入口</a><button id="disconnect" type="button" hidden>断开连接</button></div>
+  <div class="refresh-toolbar">
+   <p id="session-status" role="status"></p>
+   <button id="sync-retry" type="button" hidden>检查更新</button>
+  </div>
+ </header>
+ <main>
+  <section id="connect" class="login" hidden>
+   <h1>复盘与决策</h1>
+   <p>查看你的每日复盘、人生决策和个人档案。</p>
+   <form id="auth" autocomplete="off">
+    <label for="token">GitHub 只读令牌</label>
+    <div class="form-row"><input id="token" type="password" autocomplete="off" required><button id="open-archive" class="primary">打开档案</button></div>
+    <p><label><input id="remember" type="checkbox" checked> 在此浏览器记住令牌</label></p>
+    <p class="muted">令牌需要私有 LifeLedger 仓库的 Contents 读取权限。取消勾选后，只在当前标签页会话中记住。</p>
+   </form>
+   <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">创建 GitHub 令牌</a>
+   <p id="auth-status" role="status"></p>
+  </section>
+  <section id="workspace" hidden>
+   <nav id="nav" aria-label="LifeLedger">
+    <button type="button" data-view="home" aria-current="page">首页</button>
+    <button type="button" data-view="reviews">复盘</button>
+    <button type="button" data-view="decisions">决策</button>
+    <button type="button" data-view="archive">档案</button>
+    <button type="button" data-view="medical">健康</button>
+    <button type="button" data-view="diet">饮食</button>
+    <button type="button" data-view="zhihu">知乎</button>
+    <button type="button" data-view="plan">规划</button>
+    <button type="button" data-view="background">背景</button>
+    <button type="button" data-view="finance">财务</button>
+   </nav>
+   <form id="search" role="search" class="form-row">
+    <input id="query" type="search" aria-label="搜索档案" placeholder="搜索关键词、日期或决策编号" required>
+    <button class="primary">搜索</button>
+   </form>
+   <div id="content" aria-live="polite"></div>
+  </section>
+ </main>
+</body>
+</html>

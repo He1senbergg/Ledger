@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="从今天的系统理论和性能实战开始，复制教学任务，展开讲义，回看已学课程。">
+  <title>LearnLedger · 学习账本</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" sizes="any">
+  <link rel="stylesheet" href="./style.css?v=study1">
+  <link rel="stylesheet" href="./study.css?v=study1">
+  <script type="module" src="./board-sync.mjs?v=study1"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="topbar">
+        <div class="brand">
+          <a class="back" href="../" aria-label="返回 Ledger 首页"><img src="./icon.svg" width="38" height="38" alt=""></a>
+          <div><h1>LearnLedger</h1><p id="subtitle">AI Infra · 推理框架</p></div>
+        </div>
+        <button class="sync-trigger" id="open-sync" type="button" aria-haspopup="dialog">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span id="sync-label">GitHub 同步</span>
+          <span class="sync-state" id="sync-state">仅本地</span>
+        </button>
+      </div>
+    </header>
+    <div id="study" hidden>
+      <nav aria-label="学习视图">
+        <button type="button" aria-controls="today" aria-current="page">今日学习</button>
+        <button type="button" aria-controls="catalog">课程目录</button>
+        <button type="button" aria-controls="history">历史记录</button>
+        <button type="button" aria-controls="quadrants">四象限</button>
+      </nav>
+      <section id="today" aria-label="今日学习"></section>
+      <section id="catalog" aria-label="课程目录" hidden></section>
+      <section id="history" aria-label="历史记录" hidden>
+        <div id="finished"></div>
+        <details class="archive" id="archive" hidden>
+          <summary id="archive-title">历史学习记录</summary>
+          <ul id="archive-list"></ul>
+        </details>
+      </section>
+      <section id="quadrants" aria-label="四象限" hidden>
+        <p class="summary" id="summary" aria-live="polite"></p>
+        <div class="board" id="board" aria-label="学习事项四象限"></div>
+      </section>
+    </div>
+    <p id="copy-result" role="status"></p>
+    <dialog id="manual-copy" aria-labelledby="manual-title">
+      <h2 id="manual-title">手动复制</h2>
+      <p>浏览器未允许自动复制。请复制下方选中的内容。</p>
+      <textarea readonly rows="8" aria-label="待复制内容"></textarea>
+      <form method="dialog"><button class="primary">关闭</button></form>
+    </dialog>
+    <p class="status" id="startup">学习看板正在加载。如果页面没有出现，请刷新页面并确认浏览器允许 JavaScript。</p>
+    <p class="status" id="status" role="status"></p>
+  </main>
+
+  <dialog class="sync-dialog" id="sync-dialog" aria-labelledby="sync-title">
+    <header class="sync-header">
+      <div>
+        <h2 id="sync-title">GitHub 同步</h2>
+        <p>私人仓库 · LearnLedger-Data</p>
+      </div>
+      <button type="button" class="sync-close" id="close-sync" aria-label="关闭同步设置">×</button>
+    </header>
+    <div class="sync-body">
+      <a class="mode-link" id="switch-mode" href="?readonly=1">切换到只读模式</a>
+      <p class="sync-message" id="sync-message" role="status">仅保存在当前浏览器</p>
+      <p class="sync-details" id="sync-details"></p>
+      <form id="connect" method="dialog">
+        <label class="sync-token">GitHub 令牌<input name="token" type="password" autocomplete="off" spellcheck="false" required></label>
+        <label class="remember"><input name="remember" type="checkbox">在当前浏览器记住令牌</label>
+        <div class="sync-actions">
+          <button class="primary" type="submit">连接仓库</button>
+        </div>
+      </form>
+      <p class="sync-help" id="sync-help">令牌需要此仓库的 Contents 读写权限。</p>
+      <div class="sync-actions" id="sync-connected">
+        <button class="primary" type="button" id="sync-now" hidden>立即同步</button>
+        <button type="button" id="sync-stop" hidden>暂停同步</button>
+        <button class="sync-disconnect" type="button" id="disconnect" hidden>断开同步</button>
+      </div>
+      <div id="sync-conflicts" class="sync-conflicts" hidden></div>
+      <button class="primary" type="button" id="sync-apply" hidden>按选择同步</button>
+    </div>
+  </dialog>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="task-form">
+      <h2 id="editor-title">添加学习事项</h2>
+      <label>学习事项<input name="title" required maxlength="120" autofocus></label>
+      <label>所属象限<select name="quadrant" required></select></label>
+      <label>备注<textarea name="notes" rows="4" maxlength="4000" placeholder="链接、学习目标或完成标准"></textarea></label>
+      <p id="editor-error" role="status"></p>
+      <div class="dialog-actions">
+        <button class="remove" type="button" id="remove" hidden>删除事项</button>
+        <button type="button" id="cancel">取消</button>
+        <button class="primary" type="submit">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="quadrant-template">
+    <section class="quadrant">
+      <div class="quadrant-header">
+        <div><h2></h2><p class="axes"></p></div>
+        <button class="add" type="button">＋ 添加</button>
+      </div>
+      <div class="pending">
+        <p class="empty">暂无待学事项</p>
+        <ul class="pending-list"></ul>
+      </div>
+      <details class="completed" hidden>
+        <summary></summary>
+        <ul class="completed-list"></ul>
+      </details>
+    </section>
+  </template>
+
+  <template id="task-template">
+    <li class="task">
+      <input type="checkbox" class="toggle">
+      <div class="task-body"><h3></h3><p></p></div>
+      <button class="edit" type="button">编辑</button>
+    </li>
+  </template>
+</body>
+</html>

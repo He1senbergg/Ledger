@@ -1,0 +1,106 @@
+#labHomeActions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 0 .65rem}
+#labHomeActions button{min-height:34px;padding:6px 11px}
+.lab-search{margin-bottom:.45rem;display:flex}
+.lab-search #search{flex:1;min-width:0}
+#labFilters,.lab-metrics{margin-bottom:12px}
+#labFilters>summary,.lab-metrics>summary{cursor:pointer;padding:6px 0;color:inherit}
+#labFilters>summary>h2,.lab-metrics>summary>h2{display:inline;margin:0}
+#labFilters .toolbar{margin:5px 0 7px}
+#labFilters .batch-toolbar{margin:4px 0 6px}
+#labMetrics>.metrics{margin-bottom:5px}
+#labMetrics>.metrics article{padding-block:12px}
+#labMetrics>.metrics strong{margin-block:6px}
+.lab-summary-pair{display:block;font-size:.75rem;margin:0 0 6px;color:var(--muted)}
+.day-heading{gap:.6em;align-items:baseline}
+.day-heading .lab-day-sum{text-align:right;white-space:normal;font-size:.76rem;line-height:1.3}
+#labWorkDialog{max-height:calc(100dvh - 26px);width:min(calc(100% - 20px),750px);overflow:auto}
+#labTransferDialog{width:min(calc(100% - 22px),460px)}
+#labRecordTags{min-width:0}
+#labRecordTags>summary{cursor:pointer;line-height:1.3;font-weight:600;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff;color:var(--muted);font-size:13px}
+#labRecordTags>summary[hidden]{display:none}
+#labRecordTags>summary:not([hidden]) + div{margin-top:8px}
+.lab-record-tags-body{display:grid;gap:6px}
+#labTagCount{font-weight:400}
+@media(min-width:761px){
+ main{padding-top:24px}
+ main>header{margin-bottom:6px}
+ .lab-search{display:none}
+ #labFilters input,#labFilters select{padding:7px 8px}
+}
+@media(max-width:760px){
+ body #sidebar{padding:7px 12px}
+ body main{padding:0 10px 22px}
+ main>header{margin:0;padding:6px 4px;align-items:center}
+ main>header h1{font-size:1.33rem;line-height:1.15;margin:2px 0}
+ main>header .sub,main>header .eyebrow{display:none}
+ #labHomeActions{gap:5px}
+ #labHomeActions button{font-size:.76rem;padding:6px 9px;min-height:33px}
+ .lab-search #search{height:37px;font-size:16px}
+ #labFilters>summary,.lab-metrics>summary{padding:4px 0}
+ #labFilters,.lab-metrics{margin-bottom:8px}
+ #ledgerView :is(.list-heading,.lab-metrics>summary,#labFilters>summary) h2{font-size:1rem;margin-block:3px}
+ #ledgerView .list-heading{padding-bottom:2px}
+ #ledgerView .row{min-height:50px}
+ .day-heading .lab-day-sum{font-size:.69rem}
+ #labWorkDialog{padding:10px}
+ #labFilters .toolbar .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:100%}
+ #labFilters .month-range-fields{grid-column:1/-1}
+ /* Give the arrow a small, fixed gutter rather than relying on the OS select arrow. */
+ #labFilters .filters>select{
+  appearance:none;
+  min-width:0;
+  width:100%;
+  padding-inline:13px;
+  text-align:center;
+  text-align-last:center;
+  text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' viewBox='0 0 8 6'%3E%3Cpath d='m1 1 3 3 3-3' fill='none' stroke='%2369544b' stroke-width='.85'/%3E%3C/svg%3E");
+  background-position:right 4px center;
+  background-repeat:no-repeat;
+  background-size:8px 6px;
+ }
+ @media(forced-colors:active){
+  #labFilters .filters>select{appearance:auto;background-image:none;padding-inline:2px 0}
+ }
+}
+@media(max-width:355px){
+ #labFilters .toolbar .filters{column-gap:4px}
+ #labFilters .filters>select{padding-inline:10px;background-position:right 3px center}
+}
+
+/* Separate the search, the two disclosure groups, and the transaction list. */
+#ledgerView :is(.lab-metrics,#labFilters){
+ border-block-start:1px solid #a58a7e;
+ padding-block-start:7px;
+}
+#ledgerView #labFilters{
+ border-block-end:1px solid #a58a7e;
+ padding-block-end:7px;
+}
+@media(prefers-color-scheme:dark){
+ #ledgerView :is(.lab-metrics,#labFilters){border-color:#ae9387}
+}
+@media(forced-colors:active){
+ #ledgerView :is(.lab-metrics,#labFilters){border-color:ButtonText}
+}
+
+
+/* Never let the temporary stop button change the vertical flow of the page. */
+.sync-line{position:relative}
+#cancelSync[hidden]{display:none!important}
+@media(min-width:761px){
+ .sync-line{width:fit-content;max-width:100%;padding-inline-end:86px}
+ .sync-line>#cancelSync{position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);padding:4px 12px;min-height:26px;line-height:16px;font-size:12px;white-space:nowrap}
+}
+@media(max-width:760px){
+ .sync-line{min-height:32px;line-height:16px}
+ #labHomeActions>button{white-space:nowrap;flex-shrink:0}
+ #labHomeActions>#cancelSync{margin-inline-start:auto}
+ /* Other views have no transaction tools: use the existing sync button's space. */
+ .header-actions{position:relative}
+ .header-actions>#cancelSync{position:absolute;inset-inline-start:0;inset-block-start:0;white-space:nowrap}
+ .header-actions:has(>#cancelSync:not([hidden]))>#sync{visibility:hidden}
+}
+@media(max-width:350px){
+ #labHomeActions>button{padding-inline:7px}
+}

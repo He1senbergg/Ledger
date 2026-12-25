@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 405 200" fill="none">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r=".8" fill="#d3e7ff" opacity=".36"/>
+    </pattern>
+    <linearGradient id="plane" x1="0" x2="1" y1="0" y2=".7">
+      <stop stop-color="#deffff" stop-opacity=".9"/><stop offset="1" stop-color="#5c9fee" stop-opacity=".75"/>
+    </linearGradient>
+    <g id="sheet" stroke="#b9e3ff" stroke-linejoin="round">
+      <path d="M0 0l94 44 94-44v6l-94 44L0 6Z" fill="#4e8ac6"/>
+      <path d="M0 0l94-44 94 44-94 44Z" fill="url(#plane)"/>
+      <path d="M23.5-11l94 44M47-22l94 44M70.5-33l94 44M23.5 11l94-44M47 22l94-44M70.5 33l94-44" opacity=".65"/>
+    </g>
+  </defs>
+  <rect width="405" height="200" fill="url(#dots)"/>
+  <g stroke="#b3dcff" opacity=".7">
+    <path d="M15 142h41l79-37m-74-68h36l75 35m130 23 50-25h48M94 174h40l42-21m109-19 54 25h54"/>
+    <path d="M127 72v61m188-61v61M221 12v171" stroke-dasharray="3 4"/>
+  </g>
+  <use href="#sheet" x="127" y="132" opacity=".5"/>
+  <use href="#sheet" x="127" y="101" opacity=".76"/>
+  <use href="#sheet" x="127" y="70"/>
+  <path d="M174 70l23.5-11L221 70l-23.5 11Z" fill="#fff"/>
+  <path d="M221 70l23.5-11L268 70l-23.5 11Z" fill="#ffbd78"/>
+  <g fill="#c3ebff">
+    <circle cx="61" cy="37" r="3"/><circle cx="352" cy="70" r="3"/><circle cx="94" cy="174" r="3"/>
+  </g>
+  <g fill="#ffc186"><circle cx="56" cy="142" r="3.5"/><circle cx="339" cy="159" r="3.5"/></g>
+</svg>

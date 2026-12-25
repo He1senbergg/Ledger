@@ -1,0 +1,27 @@
+
+.flab-tools {color:inherit;text-align:left}
+.flab-tools-panels{display:grid;gap:.8rem}
+.flab-tools details{border:1px solid var(--line);border-radius:14px;background:#fff;min-width:0;scroll-margin-top:5rem}
+.flab-tools summary{cursor:pointer;font-weight:700;min-height:44px;padding:.65rem .9rem;line-height:1.5;box-sizing:border-box}
+.flab-tools summary small{font-weight:500;color:var(--muted);margin-left:.45rem;display:inline-block}
+.flab-tools form,.flab-tools [data-preview]:not(:empty){padding:0 .9rem .65rem}
+.flab-tool-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;margin:.35rem 0}
+.flab-tools label{display:grid;gap:.25rem;min-width:0;font-size:.9rem}
+.flab-tools input:not([type=checkbox]),.flab-tools select{min-height:44px;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:.45rem .58rem;background:#fff;color:#382821;font-size:16px}
+.flab-tools input[type=file]{padding:.4rem .3rem}
+.flab-tools button{color:white;background:var(--primary-color);border:0;padding:.55rem .85rem;min-height:44px;border-radius:9px;font:inherit;font-weight:600;cursor:pointer}
+.flab-tools button:disabled{opacity:.5;cursor:default}
+.flab-tools .flab-link{background:none;color:var(--primary-color);text-decoration:underline;padding:0 .3rem}
+.flab-tools :focus-visible{outline:3px solid #c87863;outline-offset:2px}
+.flab-tools-hint,.flab-tools [role=status]{font-size:.89rem;color:var(--muted);margin:.55rem 0}
+.flab-tools .flab-error{color:#9a2925}
+.flab-tools fieldset{min-width:0;border:1px solid var(--line);border-radius:10px;padding:.65rem}
+.flab-tools fieldset>p{margin:.35rem 0}
+.flab-preview-rows{max-height:19rem;overflow:auto;margin:.7rem 0;padding-inline:.1rem}
+.flab-tools .flab-preview-row{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:start;gap:.55rem;padding:.46rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.flab-preview-row small{color:var(--muted);display:block}
+.flab-compare{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem}
+.flab-compare div{background:#f7efea;border-radius:8px;padding:.45rem;min-width:0}
+.flab-compare dt{color:var(--muted);font-size:.82rem}
+.flab-compare dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;font-weight:650}
+@media(max-width:420px){.flab-tool-grid{grid-template-columns:1fr}.flab-tools summary small{font-size:.75rem}}

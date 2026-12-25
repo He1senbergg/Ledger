@@ -1,0 +1,131 @@
+:root{font-family:Inter,"Microsoft YaHei",sans-serif;color:#172f35;background:#eff4f5;font-size:16px}*{box-sizing:border-box}body{margin:0}header,main,footer{max-width:1160px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:54px 24px 26px}small{letter-spacing:.15em;color:#187567}h1{font-size:clamp(1.8rem,4vw,2.8rem);margin:14px 0}p{line-height:1.7;color:#5b7077}main{padding:0 24px}article{background:white;border:1px solid #dce6e8;border-radius:18px;padding:28px;margin-bottom:22px}h2{font-size:1.15rem;margin:0 0 20px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:22px 0}.metric{background:#163e43;color:white;border-radius:16px;padding:24px}.metric small{color:#b9d7d4;letter-spacing:0}.metric strong{display:block;font-size:1.9rem;margin:16px 0 6px}.metric span{font-size:.875rem;color:#b9d7d4}.split{display:grid;grid-template-columns:1fr 1fr;gap:22px}label{display:block;font-size:.9rem;margin:14px 0;color:#4b6269}input,select,button{font:inherit;border:1px solid #cbdadd;border-radius:9px;padding:11px;background:white;color:#163e43}label input,label select{display:block;width:100%;margin-top:8px}.row{display:flex;gap:14px;align-items:center;justify-content:space-between}.row>*{flex:1}.check{display:flex;gap:10px;align-items:center}.check input{width:auto;margin:0}button{cursor:pointer}button:hover{background:#edf7f4}.primary{background:#167b69;color:white;border-color:#167b69}form>.primary{width:100%;margin-top:15px}.forecast{background:#e7f5ef;border-radius:12px;padding:24px;font-size:1.3rem;line-height:1.7;margin-top:22px}.hint,footer{font-size:.875rem;line-height:1.7;color:#637b82}#status{color:#167463;padding:12px 0}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left;font-size:.9rem}td,th{padding:14px 12px;border-bottom:1px solid #e6ecee}tbody tr{cursor:pointer}tbody tr:hover{background:#f1f8f5}th{color:#71858b;font-weight:500}.scroll{overflow:auto}footer{padding:25px;text-align:center}#month{width:180px}.negative{color:#b4663e}@media(max-width:700px){header{padding-top:30px;display:block}.metrics{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.metric{padding:18px}.metric strong{font-size:1.5rem}article{padding:20px}}
+
+.primary:hover{background:#116352;color:white}
+
+dialog{width:min(560px,94vw);max-height:90vh;border:1px solid #cbdadd;border-radius:16px;padding:24px}dialog::backdrop{background:#17323880}#batchDays{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:4px}#batchDays label{margin:2px}#batchStatus{color:#9a3d26}
+
+.month-details {
+  table-layout: fixed;
+  min-width: 46rem;
+  font-variant-numeric: tabular-nums;
+}
+.month-details th,
+.month-details td {
+  text-align: center;
+}
+.month-details td:last-child {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sync-controls{display:flex;flex-wrap:wrap;gap:.55rem;margin:.8rem 0}
+.sync-controls [hidden]{display:none}
+
+/* Register first; keep the monthly controls and figures together. */
+.time-overview { margin-bottom: 22px; grid-template-columns: minmax(0, 1fr); }
+.time-overview > article { margin-bottom: 0; }
+.time-record-card { grid-area: 1 / 1; }
+.time-month-overview { grid-column: 1 / -1; min-width: 0; }
+.time-month-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.time-month-toolbar p { margin: 0; }
+.time-month-overview .metrics { margin-bottom: 0; }
+.time-record-card .row > label, .time-record-card .row input { min-width: 0; }
+
+.time-details-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.time-details-toolbar h2 { margin: 0; }
+.time-details-toolbar button { white-space: nowrap; min-height: 44px; }
+#timeDetailsToggle { display: inline-flex; gap: 6px; align-items: center; font-weight: inherit; }
+#timeDetailsToggle::after { content: ''; width: .36em; height: .36em; border-right: 2px solid; border-bottom: 2px solid; transform: translateY(-2px) rotate(45deg); }
+#timeDetailsToggle[aria-expanded='true']::after { transform: translateY(2px) rotate(225deg); }
+.time-details-actions { display: flex; align-items: center; gap: 6px; }
+.time-month-card [hidden] { display: none; }
+#timeDetailsPanel { margin-top: 12px; }
+
+@media (max-width: 700px) {
+  .time-overview { grid-template-columns: minmax(0, 1fr); }
+  .time-record-card { grid-area: auto; }
+  .time-month-card { padding-inline: clamp(10px, 4vw, 20px); }
+  .time-details-toolbar button { font-size: .875rem; padding-inline: clamp(5px, 2vw, 10px); }
+}
+
+.record-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+}
+.record-pair > label, .record-pair input, .record-pair select { min-width: 0; }
+@media (max-width: 360px) {
+  .time-record-card { padding-inline: 16px; }
+  .record-pair { gap: 10px; }
+  .record-pair input, .record-pair select { padding-inline: 6px; }
+}
+
+
+.time-record-heading, .time-dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.time-record-heading h2, .time-dialog-heading h2 { margin: 0; white-space: nowrap; }
+.time-record-heading { margin-bottom: 12px; }
+#forecastOpen { font-size: .875rem; white-space: nowrap; padding: 8px 10px; min-height: 40px; }
+#forecastDialog { color: inherit; background: white; max-height: 90dvh; overflow-y: auto; }
+#forecastDialog .forecast { overflow-wrap: anywhere; }
+#forecastDialog .hint { margin-bottom: 0; }
+#forecastClose { padding: 0; width: 36px; height: 36px; font-size: 1.5rem; line-height: 1; flex-shrink: 0; }
+@media (max-width: 360px) {
+  #forecastOpen { font-size: .8rem; padding-inline: 7px; }
+  #forecastDialog { padding: 18px; }
+}
+
+
+.time-header-content { width: 100%; min-width: 0; }
+.time-header-row, .time-brand { display: flex; align-items: center; gap: 12px; }
+.time-header-row { justify-content: space-between; }
+.time-brand { min-width: 0; }
+#syncOpen, #dataOpen { white-space: nowrap; font-size: .875rem; min-height: 40px; padding: 8px 10px; }
+#dataOpen { justify-self: end; }
+.time-record-options { align-items: center; }
+.time-record-options .check { margin: 14px 0; }
+.time-modal { color: inherit; background: white; max-height: 90dvh; overflow-y: auto; }
+#dataDialog { width: min(1040px, 94vw); }
+.time-modal .time-dialog-heading { position: sticky; top: -24px; z-index: 1; background: white; padding: 10px 0; margin: -10px 0 12px; }
+.time-dialog-close { padding: 0; width: 36px; height: 36px; font-size: 1.5rem; line-height: 1; flex-shrink: 0; }
+#dataDialog .time-month-card { margin: 18px 0 0; padding: 12px; }
+#dataDialog .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#dataDialog .metric { min-width: 0; overflow-wrap: anywhere; }
+#dataDialog .time-details-toolbar { flex-wrap: wrap; }
+#syncDialog input { min-width: 0; }
+#syncDialog .row > * { min-width: 0; }
+#syncOpen[data-attention="true"]::after, body:has(#localDrafts article, #conflicts article) #dataOpen::after { content: ''; display: inline-block; width: 7px; height: 7px; background: #b4663e; border-radius: 50%; margin-left: 6px; vertical-align: middle; }
+#timeNotice { position: fixed; z-index: 10; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 12px 16px; border-radius: 10px; background: #163e43; color: white; font-size: .875rem; text-align: center; box-shadow: 0 3px 12px #0002; pointer-events: none; }
+@media (max-width: 700px) {
+  #dataDialog .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  #dataDialog .metric { padding: 14px; }
+  #dataDialog .metric strong { font-size: 1.35rem; }
+  #dataDialog .time-month-card { padding-inline: 8px; }
+  #dataDialog .time-details-toolbar button { font-size: .8rem; }
+}
+@media (max-width: 360px) {
+  .time-header-row, .time-brand { gap: 6px; }
+  .time-brand img { width: 34px; height: 34px; }
+  .time-brand small { font-size: .7rem; }
+  .time-modal { padding: 16px; }
+  .time-modal .time-dialog-heading { top: -16px; }
+  #syncOpen, #dataOpen { padding-inline: 7px; font-size: .8rem; }
+}
+
+/* Keep rarely used fields inside the registration draft modal. */
+.time-record-options { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+.time-record-options .check { white-space: nowrap; min-width: 0; }
+#otherOpen, #dataOpen { white-space: nowrap; font-size: .875rem; min-height: 40px; padding: 8px 10px; }
+#otherOpen { justify-self: end; }
+#otherDialog .record-pair { align-items: end; }
+#otherDone { width: 100%; margin-top: 8px; }
+@media (max-width: 360px) {
+  .time-record-options { gap: 5px; }
+  .time-record-options .check { gap: 6px; font-size: .8rem; }
+  #otherOpen, #dataOpen { padding-inline: 7px; font-size: .8rem; }
+}
