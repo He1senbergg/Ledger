@@ -90,7 +90,7 @@
 .sync-line{position:relative;line-height:20px;min-height:0;white-space:nowrap}
 #cancelSync[hidden]{display:none!important}
 @media(min-width:761px){
- .sync-line{width:fit-content;max-width:100%}
+ .sync-line{width:fit-content;max-width:100%;margin-bottom:6px}
  .sync-line:has(>#cancelSync:not([hidden])){padding-inline-end:86px}
  .sync-line>#cancelSync{position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);padding:4px 12px;min-height:26px;line-height:16px;font-size:12px;white-space:nowrap}
 }
