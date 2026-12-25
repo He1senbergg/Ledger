@@ -1,0 +1,37 @@
+MIT Non-Commercial License (MIT-NC) - Ledger edition
+SPDX-License-Identifier: LicenseRef-Ledger-MIT-NC
+
+Copyright (c) 2026 He1senbergg and respective Ledger contributors
+
+Permission is granted free of charge to anyone receiving this software
+and associated documentation (the "Software") to use, study, copy, build,
+modify, merge, publish and distribute the Software and modified versions,
+in source or binary form (including Android APKs), solely for non-commercial
+purposes, subject to the following conditions.
+
+Keep all copyright notices, this permission notice, the non-commercial
+restriction and the disclaimer in all copies or substantial portions of
+the Software, including redistributed binaries. Recipients receive these
+permissions subject to the same conditions.
+
+Commercial use requires prior written permission from the relevant
+copyright holders. This includes selling the Software, charging for its
+distribution, monetizing it through advertising, integrating it into a
+commercial product, using it in a paid service, or otherwise using it for
+direct or indirect commercial advantage or monetary compensation.
+The copyright holders reserve all other rights, including the right to
+commercialize their contributions or separately license commercial use.
+
+This license covers only material that the copyright holders have the
+right to license. Third-party components, fonts, icons, marks and other
+resources remain subject to their own terms. See THIRD_PARTY_NOTICES.md.
+
+THE SOFTWARE IS PROVIDED AS IS, WITHOUT EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE
+AND NON-INFRINGEMENT. TO THE FULLEST EXTENT PERMITTED BY LAW, THE AUTHORS
+AND COPYRIGHT HOLDERS DISCLAIM LIABILITY FOR ANY CLAIM, LOSS, DAMAGE OR
+OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE OR DISTRIBUTION,
+WHETHER IN CONTRACT, TORT OR OTHERWISE.
+
+This English text governs. This is a custom source-available license,
+not the standard MIT License or an OSI-approved open source license.

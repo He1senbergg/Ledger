@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="150" android:viewportHeight="150">
+    <!-- Match ledger.svg within the central 72 dp of the adaptive icon. -->
+    <group android:translateX="25" android:translateY="25">
+        <path android:fillColor="#FFFCED" android:pathData="M21 31Q21 26 26 23.5L39 17V61Q39 68 46 68H83L76 82H38Q21 82 21 65Z"/>
+        <path android:fillColor="#D5F479" android:pathData="M47 38Q47 31 54 27.5L75 17V41Q75 48 68 51.5L47 62Z"/>
+    </group>
+</vector>

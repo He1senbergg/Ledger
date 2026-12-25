@@ -1,0 +1,13 @@
+<resources>
+  <color name="ledger_background">#103F36</color>
+  <string name="clock_in">上班打卡</string>
+  <string name="clock_out">下班打卡</string>
+  <style name="App" parent="android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:fontFamily">sans</item>
+    <item name="android:colorAccent">#006D61</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:windowLightNavigationBar">true</item>
+    <item name="android:windowBackground">#F3F6F7</item>
+    <item name="android:statusBarColor">#F3F6F7</item>
+  </style>
+</resources>

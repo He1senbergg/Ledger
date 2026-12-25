@@ -1,0 +1,395 @@
+package cn.ledger.check7;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.util.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+
+public class Ledger extends Activity {
+    private static final String[] KEYS={"finance","life","time","learn","weekly"};
+    private static final String[] NAMES={"财务账本","生活账本","工时账本","学习账本","每周简报"};
+    private static final String[] NOTES={"收支、余额与投资收益","日常记录与复盘","上下班与工时","计划、课程与进度","阅读每周报告"};
+    private static final int[] COLORS={0xff963e32,0xff126457,0xff265b89,0xff855492,0xff695528};
+    private WebView web;
+    private LinearLayout root;
+    private int page=-1;
+    private String origin,owner;
+
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private TextView text(String s,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);
+        if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER_VERTICAL);return t;
+    }
+    private LinearLayout column(){
+        LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;
+    }
+    private TextView action(String label,int color,View.OnClickListener handler){
+        TextView t=text(label,15,color,true);t.setPadding(dp(14),0,dp(14),0);
+        t.setMinHeight(dp(48));t.setOnClickListener(handler);t.setFocusable(true);
+        t.setBackgroundResource(android.R.drawable.list_selector_background);return t;
+    }
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        root=column(); root.setBackgroundColor(0xfff6f7f5);
+        root.setOnApplyWindowInsetsListener((v,i)->{
+            v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
+                i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
+        });
+        setContentView(root);
+        owner=getPreferences(0).getString("owner","");
+        if(this instanceof TimePunch){
+            if(owner.isEmpty()){
+                message("未打卡，请先在 Ledger 首页设置 GitHub 仓库所有者");
+                finish();return;
+            }
+            open(Arrays.asList(KEYS).indexOf("time"));return;
+        }
+        int last=b==null?-1:b.getInt("page",-1);
+        if(last>=0&&last<KEYS.length)open(last);else home();
+    }
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("page",page);}
+    private void home(){
+        if(this instanceof TimePunch){finish();return;}
+        release();page=-1;root.removeAllViews();
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout list=column();list.setPadding(dp(22),dp(32),dp(22),dp(18));scroll.addView(list);
+        root.addView(scroll);
+        refresh=null;selectSource();
+        LinearLayout heading=new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(text("Ledger",34,0xff172c29,true),new LinearLayout.LayoutParams(0,-2,1));
+        refreshAll=action("刷新全部",0xff126457,v->refreshPages(true));
+        refreshAll.setBackground(null);
+        android.graphics.drawable.Drawable icon=getDrawable(R.drawable.refresh).mutate();
+        icon.setTint(0xff126457);
+        refreshAll.setCompoundDrawablesWithIntrinsicBounds(icon,null,null,null);
+        refreshAll.setCompoundDrawablePadding(dp(6));
+        heading.addView(refreshAll);
+        list.addView(heading);updateIcon();
+        refreshStatus=text("",14,0xff516965,false);
+        refreshStatus.setPadding(0,dp(4),0,dp(22));list.addView(refreshStatus);updateIcon();
+        for(int i=0;i<KEYS.length;i++){
+            int n=i;
+            LinearLayout tile=column();tile.setPadding(dp(20),dp(15),dp(16),dp(15));
+            GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(16));bg.setColor(Color.WHITE);
+            bg.setStroke(dp(1),0xffe1e7e4);tile.setBackground(bg);
+            tile.addView(text(NAMES[i]+"  ›",19,COLORS[i],true));
+            TextView detail=text(NOTES[i],14,0xff536260,false);detail.setPadding(0,dp(4),0,0);tile.addView(detail);
+            tile.setOnClickListener(v->open(n));tile.setFocusable(true);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(10);list.addView(tile,lp);
+        }
+        list.addView(action(owner.isEmpty()?"设置 GitHub 仓库所有者":"GitHub · "+owner,0xff126457,v->configure()));
+
+        list.addView(text("各账本分别授权。更换仓库所有者会切换本地数据空间。",13,0xff516965,false));
+    }
+    private String source="";
+    private int generation;
+    private boolean checking;
+    private ImageView refresh;
+    private static final java.util.concurrent.ExecutorService FETCH=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private String bundled(String filename)throws IOException{
+        try(InputStream in=getAssets().open(filename)){
+            return new String(WebAssets.read(in,3000000),StandardCharsets.UTF_8);
+        }
+    }
+    private final Map<String,WebAssets> sites=new HashMap<>();
+    private TextView refreshAll,refreshStatus;
+    private String lastResult="";
+    private int refreshScope=-1;
+    private WebAssets currentSite(){return page<0?null:sites.get(KEYS[page]);}
+    private android.util.AtomicFile cache(String user,String key){
+        return new android.util.AtomicFile(new File(getNoBackupFilesDir(),"web/"+user+"/"+key+".zip"));
+    }
+    private WebAssets readCache(android.util.AtomicFile file,String key)throws IOException{
+        try(DataInputStream in=new DataInputStream(file.openRead())){
+            String sha=in.readUTF();
+            return WebAssets.load(WebAssets.read(in,6000000),sha,bundled("mobile/assets.txt"),bundled("mobile/adapter.js"),key);
+        }
+    }
+    private void saveCache(String user,String key,WebAssets value)throws IOException{
+        byte[] archive=value.archive();
+        android.util.AtomicFile file=cache(user,key);
+        FileOutputStream out=file.startWrite();
+        try{
+            DataOutputStream stored=new DataOutputStream(out);
+            stored.writeUTF(value.revision);stored.write(archive);stored.flush();file.finishWrite(out);
+        }catch(IOException err){file.failWrite(out);throw err;}
+    }
+    private void selectSource(){
+        if(source.equals(owner))return;
+        source=owner;generation++;checking=false;sites.clear();lastResult="";
+        if(owner.isEmpty())return;
+        // A 0.12 archive remains recoverable until every site has its own file.
+        android.util.AtomicFile legacy=new android.util.AtomicFile(new File(getNoBackupFilesDir(),"web-"+owner+".zip"));
+        if(legacy.getBaseFile().isFile()){
+            try{
+                WebAssets all=readCache(legacy,null);
+                for(String key:KEYS)if(!cache(owner,key).getBaseFile().isFile()){
+                    WebAssets site=all.site(key,bundled("mobile/assets.txt"),bundled("mobile/adapter.js"));
+                    saveCache(owner,key,site);
+                }
+                legacy.delete();
+            }catch(IOException|RuntimeException invalid){message("旧网页缓存未完全迁移，已保留原文件");}
+        }
+        for(String key:KEYS){
+            android.util.AtomicFile stored=cache(owner,key);
+            if(!stored.getBaseFile().isFile())continue;
+            try{sites.put(key,readCache(stored,key));}
+            catch(IOException|RuntimeException invalid){message("网页缓存不可用，已使用内置页面");}
+        }
+    }
+    private Map<String,String> packagedIds(String key)throws IOException{
+        Map<String,String> ids=new HashMap<>();
+        for(String line:bundled("mobile/blobs.txt").split("\\s*\\r?\\n")){
+            String[] parts=line.split(" ");
+            if(parts.length==2&&WebAssets.accepts(key,parts[0]))ids.put(parts[0],parts[1]);
+        }
+        return ids;
+    }
+    private WebAssets checkSite(String user,String key,WebAssets previous)throws Exception{
+        String api="https://api.github.com/repos/"+user+"/Ledger/";
+        byte[] response=WebAssets.get(api+"contents/"+key+"?ref=main",1500000);
+        org.json.JSONArray list=new org.json.JSONArray(new String(response,StandardCharsets.UTF_8));
+        if(list.length()>=1000)throw new IOException("incomplete directory");
+        Map<String,String> ids=new HashMap<>();
+        for(int i=0;i<list.length();i++){
+            org.json.JSONObject entry=list.getJSONObject(i);
+            String name=entry.getString("path");
+            if(!WebAssets.accepts(key,name))continue;
+            if(!"file".equals(entry.getString("type"))||entry.has("target")||
+                ids.put(name,entry.getString("sha"))!=null)throw new IOException("unexpected file");
+        }
+        if(previous==null&&ids.equals(packagedIds(key)))return null;
+        if(previous!=null&&previous.revision.equals(WebAssets.fingerprint(ids)))return previous;
+        WebAssets value=WebAssets.sync(key,ids,previous,bundled("mobile/assets.txt"),bundled("mobile/adapter.js"),
+            (path,id)->WebAssets.get("https://raw.githubusercontent.com/"+user+"/Ledger/main/"+path,3000000));
+        saveCache(user,key,value);
+        return value;
+    }
+    private void updateIcon(){
+        if(refreshAll!=null){
+            refreshAll.setText(checking?"刷新中…":"刷新全部");
+            refreshAll.setEnabled(!checking);
+        }
+        if(refreshStatus!=null){
+            refreshStatus.setText(checking?(refreshScope<0?"正在检查五个账本的网页…":"正在检查"+NAMES[refreshScope]+"…"):
+                lastResult.isEmpty()?"我的账本":lastResult);
+        }
+        if(refresh==null)return;
+        refresh.clearAnimation();
+        refresh.setContentDescription(checking?"正在刷新网页":"刷新网页");
+        if(checking){
+            android.view.animation.RotateAnimation spin=new android.view.animation.RotateAnimation(0,360,1,.5f,1,.5f);
+            spin.setInterpolator(new android.view.animation.LinearInterpolator());
+            spin.setDuration(860);spin.setRepeatCount(-1);refresh.startAnimation(spin);
+        }
+    }
+    private void versionInfo(){
+        if(checking||web==null)return;
+        WebAssets latest=currentSite();
+        AlertDialog.Builder info=new AlertDialog.Builder(this).setTitle(NAMES[page]+" · 网页版本")
+            .setMessage((latest==null?"APK 内置网页":"缓存版本 "+latest.revision.substring(0,7))+
+              (owner.isEmpty()?"":"\n来源 "+owner+"/Ledger · main")+
+              "\n\n刷新和恢复仅影响当前账本。仅使用可信仓库，网页代码可访问对应账本的本地数据。")
+            .setNegativeButton("关闭",null);
+        if(latest!=null)info.setNeutralButton("恢复内置网页",(d,w)->{
+            cache(owner,KEYS[page]).delete();sites.remove(KEYS[page]);
+            reloadPages(web,"已恢复内置网页");
+        });
+        info.show();
+    }
+    private void reloadPages(WebView target,String result){
+        if(target!=web||page<0||isDestroyed()){message(result+"，下次进入生效");return;}
+        target.evaluateJavascript("!!(document.querySelector('dialog[open]')||window.__ledgerEdited||window.ledgerSaving?.())",value->{
+            if(target!=web||isDestroyed())return;
+            Runnable reload=()->{
+                if(target!=web||isDestroyed())return;
+                target.setWebViewClient(new LocalPages(origin,KEYS[page],owner,currentSite()));
+                target.reload();
+                message(result);
+            };
+            if("true".equals(value)){
+                new AlertDialog.Builder(this).setTitle("重新加载当前账本？")
+                    .setMessage("页面有编辑或同步活动。重新加载可能丢失未保存的输入。也可以稍后重新进入。")
+                    .setNegativeButton("稍后",null).setPositiveButton("重新加载",(d,w)->reload.run()).show();
+            }else reload.run();
+        });
+    }
+    private void refreshPages(boolean all){
+        if(checking||(!all&&web==null))return;
+        selectSource();
+        if(owner.isEmpty()){
+            if(all)message("请先设置 GitHub 仓库所有者");
+            else reloadPages(web,"已重新加载内置网页。设置 GitHub 所有者后可联网刷新");
+            return;
+        }
+        final int request=++generation,selected=page;
+        final String user=owner;
+        final WebView target=web;
+        final Map<String,WebAssets> before=new HashMap<>(sites);
+        refreshScope=selected;checking=true;updateIcon();
+        FETCH.execute(()->{
+            Map<String,WebAssets> changed=new HashMap<>();
+            List<String> failed=new ArrayList<>();
+            for(int i=0;i<KEYS.length;i++){
+                if(!all&&i!=selected)continue;
+                String key=KEYS[i];
+                try{
+                    WebAssets old=before.get(key);
+                    WebAssets next=checkSite(user,key,old);
+                    if(next!=old)changed.put(key,next);
+                }catch(Exception err){failed.add(NAMES[i]);}
+            }
+            runOnUiThread(()->{
+                if(request!=generation||isDestroyed())return;
+                sites.putAll(changed);checking=false;
+                if(all){
+                    String result=failed.isEmpty()&&changed.isEmpty()?"五个账本均已是最新":
+                        "已更新 "+changed.size()+" 个账本，"+(KEYS.length-changed.size()-failed.size())+" 个已是最新";
+                    if(!failed.isEmpty())result+="\n"+String.join("、",failed)+"检查失败，保留原版";
+                    if(page>=0&&changed.containsKey(KEYS[page]))result+="\n当前账本重新进入后生效";
+                    lastResult=result;
+                    updateIcon();
+                    if(page>=0)message(result);
+                }else{
+                    String result=failed.isEmpty()?NAMES[selected]+(changed.isEmpty()?"已是最新，已重新加载":"网页已更新"):
+                        NAMES[selected]+"检查失败，已重新加载本地网页";
+                    lastResult="";
+                    updateIcon();
+                    reloadPages(target,result);
+                }
+            });
+        });
+    }
+    private void configure(){
+        if(checking){message("请等待网页刷新完成");return;}
+        EditText name=new EditText(this);name.setSingleLine();name.setHint("GitHub 用户名或组织名");name.setText(owner);
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("连接自己的仓库")
+            .setMessage("只填仓库所有者，令牌在各账本中单独设置。请先同步当前空间的修改。")
+            .setView(name).setPositiveButton("保存",null).setNegativeButton("取消",null).show();
+        dialog.getButton(-1).setOnClickListener(v->{
+            String s=name.getText().toString().trim().toLowerCase(Locale.ROOT);
+            if(!s.matches("[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?")||s.contains("--")){
+                name.setError("请填写有效的 GitHub 用户名或组织名");return;
+            }
+            owner=s;getPreferences(0).edit().putString("owner",s).apply();dialog.dismiss();home();
+        });
+    }
+    private void open(int index){
+        selectSource();page=index;refreshAll=refreshStatus=null;root.removeAllViews();
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(Color.WHITE);
+        LinearLayout left=new LinearLayout(this);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+        left.addView(action(this instanceof TimePunch?"‹ 返回":"‹ 账本",COLORS[index],v->home()));
+        TextView title=text(NAMES[index],16,0xff172c29,true);
+        title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        left.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        bar.addView(left,new LinearLayout.LayoutParams(0,-1,1));
+        refresh=new ImageView(this);
+        refresh.setImageResource(R.drawable.refresh);refresh.setColorFilter(COLORS[index]);
+        refresh.setScaleType(ImageView.ScaleType.CENTER);refresh.setFocusable(true);
+        refresh.setOnClickListener(v->refreshPages(false));
+        refresh.setOnLongClickListener(v->{versionInfo();return true;});
+        bar.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(48)));updateIcon();
+        LinearLayout right=new LinearLayout(this);right.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        bar.addView(right,new LinearLayout.LayoutParams(0,-1,1));
+        root.addView(bar,new LinearLayout.LayoutParams(-1,dp(48)));
+        web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        // WebView timers are process-wide. The main task may already be stopped.
+        web.resumeTimers();
+        WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setSaveFormData(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.setWebChromeClient(new WebChromeClient());
+        String key=KEYS[index];
+        String space=getPreferences(0).getString("space:"+owner,null);
+        if(space==null){
+            space=UUID.randomUUID().toString();
+            getPreferences(0).edit().putString("space:"+owner,space).apply();
+        }
+        origin="https://"+key+"."+space+".appassets.androidplatform.net";
+        web.setWebViewClient(new LocalPages(origin,key,owner,currentSite()));
+        web.loadUrl(origin+"/"+key+"/index.html");
+    }
+    private final class LocalPages extends WebViewClient {
+        final String base,key,user;
+        final WebAssets version;
+        LocalPages(String base,String key,String user,WebAssets version){
+            this.base=base;this.key=key;this.user=user;this.version=version;
+        }
+        @Override public void onPageFinished(WebView view,String url){
+            if(view==web&&Ledger.this instanceof TimePunch&&(base+"/time/index.html").equals(url)){
+                ((TimePunch)Ledger.this).dispatchOnce(view);
+            }
+            if(view==web&&url.startsWith(base+"/"))view.evaluateJavascript(
+                "if(!window.__ledgerEditWatch){window.__ledgerEditWatch=true;document.addEventListener('input',()=>window.__ledgerEdited=true,true)}",null);
+        }
+        private WebResourceResponse deny(){
+            return new WebResourceResponse("text/plain","utf-8",403,"Blocked",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+        }
+        @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
+            Uri u=r.getUrl();
+            return !("https".equals(u.getScheme())&&base.equals("https://"+u.getAuthority())
+                &&("/"+key+"/index.html").equals(u.getPath()));
+        }
+        @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+            Uri u=r.getUrl();String host=u.getAuthority();
+            if(!"https".equals(u.getScheme()))return deny();
+            if(!r.isForMainFrame()&&!user.isEmpty()&&"api.github.com".equals(host)){
+                if("finance".equals(key)){
+                    String url=u.getPath().toLowerCase(Locale.ROOT);
+                    String repo="/repos/"+user+"/financeledger-data";
+                    if(!url.equals(repo)&&!url.startsWith(repo+"/")&&!url.equals("/graphql"))return deny();
+                }
+                return null;
+            }
+            if(!r.isForMainFrame()&&"finance".equals(key)&&"api.frankfurter.dev".equals(host)&&"GET".equals(r.getMethod()))return null;
+            String path=u.getPath();
+            if(!base.equals("https://"+host)||path==null||!path.matches("/"+key+"/[a-zA-Z0-9-]+[.](html|css|m?js|svg|webmanifest)"))return deny();
+            try{
+                String name=path.substring(1);
+                String s=version==null?bundled(name):version.page(name);
+                if(s==null)return deny();
+                if(Ledger.this instanceof TimePunch&&"time/app.mjs".equals(name))
+                    s+="\n"+bundled("mobile/punch.js");
+                s=s.replace("@@OWNER@@",user.isEmpty()?"local-only":user);
+                String type=path.endsWith(".html")?"text/html":path.endsWith(".css")?"text/css":path.endsWith(".svg")?"image/svg+xml":path.endsWith(".webmanifest")?"application/manifest+json":"text/javascript";
+                Map<String,String> headers=new HashMap<>();headers.put("Cache-Control","no-store");headers.put("Referrer-Policy","no-referrer");
+                headers.put("Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com https://api.frankfurter.dev; img-src 'self' blob: data:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'");
+                return new WebResourceResponse(type,"UTF-8",200,"OK",headers,new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)));
+            }catch(IOException e){return deny();}
+        }
+    }
+    private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    private boolean timersPaused;
+    private static int startedLedgers;
+    @Override protected void onStop(){
+        super.onStop();
+        startedLedgers--;
+        if(web!=null&&!timersPaused){
+            web.onPause();timersPaused=true;
+            if(startedLedgers==0)web.pauseTimers();
+        }
+    }
+    private void resumeLedger(){
+        if(web!=null&&timersPaused){
+            web.resumeTimers();web.onResume();timersPaused=false;
+        }
+    }
+    @Override protected void onStart(){super.onStart();startedLedgers++;resumeLedger();}
+    private void release(){if(web!=null){resumeLedger();root.removeView(web);web.stopLoading();web.destroy();web=null;}}
+    @Override public void onBackPressed(){if(web!=null){if(web.canGoBack())web.goBack();else home();}else super.onBackPressed();}
+    @Override protected void onDestroy(){release();super.onDestroy();}
+}
