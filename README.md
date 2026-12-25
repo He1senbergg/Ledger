@@ -16,6 +16,12 @@ Android 10 及以上可在一个 App 里打开五个账本。首页可刷新全�
 
 ## 许可
 
-本仓库自有代码和 Android APK 采用[自定义 MIT-NC 非商业许可](LICENSE)。允许免费使用、修改及非商业分发，须保留版权、许可及免责条款。出售、付费服务、广告变现和商业产品集成等商业使用须事先取得相关版权人的书面许可。
+本仓库当前版本的自有代码和由此构建的 Android APK 采用 [MIT + No Capture License（MITNC-1.1）](LICENSE)，标识为 `LicenseRef-MITNC-1.1`。这是源码可见（Source Available）许可，区别于标准 MIT，未获 OSI 开源认证。
 
-这是源码可见（Source Available）许可，不是标准 MIT 或 OSI 认可的开源许可。[中文参考译本](LICENSE.zh-CN.md) · [第三方说明](THIRD_PARTY_NOTICES.md)
+符合条款且未被排除的使用者可以免费使用、修改、分发、再许可和销售作品。复制或分发时须保留版权声明、完整许可、SPDX 标识和适用的权利管理信息。受涵盖的衍生成果在再分发或再许可时仍受本许可约束。
+
+第 2 条按行为界定排除主体，涉及利用公开第三方作品训练通用或基础 AI 模型，同时对公众研究施加不对等限制或仅向特定群体开放前沿能力的情形。具体范围、安全港、独立用户使用第三方 AI 服务的条件及权利恢复规则见[英文正文](LICENSE)。
+
+已发布的 v0.14.0 APK 仍附带该版本的非商业许可。第三方材料遵循各自的许可。
+
+[中文参考译本](LICENSE.zh-CN.md) · [第三方说明](THIRD_PARTY_NOTICES.md) · [The Shop 上游版本](https://github.com/the-shop/mitnc/tree/v1.1)

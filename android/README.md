@@ -44,7 +44,7 @@ java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
 
 运行 `python android/build.py release`，生成 `android/local/Ledger-release.apk`。设置环境变量 `LEDGER_TEST_APK` 为这个文件的路径后，重新运行上述网页模拟测试和 WebTest。
 
-本项目采用[自定义 MIT-NC 非商业许可](../LICENSE)。APK 的 assets/mobile/ 内含英文许可、中文参考译本及第三方说明。
+本版源码及由此构建的 APK 采用 [MIT + No Capture License（MITNC-1.1）](../LICENSE)。符合许可条件的非排除主体可商用。APK 的 `assets/mobile/` 内含完整英文许可、中文参考译本及第三方说明，分发时须保留。历史发布包的许可见各版本随附文件。
 
 ## 发布前检查
 
