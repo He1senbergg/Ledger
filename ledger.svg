@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <title>Ledger</title>
+  <rect width="100" height="100" rx="24" fill="#103F36"/>
+  <path fill="#FFFCED" d="M21 31Q21 26 26 23.5L39 17V61Q39 68 46 68H83L76 82H38Q21 82 21 65Z"/>
+  <path fill="#D5F479" d="M47 38Q47 31 54 27.5L75 17V41Q75 48 68 51.5L47 62Z"/>
+</svg>
