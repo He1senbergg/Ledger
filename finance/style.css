@@ -577,3 +577,21 @@ button.lab-help-trigger:hover,button.lab-help-trigger:active,button.lab-help-inv
 #projectsView .candidate-pagination>button:disabled{cursor:default}
 #projectsView .candidate-exclude-toggle{flex-direction:row;align-items:center;align-self:flex-start;gap:7px;padding-inline:10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
 #projectsView .candidate-exclude-toggle>input{margin:0;accent-color:var(--primary-color)}
+
+/* Narrow investment category cards: optional one-card-at-a-time layout. */
+.investment-cards.category-carousel-capable{touch-action:manipulation}
+.investment-cards.category-carousel{
+ grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:100%;
+ gap:0;align-items:stretch;overflow:clip;touch-action:pan-y pinch-zoom;
+}
+.category-carousel>.investment-card{
+ transform:translateX(calc(-100% * var(--investment-page,0) + var(--investment-drag,0px)));
+ transition:transform 180ms ease-out;
+}
+.category-carousel.category-dragging>.investment-card{transition:none;user-select:none}
+.investment-card-dots{display:flex;justify-content:center;align-items:center;gap:6px;margin-top:12px;pointer-events:none}
+.investment-card-dots>span{display:block;width:6px;height:6px;border-radius:50%;background:#171717;opacity:.5}
+.investment-card-dots>.active{opacity:1}
+.investment-card-dots>.active:not(:first-child){margin-left:7px}
+.investment-card-dots>.active:not(:last-child){margin-right:7px}
+@media(prefers-reduced-motion:reduce){.category-carousel>.investment-card{transition:none}}

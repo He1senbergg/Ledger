@@ -1,3 +1,4 @@
+import {createInvestmentCarousel} from './investment-carousel.mjs';
 import {sampleRange,formatAmountAxis,formatPercentAxis} from './chart-metrics.mjs';
 import {paintValuationStatus} from './auto-valuation.mjs';
 import {valuationRows,productNames,productKey,platformName} from './products.mjs';
@@ -72,12 +73,14 @@ export function profitInlineNeighborhood(base,observed,{date,key,unit,from,to,as
 export function createInvestmentUI(ctx){
  const $=id=>document.getElementById(id),{escape:e}=ctx;const money=(...args)=>ctx.money(...args).replace(/,/g,'');let records=[],asOf='',result=null,selection=null,scrollLatest=true,curveKey='',points=[],busy=false,selectedAsOf=null,lastDefaultEnd='';
  const toggle=$('investmentCardsToggle'),cards=$('investmentCards'),summary=toggle.parentElement;
+ const categoryCarousel=createInvestmentCarousel(cards,summary,$('investmentCardDots'));
  let wideDefault=null;
  const desktopCategoryDefault=matchMedia('(min-width: 761px) and (hover: hover) and (pointer: fine)');
  function setCategoriesExpanded(expanded){
   toggle.setAttribute('aria-expanded',String(expanded));
   toggle.firstElementChild.textContent=expanded?'收起分类':'展开分类';
   cards.hidden=!expanded;
+  categoryCarousel.refresh();
  }
  function updateCategoryDefault(){
   const width=summary.getBoundingClientRect().width;
@@ -124,6 +127,7 @@ export function createInvestmentUI(ctx){
   updateCategoryDefault();
   updatePlatformDefault();
   cards.innerHTML=result.cards.map(c=>`<article class="investment-card"><h3>${c.name}</h3><strong class="investment-amount-text ${c.profit===null?'':c.profit>=0?'cash-in':'cash-out'}">${wrappedAmount(c.profit,true)}</strong><span>累计账面收益</span><dl><dt>累计买入本金</dt><dd>${amount(c.buys)}</dd><dt>卖出到账</dt><dd>${amount(c.sells)}</dd><dt>现金分红</dt><dd>${amount(c.distributed)}</dd><dt>当前持仓估值</dt><dd>${amount(c.value)}</dd><dt>占总资产</dt><dd>${share(c.value)}</dd><dt>剩余成本本金</dt><dd>${c.cost===null?'待补卖出本金':amount(c.cost)}</dd><dt>累计收益率</dt><dd>${c.roi===null?'—':(c.roi*100).toFixed(2)+'%'}</dd></dl><button type="button" class="secondary" data-quick-market="${c.asset}">＋ 记录${c.name}</button></article>`).join('');
+  categoryCarousel.refresh();
   $('investmentUnallocated').hidden=!result.unallocated;$('investmentUnallocated').textContent=`股票合计 ${money(result.unallocated)}：部分持仓缺少A股/美股拆分，仍完整计入整体。分项收益暂不完整；请更新平台拆分估值。`;
   const defaults=[['cn','博时'],['us','博时'],['us','支付宝'],['us','微众'],['bond','支付宝'],['gold','中行']],map=new Map(result.positions.map(p=>[p.key,p]));for(const [market,platform]of defaults)if(!map.has(positionKey(market,platform)))map.set(positionKey(market,platform),{market,platform,key:positionKey(market,platform),value:null,buys:0,sells:0,distributed:0,profit:null,lastValuation:null});
   const displayed=[...map.values()].filter(p=>p.platform!=='历史合并'&&(!result.productStart||!['cn','us'].includes(p.market)));
