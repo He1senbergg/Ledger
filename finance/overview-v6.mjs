@@ -12,6 +12,13 @@ const chartKinds = new Set([...fundKinds,...incomeKinds,'历史净额','国债�
 const monthPattern=/^\d{4}-(?:0[1-9]|1[0-2])$/;
 const cent=n=>Math.round(n*100);
 const sum=(rs,match)=>rs.reduce((s,r)=>s+(match(r)?cent(r.amount):0),0)/100;
+function investmentReturnReason(r){
+ const asset=r.investment?.asset;
+ if(asset==='gold')return r.investment?.action==='sell'?'黄金赎回':'黄金回款';
+ if(r.investment?.action==='dividend')return '投资分红';
+ if(asset==='fund')return '股票/基金回款';
+ return '投资回款';
+}
 
 export function bucketOverview(records,currency,unit='month',mode='all',chart=true) {
  const grouping=new Map();
@@ -35,7 +42,7 @@ export function bucketOverview(records,currency,unit='month',mode='all',chart=tr
   const legacy=rs.some(r=>r.kind==='历史净额');
   const hasReal=rs.some(relevant);
   const unresolved=[...ledgerMonths.values()].some(m=>m.legacy&&!m.classified);
-  return {key,month:key,...totals(rs,currency),fund:sum(rs,r=>fundKinds.has(r.kind)),bond:sum(rs,r=>r.kind==='国债支出'),legacy,unknownSplit:legacy&&(!hasReal||(unit==='year'&&unresolved))};
+  return {key,month:key,...totals(rs,currency),fund:sum(rs,r=>fundKinds.has(r.kind)),bond:sum(rs,r=>r.kind==='国债支出'),fundReturnReasons:[...new Set(rs.filter(r=>fundKinds.has(r.kind)&&r.amount<0).map(investmentReturnReason))],legacy,unknownSplit:legacy&&(!hasReal||(unit==='year'&&unresolved))};
  });
 }
 
@@ -52,8 +59,8 @@ const config = {
   {key:'legacyNet',label:'历史净额',color:'#8756a0',bar:'legacy'},
  ]},
  investment:{chart:'investmentChart',scroll:'investmentChartScroll',detail:'investmentDetail',label:'投资支出',mode:'line',baseSeries:[
-  {key:'fund',label:'投资',color:'#203f36',bar:'investment fund'},
-  {key:'bond',label:'国债',color:'#8e71b5',bar:'bond'},
+  {key:'fund',label:'投资净投入',color:'#203f36',bar:'investment fund'},
+  {key:'bond',label:'国债净投入',color:'#8e71b5',bar:'bond'},
  ]},
 };
 // The legacy net series belongs to the expense (left) axis: it is not
@@ -97,9 +104,9 @@ export function overviewLineScales(type,points,series){
 }
 
 const noteByMode = {
- independent:'投资和国债分别按各自最高绝对值缩放。国债最高柱略高于投资最高柱；柱高不代表两者金额比例。点击月份查看实际净投入（负值表示净赎回）。',
+ independent:'投资和国债分别按各自最高绝对值缩放。国债最高柱略高于投资最高柱；柱高不代表两者金额比例。点击月份查看实际净投入。',
  shared:'投资和国债采用同一金额刻度，柱高可直接比较。柱高显示绝对金额，净赎回仍以负额显示在详情中。',
- line:'投资（含股票/基金和黄金）与国债按所选时间单位汇总净投入，两条曲线使用独立金额刻度（投资左轴、国债右轴），零线对齐，曲线高度不代表两者金额比例。负值表示净赎回；只绘制有相关记录的期间，未拆分的历史期间不当作零。',
+ line:'投资（含股票/基金和黄金）与国债按所选时间单位汇总净投入，两条曲线使用独立金额刻度（投资左轴、国债右轴），零线对齐，曲线高度不代表两者金额比例。只绘制有相关记录的期间，未拆分的历史期间不当作零。',
 };
 
 export function createOverviewV6({$,money,escape,table}){
@@ -161,7 +168,11 @@ export function createOverviewV6({$,money,escape,table}){
  function summary(type,t){
   const f=x=>money(x,current.currency);
   const legacy=t.legacy?' / 历史净'+(t.legacyNet<0?'流入 ':'流出 ')+f(Math.abs(t.legacyNet)):'';
-  if(type==='investment')return t.key+'：'+(t.unknownSplit?'投资、国债未拆分':'投资净投入 '+f(t.fund)+' / 国债净投入 '+f(t.bond)+' / 合计 '+f(t.investment))+legacy;
+  if(type==='investment'){
+   const fundNote=t.fund<0?'（净收回'+(t.fundReturnReasons.length?'：'+t.fundReturnReasons.join('、'):'')+'）':'';
+   const bondNote=t.bond<0?'（净收回：国债回款）':'';
+   return t.key+'：'+(t.unknownSplit?'投资、国债未拆分':'投资净投入 '+f(t.fund)+fundNote+' / 国债净投入 '+f(t.bond)+bondNote+' / 合计 '+f(t.investment))+legacy;
+  }
   return t.key+'：'+(t.unknownSplit?'收入与支出未拆分':'收入 '+f(t.income)+' / 支出 '+f(t.expense)+' / 日常结余 '+f(t.income-t.expense)+(states[type].unit==='month'?' / 投资与国债净投入 '+f(t.investment):''))+legacy;
  }
  function select(type,key,toggle){
