@@ -32,10 +32,9 @@ export function dailyScales(rows,series){
  const scales=Object.fromEntries(bounds.map(b=>[b.key,axisStep(Math.max(above?b.above/above:0,below?b.below/below:0)||1)]));
  return {steps:axisSteps,below,scales};
 }
-const compactTick=n=>{
- const fmt=v=>Number(v.toFixed(2)).toString();
- return Math.abs(n)>=10000?fmt(n/10000)+'万':Math.abs(n)>=1000?fmt(n/1000)+'k':fmt(n);
-};
+const axisNumber=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+const largeAxisNumber=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
+const compactTick=n=>(Math.abs(n)>=100000?largeAxisNumber:axisNumber).format(n);
 export function createStatisticsUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let categoryResults=new Map,activeCategory=null,entryLimit=60;
@@ -44,8 +43,7 @@ export function createStatisticsUI(ctx){
  const choices=$('dailyChoices');
  choices.innerHTML=currencyKeys.map(c=>'<button type="button" data-currency="'+c+'" style="--series-color:'+currencyColors[c]+'">'+currencyNames[c]+'</button>').join('');
  choices.onclick=ev=>{const c=ev.target.closest('[data-currency]')?.dataset.currency;if(!c)return;customCurrencies=customCurrencies.includes(c)?customCurrencies.filter(k=>k!==c):currencyKeys.filter(k=>k===c||customCurrencies.includes(k));renderDaily();};
- let breakdownOpen=matchMedia('(min-width:720px)').matches;
- const wide=matchMedia('(min-width:720px)');wide.addEventListener('change',()=>{breakdownOpen=wide.matches;if($('statsCurrencyBreakdown'))$('statsCurrencyBreakdown').open=breakdownOpen;});
+ let breakdownOpen=false;
  $('dailyFilters').open=true;
  document.body.insertAdjacentHTML('beforeend',`<dialog id="expenseDetailDialog" aria-labelledby="expenseDetailTitle"><div class="dialog-head"><h2 id="expenseDetailTitle"></h2><button type="button" class="secondary" id="closeExpenseDetail" aria-label="关闭支出明细" autofocus>×</button></div><p class="muted small" id="expenseDetailScope"></p><p id="expenseDetailTotal"></p><div id="expenseDetailRows" class="expense-detail-scroll" tabindex="0" aria-label="支出流水"></div><button type="button" class="secondary" id="expenseDetailMore" hidden>显示更多流水</button></dialog>`);
  const expenseDialog=$('expenseDetailDialog');
@@ -75,11 +73,33 @@ export function createStatisticsUI(ctx){
  expenseDialog.addEventListener('close',()=>{activeCategory=null;$('expenseDetailRows').replaceChildren();});
  function donut(result,currency){
   if(result.positive<=0)return '<p class="empty">此区间没有正净额分类可绘图。退款净流入仍显示在下方。</p>';
-  const parts=result.groups.filter(g=>g.amount>0),radius=76,circ=2*Math.PI*radius;let offset=0,angle=-Math.PI/2;const labels=[];
-  const rings=parts.map(g=>{const length=g.share*circ,mid=angle+g.share*Math.PI;angle+=g.share*2*Math.PI;if(g.share>=.04&&labels.length<6)labels.push({g,mid,right:Math.cos(mid)>=0,y:145+Math.sin(mid)*115});const item=`<circle cx="190" cy="145" r="${radius}" fill="none" stroke="${g.color}" stroke-width="28" stroke-dasharray="${Math.max(.2,length-(parts.length===1?0:2))} ${circ-Math.max(.2,length-(parts.length===1?0:2))}" stroke-dashoffset="${-offset}" transform="rotate(-90 190 145)"><title>${e(g.tag)} · ${e(money(g.amount,currency))} · ${(g.share*100).toFixed(2)}%</title></circle>`;offset+=length;return item;}).join('');
-  for(const right of [false,true]){const side=labels.filter(l=>l.right===right).sort((a,b)=>a.y-b.y);side.forEach((l,i)=>l.y=Math.max(30,l.y,i?side[i-1].y+25:0));if(side.at(-1)?.y>265){const diff=side.at(-1).y-265;side.forEach(l=>l.y-=diff);}}
-  const total=money(result.positive,currency),font=Math.min(20,112/(total.length*.58));
-  return `<svg viewBox="0 0 380 290" class="tag-donut" role="img" aria-label="${e(currency)} 分类分布，4%以下小项隐藏外部标注">${rings}<text x="190" y="136" text-anchor="middle" class="donut-caption">${result.negative?'正净额合计':'区间合计'}</text><text x="190" y="161" text-anchor="middle" class="donut-total" style="font-size:${font}px">${e(total)}</text>${labels.map(({g,mid,right,y})=>`<polyline points="${190+Math.cos(mid)*92},${145+Math.sin(mid)*92} ${right?285:95},${y} ${right?374:6},${y}" stroke="${g.color}" fill="none"/><text x="${right?374:6}" y="${y-5}" text-anchor="${right?'end':'start'}" class="donut-label">${e(g.tag.length>9?g.tag.slice(0,8)+"…":g.tag)} ${(g.share*100).toFixed(1)}%</text>`).join('')}</svg>`;
+  const parts=result.groups.filter(g=>g.amount>0),width=460,radius=72,outer=86,gap=48;
+  const height=Math.max(280,36+Math.min(6,parts.length)*gap),cx=width/2,cy=height/2,circ=2*Math.PI*radius;
+  let offset=0,angle=-Math.PI/2;const labels=[];
+  const rings=parts.map(g=>{
+   const length=g.share*circ,mid=angle+g.share*Math.PI;angle+=g.share*2*Math.PI;
+   if(g.share>=.04&&labels.length<6){
+    const x=cx+Math.cos(mid)*(outer+2),y=cy+Math.sin(mid)*(outer+2);
+    labels.push({g,x,y,side:x<cx?-1:1});
+   }
+   const visible=Math.max(.2,length-(parts.length===1?0:2));
+   const item=`<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="${g.color}" stroke-width="28" stroke-dasharray="${visible} ${circ-visible}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"><title>${e(g.tag)} · ${e(money(g.amount,currency))} · ${(g.share*100).toFixed(2)}%</title></circle>`;
+   offset+=length;return item;
+  }).join('');
+  const callouts=[-1,1].flatMap(side=>{
+   const rows=labels.filter(l=>l.side===side).sort((a,b)=>a.y-b.y);
+   let next=42;
+   return rows.map(({g,x,y},i)=>{
+    const rowY=Math.max(next,Math.min(y,height-12-gap*(rows.length-1-i)));next=rowY+gap;
+    const end=side>0?width-9:9,anchor=side>0?'end':'start',edge=cx+side*(outer+6),elbow=cx+side*(outer+14);
+    const heading=g.tag+' '+(g.share*100).toFixed(2)+'%',amount=money(g.amount,currency);
+    const fit=(str,size)=>[...str].reduce((w,c)=>w+(/[\u4e00-\u9fff]/.test(c)?size:size*.6),0)>126?' textLength="126" lengthAdjust="spacingAndGlyphs"':'';
+    return `<polyline points="${x},${y} ${edge},${y} ${elbow},${rowY} ${end},${rowY}" stroke="${g.color}" stroke-width="1.5" fill="none"/><text x="${end}" y="${rowY-23}" text-anchor="${anchor}" class="donut-label-title"${fit(heading,14)}>${e(heading)}</text><text x="${end}" y="${rowY-6}" text-anchor="${anchor}" class="donut-label-amount"${fit(amount,13)}>${e(amount)}</text>`;
+   });
+  });
+  const total=money(result.positive,currency),font=Math.min(20,106/(total.length*.58));
+  return `<svg viewBox="0 0 ${width} ${height}" class="tag-donut" role="img" aria-label="${e(currency)} 分类分布，4%以下小项隐藏外部标注">${rings}<text x="${cx}" y="${cy-9}" text-anchor="middle" class="donut-caption">${result.negative?'正净额合计':'区间合计'}</text><text x="${cx}" y="${cy+16}" text-anchor="middle" class="donut-total" style="font-size:${font}px">${e(total)}</text>${callouts.join('')}</svg>`;
+
  }
  function render(records,meta,fx){
   if(!$('statsFrom').value)$('statsFrom').value=ctx.today().slice(0,7)+'-01';if(!$('statsTo').value)$('statsTo').value=ctx.today();
@@ -138,26 +158,27 @@ export function createStatisticsUI(ctx){
    return sides.map(side=>({id:c+'-'+side,c,side,days,name:(custom?currencyNames[c]+' · ':'')+axisNames[side],color:custom&&keys.length>1?customInks[side][c]:dailyColors[side],dash:custom&&dual&&side==='income'}));
   });
   const rows=shownRows=dailyRows(unit,scope,chartSeries);
-  legend.innerHTML=sides.map(side=>{
-   const items=chartSeries.filter(s=>s.side===side);
-   const heading=dual?axisNames[side]+'（'+(side==='expense'?'左轴':'右轴')+'）':axisNames[side];
-   return '<div class="daily-legend-group"><strong style="color:'+axisTextColors[side]+'">'+heading+'</strong>'+items.map(s=>'<span class="daily-legend-item" style="--legend-ink:'+s.color+'"><i aria-hidden="true" class="'+(s.dash?'dashed':'solid')+'"></i>'+e(custom?currencyNames[s.c]:currencyNames[mode])+'</span>').join('')+'</div>';
+  legend.innerHTML=chartSeries.map(s=>{
+   const label=axisNames[s.side]+' · '+currencyNames[s.c]+(dual?'（'+(s.side==='expense'?'左轴':'右轴')+'）':'');
+   return `<span class="daily-legend-item" style="color:${s.color}">${s.dash?'◌':'●'} ${e(label)}</span>`;
   }).join('');
   $('dailyScroll').parentElement.classList.toggle('dual-axis',dual);$('dailyAxisRight').hidden=!dual;
   if(!rows.length){$('dailyChart').innerHTML='<p class="muted">当前区间暂无可绘制的收支。</p>';$('dailyAxis').innerHTML='';$('dailyAxisRight').innerHTML='';return;}
-  const width=Math.max($('dailyScroll').clientWidth||320,rows.length*spacing+40),height=spacing<=12?278:spacing<=30?260:250,left=14,right=16,top=22,bottom=208;
+  const width=Math.max($('dailyScroll').clientWidth||320,rows.length*spacing+40),height=spacing<=12?325:spacing<=30?290:255,left=14,right=16,top=30,bottom=200;
   // Every currency on a given side shares that side's scale, including custom CNY comparisons.
   const scaleRows=rows.flatMap(r=>keys.map(c=>Object.fromEntries(sides.map(side=>[side,r[c+'-'+side]]))));
   const {steps,below,scales}=dailyScales(scaleRows,sides),levels=Array.from({length:steps+1},(_,i)=>i-below);
   const x=i=>rows.length===1?width/2:left+i*(width-left-right)/Math.max(1,rows.length-1);
   const levelY=n=>bottom-(n+below)/steps*(bottom-top),y=(v,key)=>levelY(v/scales[key]);
   const axis=(key,isRight)=>{
-   const ink=axisTextColors[key],x=isRight?6:axisWidth-6,lineX=isRight?2:axisWidth-2,anchor=isRight?'start':'end';
-   return `<svg width="${axisWidth}" height="${height}" aria-hidden="true"><text x="${x}" y="11" text-anchor="${anchor}" font-size="10" font-weight="700" fill="${ink}">${axisNames[key]} ${e(chartCurrency)}</text><path d="M${lineX} ${top}V${bottom}" stroke="${dailyColors[key]}" stroke-opacity=".48"/>${levels.map(n=>`<text x="${x}" y="${levelY(n)+4}" text-anchor="${anchor}" font-size="11" fill="${ink}">${compactTick(n*scales[key])}</text>`).join('')}</svg>`;
+   const ink=axisTextColors[key],x=isRight?5:axisWidth-5,anchor=isRight?'start':'end';
+   const unit=chartCurrency==='CNY'?'元':chartCurrency;
+   return `<svg width="${axisWidth}" height="${height}" aria-hidden="true"><text x="${x}" y="15" text-anchor="${anchor}" font-size="10" fill="${ink}">${axisNames[key]} · ${e(unit)}</text>${levels.map(n=>`<text x="${x}" y="${levelY(n)+4}" text-anchor="${anchor}" font-size="11" fill="${ink}"${n===0?' font-weight="700"':''}>${compactTick(n*scales[key])}</text>`).join('')}</svg>`;
+
   };
   $('dailyAxis').innerHTML=axis(sides[0],false);
   $('dailyAxisRight').innerHTML=dual?axis('income',true):'';
-  $('dailyChart').innerHTML=`<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="收支曲线，${e(chartCurrency)}"><g>${levels.map(n=>{const yy=levelY(n);return `<line x1="${left}" x2="${width-right}" y1="${yy}" y2="${yy}" stroke="${n===0?'#d4c8c3':'#e3e7df'}" ${n===0?'':'stroke-dasharray="3 4"'}/>`;}).join('')}</g>${chartSeries.map(s=>`<polyline points="${rows.map((d,i)=>x(i)+','+y(d[s.id],s.side)).join(' ')}" fill="none" stroke="${s.color}" stroke-width="2.5" ${s.dash?'stroke-dasharray="5 3"':''}/>`).join('')}${rows.map((d,i)=>`<g role="button" tabindex="0" aria-pressed="false" data-daily-date="${d.date}" aria-label="${d.date} ${chartSeries.map(s=>e(s.name+' '+money(d[s.id],chartCurrency))).join('，')}"><rect x="${x(i)-Math.min(spacing/2,26)}" y="${top}" width="${Math.min(spacing,52)}" height="${bottom-top}" fill="transparent"/>${chartSeries.map(s=>`<circle cx="${x(i)}" cy="${y(d[s.id],s.side)}" r="3.5" fill="${s.color}"/>`).join('')}<text x="${x(i)}" y="${spacing<=30?height-8:235}" text-anchor="${spacing<=30?'start':'middle'}" ${spacing<=30?'transform="rotate('+(spacing<=12?-90:-50)+' '+x(i)+' '+(height-8)+')"':''} fill="#849080" font-size="11">${unit==='day'?d.date.slice(5):d.date}</text></g>`).join('')}</svg>`;
+  $('dailyChart').innerHTML=`<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="收支曲线，${e(chartCurrency)}"><g>${levels.map(n=>{const yy=levelY(n);return `<line x1="0" x2="${width}" y1="${yy}" y2="${yy}" stroke="${n===0?'#a68d86':'#e6ddda'}" stroke-width="${n===0?1.4:1}"/>`;}).join('')}</g>${chartSeries.map(s=>`<polyline points="${rows.map((d,i)=>x(i)+','+y(d[s.id],s.side)).join(' ')}" fill="none" stroke="${s.color}" stroke-width="2.5" ${s.dash?'stroke-dasharray="5 3"':''}/>`).join('')}${rows.map((d,i)=>`<g role="button" tabindex="0" aria-pressed="false" data-daily-date="${d.date}" aria-label="${d.date} ${chartSeries.map(s=>e(s.name+' '+money(d[s.id],chartCurrency))).join('，')}"><rect x="${x(i)-Math.min(spacing/2,26)}" y="${top}" width="${Math.min(spacing,52)}" height="${bottom-top}" fill="transparent"/>${chartSeries.map(s=>`<circle cx="${x(i)}" cy="${y(d[s.id],s.side)}" r="3.5" fill="${s.color}"/>`).join('')}<text x="${x(i)}" y="${spacing<=30?height-8:235}" text-anchor="${spacing<=30?'start':'middle'}" ${spacing<=30?'transform="rotate('+(spacing<=12?-90:-50)+' '+x(i)+' '+(height-8)+')"':''} fill="#826e69" font-size="11">${unit==='day'?d.date.slice(5):d.date}</text></g>`).join('')}</svg>`;
   if(latest)requestAnimationFrame(()=>{$('dailyScroll').scrollLeft=$('dailyScroll').scrollWidth;});
  }
  function clearDay(){selection=null;$('dailyDetail').hidden=true;const old=$('dailyChart').querySelector('.daily-selected');if(old){old.classList.remove('daily-selected');old.setAttribute('aria-pressed','false');}}

@@ -70,7 +70,7 @@ export function profitInlineNeighborhood(base,observed,{date,key,unit,from,to,as
  return [...other.filter(r=>r.d<start).map(r=>r.p),...local,...other.filter(r=>r.d>end).map(r=>r.p)];
 }
 export function createInvestmentUI(ctx){
- const $=id=>document.getElementById(id),{escape:e,money}=ctx;let records=[],asOf='',result=null,selection=null,scrollLatest=true,curveKey='',points=[],busy=false,selectedAsOf=null,lastDefaultEnd='';
+ const $=id=>document.getElementById(id),{escape:e}=ctx;const money=(...args)=>ctx.money(...args).replace(/,/g,'');let records=[],asOf='',result=null,selection=null,scrollLatest=true,curveKey='',points=[],busy=false,selectedAsOf=null,lastDefaultEnd='';
  const toggle=$('investmentCardsToggle'),cards=$('investmentCards'),summary=toggle.parentElement;
  let wideDefault=null;
  const desktopCategoryDefault=matchMedia('(min-width: 761px) and (hover: hover) and (pointer: fine)');
@@ -110,14 +110,20 @@ export function createInvestmentUI(ctx){
  }
  new ResizeObserver(updatePlatformDefault).observe(platformHeading);
  const amount=n=>n===null?'待补拆分估值':e(money(n));
+ // Keep the currency prefix and first digit together; each remaining digit
+ // may wrap independently, filling the available width before moving down.
+ const wrappedAmount=(n,signed=false)=>n===null?'待补拆分估值':
+  ((signed&&n>=0?'+':'')+String(money(n))).match(/^[^\d]*\d|./gu)
+   .map(chunk=>`<bdi class="investment-amount-chunk">${e(chunk)}</bdi>`).join('<wbr>');
+
  function openAction(market,platform,action,product){if(action==='valuation'&&['cn','us'].includes(market)){openSplit(market,platform,null,product);return;}ctx.openInvestment({market,platform,action,product});}
  function render(rs,date){date=selectedAsOf||date;if(date>ctx.today())date=ctx.today();$('investmentDate').max=ctx.today();$('investmentDate').value=date;records=rs;asOf=date;const source=ctx.currentEstimate?.(date);result=source?.portfolio??portfolio(rs,date);refreshOpenSplit();const s=result.overall,total=ctx.assetTotal(date);
   const share=value=>Number.isFinite(total)&&total>0&&Number.isFinite(value)?(value/total*100).toFixed(2)+'%':'—';
   $('investmentAsOf').textContent=`截至 ${date} · 以账本持仓估值计算，不是实时行情；买卖不更新持仓市值；尚未录入新估值时沿用上次记录。占总资产按同日账户余额折合人民币计算。`;
-  $('investmentOverall').innerHTML=`<div><span>整体累计收益率</span><strong>${s.roi===null?'—':(s.roi*100).toFixed(2)+'%'}</strong></div><div><span class="lab-help-caption">累计收益<button type="button" class="lab-help-trigger lab-help-inverse" data-lab-help="labHelpOverallProfit" data-lab-help-title="累计收益统计口径" aria-label="累计收益统计口径" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></span><strong>${s.profit>=0?'+':''}${amount(s.profit)}</strong></div><div><span class="lab-help-caption">累计买入本金<button type="button" class="lab-help-trigger lab-help-inverse" data-lab-help="labHelpCapital" data-lab-help-title="成本本金怎么维护？" aria-label="成本本金怎么维护？说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></span><strong>${amount(s.buys)}</strong></div><div><span>当前持仓估值</span><strong>${amount(s.value)}</strong></div>`;
+  $('investmentOverall').innerHTML=`<div><span>整体累计收益率</span><strong>${s.roi===null?'—':(s.roi*100).toFixed(2)+'%'}</strong></div><div><span class="lab-help-caption">累计收益<button type="button" class="lab-help-trigger lab-help-inverse" data-lab-help="labHelpOverallProfit" data-lab-help-title="累计收益统计口径" aria-label="累计收益统计口径" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></span><strong class="investment-amount-text">${wrappedAmount(s.profit,true)}</strong></div><div><span class="lab-help-caption">累计买入本金<button type="button" class="lab-help-trigger lab-help-inverse" data-lab-help="labHelpCapital" data-lab-help-title="成本本金怎么维护？" aria-label="成本本金怎么维护？说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></span><strong class="investment-amount-text">${wrappedAmount(s.buys)}</strong></div><div><span>当前持仓估值</span><strong class="investment-amount-text">${wrappedAmount(s.value)}</strong></div>`;
   updateCategoryDefault();
   updatePlatformDefault();
-  cards.innerHTML=result.cards.map(c=>`<article class="investment-card"><h3>${c.name}</h3><strong class="${c.profit===null?'':c.profit>=0?'cash-in':'cash-out'}">${c.profit!==null&&c.profit>=0?'+':''}${amount(c.profit)}</strong><span>累计账面收益</span><dl><dt>累计买入本金</dt><dd>${amount(c.buys)}</dd><dt>卖出到账</dt><dd>${amount(c.sells)}</dd><dt>现金分红</dt><dd>${amount(c.distributed)}</dd><dt>当前持仓估值</dt><dd>${amount(c.value)}</dd><dt>占总资产</dt><dd>${share(c.value)}</dd><dt>剩余成本本金</dt><dd>${c.cost===null?'待补卖出本金':amount(c.cost)}</dd><dt>累计收益率</dt><dd>${c.roi===null?'—':(c.roi*100).toFixed(2)+'%'}</dd></dl><button type="button" class="secondary" data-quick-market="${c.asset}">＋ 记录${c.name}</button></article>`).join('');
+  cards.innerHTML=result.cards.map(c=>`<article class="investment-card"><h3>${c.name}</h3><strong class="investment-amount-text ${c.profit===null?'':c.profit>=0?'cash-in':'cash-out'}">${wrappedAmount(c.profit,true)}</strong><span>累计账面收益</span><dl><dt>累计买入本金</dt><dd>${amount(c.buys)}</dd><dt>卖出到账</dt><dd>${amount(c.sells)}</dd><dt>现金分红</dt><dd>${amount(c.distributed)}</dd><dt>当前持仓估值</dt><dd>${amount(c.value)}</dd><dt>占总资产</dt><dd>${share(c.value)}</dd><dt>剩余成本本金</dt><dd>${c.cost===null?'待补卖出本金':amount(c.cost)}</dd><dt>累计收益率</dt><dd>${c.roi===null?'—':(c.roi*100).toFixed(2)+'%'}</dd></dl><button type="button" class="secondary" data-quick-market="${c.asset}">＋ 记录${c.name}</button></article>`).join('');
   $('investmentUnallocated').hidden=!result.unallocated;$('investmentUnallocated').textContent=`股票合计 ${money(result.unallocated)}：部分持仓缺少A股/美股拆分，仍完整计入整体。分项收益暂不完整；请更新平台拆分估值。`;
   const defaults=[['cn','博时'],['us','博时'],['us','支付宝'],['us','微众'],['bond','支付宝'],['gold','中行']],map=new Map(result.positions.map(p=>[p.key,p]));for(const [market,platform]of defaults)if(!map.has(positionKey(market,platform)))map.set(positionKey(market,platform),{market,platform,key:positionKey(market,platform),value:null,buys:0,sells:0,distributed:0,profit:null,lastValuation:null});
   const displayed=[...map.values()].filter(p=>p.platform!=='历史合并'&&(!result.productStart||!['cn','us'].includes(p.market)));
@@ -208,7 +214,7 @@ export function createInvestmentUI(ctx){
   }
   return { 'awaiting-valuation':'待估值', 'not-started':'尚无投资记录', 'no-observation':'本期无估值记录' }[p.states?.[key]]||'待补拆分估值';
  };
- const axisLabel=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3});
+ const axisLabel=new Intl.NumberFormat('zh-CN',{useGrouping:false,maximumFractionDigits:3});
  const largeAxisLabel=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
  function renderCurve(){
   plotGeometry=null;

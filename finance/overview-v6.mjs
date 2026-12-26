@@ -1,5 +1,8 @@
 
 import {totals} from './core.mjs';
+import {profitScale} from './investment-ui.mjs';
+const axisLabel=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3});
+const largeAxisLabel=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
 
 const start = '2025-06';
 const byUnit = {year:4,month:7,day:10};
@@ -44,14 +47,14 @@ export function rangeOverview(data,from,to) {
 
 const titleCase = type=>type==='income'?'Income':'Investment';
 const config = {
- income:{chart:'chart',scroll:'incomeChartScroll',detail:'chartDetail',label:'每月收支',mode:'bar',baseSeries:[
-  {key:'income',label:'收入',color:'#b06855',bar:''},
-  {key:'expense',label:'日常支出',color:'#754036',bar:'out'},
+ income:{chart:'chart',scroll:'incomeChartScroll',detail:'chartDetail',label:'每月收支',mode:'line',baseSeries:[
+  {key:'income',label:'收入',color:'#238052',bar:''},
+  {key:'expense',label:'日常支出',color:'#e95f64',bar:'out'},
   {key:'legacyNet',label:'历史净额',color:'#8756a0',bar:'legacy'},
  ]},
- investment:{chart:'investmentChart',scroll:'investmentChartScroll',detail:'investmentDetail',label:'投资与国债投入',mode:'independent',baseSeries:[
-  {key:'fund',label:'投资净投入',color:'#8c4b3d',bar:'investment fund'},
-  {key:'bond',label:'国债净投入',color:'#b47a39',bar:'bond'},
+ investment:{chart:'investmentChart',scroll:'investmentChartScroll',detail:'investmentDetail',label:'投资与国债支出',mode:'line',baseSeries:[
+  {key:'fund',label:'投资净投入',color:'#203f36',bar:'investment fund'},
+  {key:'bond',label:'国债净投入',color:'#8e71b5',bar:'bond'},
  ]},
 };
 const noteByMode = {
@@ -68,13 +71,18 @@ export function createOverviewV6({$,money,escape,table}){
  function createControls(type){
   const id=prefix(type), c=config[type];
   if(!$(id+'Mode')){
-   const row=document.createElement('div');row.className='lab-overview-mode-row';
+   const row=document.createElement('div');row.className='lab-overview-mode-row is-line';
    row.innerHTML='<label>图形<select id="'+id+'Mode">'+(type==='income'
-    ?'<option value="bar">柱形图</option><option value="line">折线图</option>'
-    :'<option value="independent">柱形图（独立比例）</option><option value="shared">柱形图（同一比例）</option><option value="line">折线图</option>')+'</select></label>'+
+    ?'<option value="bar">柱形图</option><option value="line" selected>折线图</option>'
+    :'<option value="independent">柱形图（独立比例）</option><option value="shared">柱形图（同一比例）</option><option value="line" selected>折线图</option>')+'</select></label>'+
     '<div id="'+id+'LineOptions" class="lab-overview-line-options" hidden><label>时间单位<select id="'+id+'Unit"><option value="year">年</option><option value="month" selected>月</option><option value="day">日</option></select></label>'+
     '<label>点间距<select id="'+id+'Spacing"><option value="110">宽松</option><option value="55" selected>标准</option><option value="30">紧凑（斜排）</option><option value="12">密集（竖排）</option></select></label></div>';
    $(c.scroll).before(row);
+   const plot=document.createElement('div');plot.className='profit-plot overview-month-plot';
+   const axis=document.createElement('div');axis.className='profit-axis';axis.id=id+'Axis';axis.setAttribute('aria-hidden','true');
+   $(c.scroll).before(plot);plot.append(axis,$(c.scroll));
+   const legend=document.querySelector(type==='income'?'#overviewView .chart-legend':'.investment-legend');
+   legend.id=id+'Legend';row.after(legend);
   }
   for(const key of ['Mode','Unit','Spacing'])$(id+key).addEventListener('change',()=>renderChart(type));
   $(c.chart).addEventListener('click',ev=>{const p=ev.target.closest('[data-month]');if(p)select(type,p.dataset.month,true);});
@@ -151,21 +159,23 @@ export function createOverviewV6({$,money,escape,table}){
    '<span>'+t.key+'</span></div>').join('');
  }
  function lineGraph(type,d,host,scroll,series){
-  const p=d.points,s=d.spacing,width=Math.max(scroll.clientWidth||320,100+Math.max(1,p.length-1)*s),
-   height=s<25?300:s<50?270:240,pad=50,yMin=22,yMax=175;
-  const values=p.flatMap(t=>series.map(o=>value(t,o.key)).filter(n=>n!==null)),min=Math.min(0,...values),max=Math.max(1,...values);
-  const x=i=>p.length===1?width/2:pad+i*(width-2*pad)/Math.max(1,p.length-1),y=n=>yMax-(n-min)/(max-min)*(yMax-yMin);
+  const p=d.points,s=d.spacing,width=Math.max(scroll.clientWidth||320,80+Math.max(0,p.length-1)*s),
+   height=s<25?325:s<50?290:255,pad=40;
+  const values=p.flatMap(t=>series.map(o=>value(t,o.key)).filter(Number.isFinite));
+  const {min,max,ticks}=profitScale(values);
+  const x=i=>p.length===1?width/2:pad+i*(width-2*pad)/Math.max(1,p.length-1),y=n=>200-(n-min)/(max-min)*170;
+  $(prefix(type)+'Axis').innerHTML=values.length?`<span class="profit-axis-unit">${current.currency==='CNY'?'元':escape(current.currency)}</span>${ticks.map(v=>`<span style="--axis-y:${y(v)}px"${v===0?' class="profit-axis-zero"':''}>${(Math.abs(v)>=100000?largeAxisLabel:axisLabel).format(v)}</span>`).join('')}`:'';
   const paths=series.map(o=>{
    const fragments=[];let parts=[];
    const flush=()=>{if(parts.length>1)fragments.push(parts.join(' '));parts=[];};
    p.forEach((t,i)=>{const n=value(t,o.key);if(n===null)flush();else parts.push(x(i)+','+y(n));});flush();
-   return fragments.map(points=>'<polyline points="'+points+'" fill="none" stroke="'+o.color+'" stroke-width="2.25" '+(o.key==='legacyNet'?'stroke-dasharray="5 4"':'')+'/>').join('');
+   return fragments.map(points=>'<polyline points="'+points+'" fill="none" stroke="'+o.color+'" stroke-width="2.5" '+(o.key==='legacyNet'?'stroke-dasharray="5 4"':'')+'/>').join('');
   }).join('');
-  const step=p.length===1?width:Math.max(12,(width-2*pad)/(p.length-1)), labelY=207;
-  const ticks=[...new Set([min,0,max])].map(v=>'<line x1="'+pad+'" x2="'+(width-pad)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="'+(v===0?'#b9a69b':'#e7dbd3')+'"/>').join('');
+  const step=p.length===1?width:Math.max(12,(width-2*pad)/(p.length-1)), labelY=229;
+  const grid=values.length?ticks.map(v=>'<line x1="0" x2="'+width+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="'+(v===0?'#a68d86':'#e6ddda')+'" stroke-width="'+(v===0?1.4:1)+'"/>').join(''):'';
   host.classList.remove('chart');host.classList.add('lab-overview-line');host.style.width=width+'px';host.style.minWidth='';
-  host.innerHTML='<svg width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="group" aria-label="'+config[type].label+'折线图">'+ticks+paths+p.map((t,i)=>
-   '<g tabindex="0" role="button" data-month="'+t.key+'" aria-expanded="false" aria-label="'+escape(summary(type,t))+'"><rect class="lab-overview-point-hit" x="'+(x(i)-step/2)+'" y="13" width="'+step+'" height="181" fill="transparent"/>'+
+  host.innerHTML='<svg width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="group" aria-label="'+config[type].label+'折线图">'+grid+paths+p.map((t,i)=>
+   '<g tabindex="0" role="button" data-month="'+t.key+'" aria-expanded="false" aria-label="'+escape(summary(type,t))+'"><rect class="lab-overview-point-hit" x="'+(x(i)-step/2)+'" y="15" width="'+step+'" height="195" fill="transparent"/>'+
    series.map(o=>{const v=value(t,o.key);return v===null?'':'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(s<25?2.5:4)+'" fill="'+o.color+'"/>';}).join('')+
    '<text x="'+x(i)+'" y="'+labelY+'" text-anchor="'+(s<50?'end':'middle')+'" '+(s<50?'transform="rotate('+(s<25?-90:-50)+' '+x(i)+' '+labelY+')"':'')+'>'+t.key+'</text></g>').join('')+'</svg>';
  }
@@ -181,12 +191,16 @@ export function createOverviewV6({$,money,escape,table}){
   d.mode=nextMode;d.unit=nextUnit;d.spacing=spacing;d.points=bucketOverview(current.records,current.currency,nextUnit,line?(type==='investment'?'invest':'income'):'all',line);
   if(!line)d.points=d.points.filter(p=>p.key>=start);
   $(id+'LineOptions').hidden=!line;
+  $(id+'Mode').closest('.lab-overview-mode-row').classList.toggle('is-line',line);
   const series=seriesFor(type,d.points,line);
+  const plot=scroll.parentElement, axis=$(id+'Axis'),legend=$(id+'Legend');
+  const withAxis=line&&d.points.some(t=>series.some(s=>Number.isFinite(value(t,s.key))));
+  plot.classList.toggle('with-profit-axis',withAxis);if(!withAxis)axis.replaceChildren();
+  const barColors={income:'#dfb4a8',expense:'#98594c',legacyNet:'#a47ab8',fund:'#202020',bond:'#7950a6'};
+  legend.innerHTML=series.map(s=>`<span style="color:${line?s.color:barColors[s.key]}">● ${escape(s.label)}${s.key==='bond'&&d.mode==='independent'?'（独立比例）':''}</span>`).join('');
   if(type==='investment'){
    const note=$('monthInvestmentScaleNote')||document.querySelector('#labHelpInvestInputs p');
-   const legend=$('monthInvestmentBondLegend')||document.querySelector('.investment-legend span:last-child');
    if(note)note.textContent=noteByMode[d.mode];
-   if(legend)legend.textContent='● 国债'+(d.mode==='independent'?'（独立比例绘图）':'');
   }else $('chartRange').textContent=start+' 起 · '+d.points.length+' 个有记录的'+unitNames[d.unit]+'度区间 · 左侧较早，右侧最新 · 点击查看金额';
   if(d.points.length){
    if(line)lineGraph(type,d,host,scroll,series);
@@ -201,7 +215,10 @@ export function createOverviewV6({$,money,escape,table}){
   scroll.scrollLeft=latest||i<0?scroll.scrollWidth:d.positions[i]-anchor.offset;
   select(type,d.selection[d.unit],false);
  }
- for(const type of Object.keys(config))createControls(type);
+ for(const type of Object.keys(config)){
+  createControls(type);let lastWidth=0,frame;const plot=$(config[type].scroll).parentElement;
+  new ResizeObserver(()=>{const width=plot.clientWidth;if(!width||width===lastWidth)return;lastWidth=width;cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(states[type].mode==='line')renderChart(type);});}).observe(plot);
+ }
  document.addEventListener('click',ev=>{
   const target=ev.target;
   if(!(target instanceof Element)||$('overviewView').hidden||

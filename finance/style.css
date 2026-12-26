@@ -483,3 +483,78 @@ button.category-stat .category-amount::after{content:' ›';color:var(--muted,#6
 #dailyChoices button[aria-pressed="true"]::before{content:"✓";border-color:var(--series-color);background:var(--series-color)}
 #dailyCurrencyNote{margin:3px 0 8px}
 @media(max-width:375px){#dailyFilters>.daily-inline-filters{gap:8px 3px}#dailyFilters>.daily-inline-filters>label{font-size:11px}#dailyFilters>.daily-inline-filters>label select{padding-inline:3px 3px;font-size:11px}}
+
+/* Finance charts share the cumulative-return chart's quiet grid, labels and legend. */
+.tag-donut{max-height:410px;max-width:640px}
+.tag-distribution>div:first-child{max-width:640px}
+.donut-label-title{font-size:14px;font-weight:600;fill:currentColor}
+.donut-label-amount{font-size:13px;font-weight:400;fill:currentColor;font-variant-numeric:tabular-nums}
+#dailyLegend{gap:8px 16px;font-size:11px;margin:12px 0}
+#dailyLegend .daily-legend-item{font-size:11px;gap:0;white-space:nowrap}
+.daily-axis{height:auto;background:transparent}
+.daily-axis svg{display:block;overflow:visible}
+.overview-month-plot>.chart-scroll{min-width:0;margin-top:0}
+.overview-month-plot .lab-overview-line{margin:0}
+.overview-month-plot .lab-overview-line text{fill:#826e69}
+.lab-overview-mode-row + .chart-legend{margin:10px 0 2px}
+.overview-month-plot:not(.with-profit-axis)>.profit-axis{display:none}
+
+/* Align every inline help glyph with the title's text, not its baseline. */
+:is(h2,h3,h4):has(> .lab-help-trigger){display:flex;align-items:center;gap:3px}
+:is(h2,h3,h4)>.lab-help-trigger{flex:0 0 32px;margin:0}
+button.lab-help-trigger:hover,button.lab-help-trigger:active,button.lab-help-inverse:hover,button.lab-help-inverse:active{background:transparent}
+
+/* Keep daily chart filters compact at desktop widths instead of stretching
+   across the entire plot; keep the existing phone-specific four-up layout. */
+@media(min-width:761px){
+ #dailyFilters>.daily-inline-filters{grid-template-columns:minmax(0,86px) minmax(0,108px) minmax(0,70px) minmax(0,156px);gap:10px 12px;justify-content:start;max-width:456px}
+ #dailyFilters>.daily-inline-filters>label select{padding-inline:10px 5px}
+}
+/* Align the reset button with the date and search fields themselves. */
+#investmentEventsBody .investment-event-filters{align-items:end}
+#investmentEventsBody .investment-event-filters>label,
+#investmentEventsBody .investment-event-filters>#investmentEventReset{margin:0}
+#investmentEventsBody .investment-event-filters>label>input,
+#investmentEventsBody .investment-event-filters>#investmentEventReset{height:42px;min-height:42px;box-sizing:border-box}
+/* Match the date widths of the cumulative-return filters at the same
+   available panel width. On wide panels, the reference has 5 tracks and
+   four 12px gutters (total fractional weights 5.1; the 200px final-track
+   floor binds from 820px to 864px). */
+#investmentEventsDisclosure{container:investment-events-panel / inline-size}
+#investmentEventsBody .investment-event-filters{
+ grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 6px
+}
+#investmentEventsBody .investment-event-filters>label:nth-child(-n+2){
+ width:calc(100% - 9px);max-width:205px;justify-self:start
+}
+#investmentEventsBody .investment-event-filters>.investment-event-search{grid-column:auto}
+#investmentEventsBody .investment-event-filters>#investmentEventReset{
+ justify-self:start;width:max-content;max-width:100%;white-space:nowrap
+}
+@container investment-events-panel (min-width:820px){
+ #investmentEventsBody .investment-event-filters{
+  --event-date-width:max(140px,min(calc((100% - 48px) / 5.1),calc((100% - 248px) / 3.85)));
+  grid-template-columns:var(--event-date-width) var(--event-date-width) minmax(0,1fr) max-content;
+  gap:10px 12px
+ }
+ #investmentEventsBody .investment-event-filters>label:nth-child(-n+2){width:100%;max-width:none}
+}
+
+/* Keep sign, currency and the first digit together; fill each line
+   with as many remaining digits as its existing width allows. */
+#investmentOverall strong.investment-amount-text,
+.investment-card strong.investment-amount-text{overflow-wrap:normal;word-break:normal;white-space:normal}
+.investment-amount-chunk{white-space:nowrap;unicode-bidi:isolate}
+/* Don't size a line-mode select by the hidden, longer bar-mode options. */
+.lab-overview-mode-row.is-line{
+ display:grid;grid-template-columns:minmax(0,100px) minmax(0,70px) minmax(0,126px);
+ gap:8px;max-width:312px;align-items:end
+}
+.lab-overview-mode-row.is-line .lab-overview-line-options{display:contents}
+.lab-overview-mode-row.is-line label{min-width:0;margin-bottom:0}
+.lab-overview-mode-row.is-line select{width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
+.lab-overview-mode-row:not(.is-line)>label{width:max-content;max-width:100%;margin-bottom:0}
+@media(max-width:420px){
+ .lab-overview-mode-row.is-line{gap:6px;max-width:308px;grid-template-columns:minmax(0,96px) minmax(0,70px) minmax(0,130px)}
+ .lab-overview-mode-row.is-line select{padding-inline:7px 3px}
+}
