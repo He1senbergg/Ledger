@@ -569,8 +569,11 @@ button.lab-help-trigger:hover,button.lab-help-trigger:active,button.lab-help-inv
 #investmentEvents .investment-event>strong{grid-column:2;grid-row:1;justify-self:end;align-self:start;white-space:nowrap}
 #investmentEvents .investment-event>.investment-event-meta{grid-column:1/-1;grid-row:2;min-width:0;overflow-wrap:anywhere}
 .investment-event-asset{color:var(--event-asset-color)}
-/* Match only the page selector to the existing buttons, preserving their spacing. */
+/* Keep all five pagination controls equal-height regardless of font or native control metrics. */
 #projectsView .candidate-pagination{align-items:flex-start}
-#projectsView .candidate-pagination>select{box-sizing:border-box;height:44px;min-height:44px;margin-bottom:10px}
-#projectsView .candidate-exclude-toggle{flex-direction:row;align-items:center;align-self:flex-start;height:44px;min-height:44px;margin:0 0 10px;gap:7px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+#projectsView .candidate-pagination>button,
+#projectsView .candidate-pagination>select,
+#projectsView .candidate-pagination>.candidate-exclude-toggle{box-sizing:border-box;height:44px;min-height:44px;max-height:44px;margin:0 0 10px;padding-block:0}
+#projectsView .candidate-pagination>button:disabled{cursor:default}
+#projectsView .candidate-exclude-toggle{flex-direction:row;align-items:center;align-self:flex-start;gap:7px;padding-inline:10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
 #projectsView .candidate-exclude-toggle>input{margin:0;accent-color:var(--primary-color)}
