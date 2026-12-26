@@ -14,6 +14,51 @@ execFileSync('python',['-c',[
  "  p.write_bytes(zipfile.ZipFile(sys.argv[1]).read(n).replace(b'@@OWNER@@',b'example'))"
 ].join('\n'),apk,dir]);
 const {chromium}=require("playwright"), fs=require("fs"),assert=require("node:assert/strict");
+async function checkLearnModes(p,base){
+ const entry=base+'/learn/index.html',reader=entry+'?readonly=1';
+ const tasks=Array.from({length:24},(_,i)=>({id:'demo-'+i,title:'Lesson '+i,quadrant:'now',completed:false}));
+ const writes=[];
+ await p.route('https://api.github.com/**',route=>{
+  const req=route.request(),file=req.url().endsWith('/contents/tasks.json');
+  if(req.method()!=='GET'){writes.push(req.method());return route.abort()}
+  return route.fulfill({json:file?{sha:'demo',encoding:'base64',content:Buffer.from(JSON.stringify(tasks)).toString('base64')}:{private:true}});
+ });
+ const waitReady=()=>p.waitForSelector('#sync-state[data-tone=ready]',{timeout:5000});
+ const open=()=>p.click('#open-sync');
+ const change=()=>p.click('#switch-mode');
+ await p.evaluate(()=>localStorage.setItem('learnledger-token','demo-editor'));
+ await p.reload();
+ await waitReady();
+ await checkHeader(p,'learn');
+ const board=await p.evaluate(()=>localStorage.getItem('learnledger.board.v1'));
+ assert.ok(board);
+ await open();
+ await change();
+ await p.waitForURL(reader,{timeout:3500});
+ await p.fill('#connect [name=token]','demo-reader');
+ await p.check('#connect [name=remember]');
+ await p.click('#connect [type=submit]');
+ await waitReady();
+ await checkHeader(p,'learn');
+ await p.reload();
+ await waitReady();
+ await checkHeader(p,'learn');
+ assert.equal(await p.evaluate(()=>localStorage.getItem('learnledger.board.v1')),board);
+ await open();
+ await p.waitForFunction(()=>window.layout==='hide');
+ let prompts=0;
+ p.once('dialog',d=>{prompts++;return d.dismiss()});
+ await change();
+ assert.equal(p.url(),reader);
+ p.once('dialog',d=>{prompts++;return d.accept()});
+ await change();
+ await p.waitForURL(entry,{timeout:3500});
+ await waitReady();
+ assert.equal(prompts,2);
+ await checkHeader(p,'learn');
+ assert.deepEqual(writes,[]);
+ console.log('Learn: connected, read-only, reload, cancel, return and zero writes OK');
+}
 async function checkHeader(p,name) {
  await p.evaluate(()=>{
   const channel=new MessageChannel();
@@ -23,7 +68,7 @@ async function checkHeader(p,name) {
   spacer.id='scroll-test';spacer.style.height='2000px';
   (document.querySelector('#study')||document.querySelector('main')).append(spacer);
  });
- for(const width of [320,360,384,760,761,852,1280,393]){
+ for(const width of [320,360,...(name==='learn'?[380,381]:[]),384,760,761,852,1280,393]){
   await p.setViewportSize({width,height:width>600?385:790});
   await p.waitForFunction(w=>window.layout?.startsWith(w+','),width,{timeout:2500});
   const metrics=await p.evaluate(()=>{
@@ -45,6 +90,31 @@ async function checkHeader(p,name) {
   assert.equal(metrics.count,1);
   assert.deepEqual(metrics.size,[44,44]);
   assert.ok(!metrics.overlaps&&Math.abs(x-metrics.x)<=1&&Math.abs(y-metrics.y)<=1&&x+44<=width&&y<=120);
+  if(name==='learn'){
+   const readOnly=new URL(p.url()).searchParams.get('readonly')==='1';
+   const label=await p.locator('#sync-label').evaluate(n=>getComputedStyle(n).fontSize==='0px'
+     ?JSON.parse(getComputedStyle(n,'::after').content):n.textContent);
+   assert.equal(label,width<=380?(readOnly?'只读':'同步'):(readOnly?'只读模式':'GitHub 同步'));
+   if(width===360||width===852){
+    for(const id of ['catalog','history','quadrants','today']){
+     await p.evaluate(()=>window.scrollTo(0,320));
+     const tab=p.locator('#study nav [aria-controls="'+id+'"]');
+     // A locator click may scroll the tab into view. Hit its actual sticky position.
+     const {x,y,top,hit}=await tab.evaluate(n=>{
+      const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+      return {x,y,top:r.top,hit:scrollY>=300&&document.elementFromPoint(x,y)===n};
+     });
+     assert.ok(hit,name+' '+width+' '+id+' obscured');
+     await p.mouse.click(x,y);
+     assert.equal(await tab.getAttribute('aria-current'),'page');
+     assert.ok(await p.locator('#'+id).isVisible());
+     assert.ok(Math.abs(await tab.evaluate(n=>n.getBoundingClientRect().top)-top)<1);
+    }
+    await p.evaluate(()=>window.scrollTo(0,0));
+    assert.equal(await p.locator('#board .task').count(),24);
+    assert.equal(await p.locator('#board .task .edit').count(),readOnly?0:24);
+   }
+  }
   if(name==='learn'||name==='finance'){
    const [start,end,navTop,navBottom,scrolled]=await p.evaluate(async name=>{
     const tab=document.querySelector(name==='learn'?'#study nav':'#sidebar nav');
@@ -109,7 +179,10 @@ try{
  await p.goto(base+'/'+name+'/index.html');await p.waitForTimeout(500);
  console.log(name,await p.title(),errors);
  assert.deepEqual(errors,[]);
- await checkHeader(p,name);
+ if(name==='learn'){
+  await checkLearnModes(p,base);
+  assert.deepEqual(errors,[]);
+ }else await checkHeader(p,name);
  if(name==='time'){
   const day='2024-12-31',next='2025-01-01';
   const punch=async(field,d,t)=>{

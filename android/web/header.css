@@ -28,8 +28,8 @@ header.top.ledger-life { grid-template-columns:max-content minmax(44px,1fr) max-
 .ledger-learn .sync-trigger { flex:none }
 @media(max-width:380px) {
   .ledger-learn .sync-dot { display:none }
-  .ledger-learn #sync-label { font-size:0 }
-  .ledger-learn #sync-label::after { content:'同步'; font-size:.75rem }
+  .ledger-learn #sync-label[data-compact] { font-size:0 }
+  .ledger-learn #sync-label[data-compact]::after { content:attr(data-compact); font-size:.75rem }
   .ledger-life .brand { font-size:1.08rem; gap:.3rem }
 }
 @media(max-width:340px) {

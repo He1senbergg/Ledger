@@ -7,6 +7,18 @@
   }[key]);
   if (!host) return;
 
+  if (key === 'learn') {
+    const readOnly = new URLSearchParams(location.search).get('readonly') === '1';
+    const label = document.getElementById('sync-label');
+    if (label) label.dataset.compact = readOnly ? '只读' : '同步';
+    // The website returns to ./, but the WebView only permits the exact entry file.
+    // Normalize the link on activation, preserving the page's confirmation handler.
+    if (readOnly) document.getElementById('switch-mode')?.addEventListener('click', event => {
+      const link = event.currentTarget;
+      if (link.getAttribute('href') === './') link.href = location.pathname;
+    });
+  }
+
   // Older downloaded pages may predate the pinned learning header.
   if (key === 'learn' && getComputedStyle(host.parentElement).position !== 'sticky') {
     host.closest('main').classList.add('ledger-old-study');
