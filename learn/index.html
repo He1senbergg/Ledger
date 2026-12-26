@@ -7,7 +7,7 @@
   <title>LearnLedger · 学习账本</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml" sizes="any">
   <link rel="stylesheet" href="./style.css?v=study1">
-  <link rel="stylesheet" href="./study.css?v=study1">
+  <link rel="stylesheet" href="./study.css?v=study2">
   <script type="module" src="./board-sync.mjs?v=study1"></script>
 </head>
 <body>
@@ -56,6 +56,13 @@
     <p class="status" id="startup">学习看板正在加载。如果页面没有出现，请刷新页面并确认浏览器允许 JavaScript。</p>
     <p class="status" id="status" role="status"></p>
   </main>
+  <script>
+    // The title can wrap when the sync state, font size or viewport changes.
+    const heading = document.querySelector("main > header");
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--study-heading", heading.offsetHeight + "px");
+    }).observe(heading);
+  </script>
 
   <dialog class="sync-dialog" id="sync-dialog" aria-labelledby="sync-title">
     <header class="sync-header">

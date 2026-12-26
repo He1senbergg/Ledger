@@ -19,6 +19,7 @@ public class Ledger extends Activity {
     private static final String[] NOTES={"收支、余额与投资收益","日常记录与复盘","上下班与工时","计划、课程与进度","阅读每周报告"};
     private static final int[] COLORS={0xff963e32,0xff126457,0xff265b89,0xff855492,0xff695528};
     private WebView web;
+    private PageHeader header;
     private LinearLayout root;
     private int page=-1;
     private String origin,owner;
@@ -288,24 +289,15 @@ public class Ledger extends Activity {
     }
     private void open(int index){
         selectSource();page=index;refreshAll=refreshStatus=null;root.removeAllViews();
-        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(Color.WHITE);
-        LinearLayout left=new LinearLayout(this);
-        left.setGravity(Gravity.CENTER_VERTICAL);
-        left.addView(action(this instanceof TimePunch?"‹ 返回":"‹ 账本",COLORS[index],v->home()));
-        TextView title=text(NAMES[index],16,0xff172c29,true);
-        title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        left.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        bar.addView(left,new LinearLayout.LayoutParams(0,-1,1));
         refresh=new ImageView(this);
         refresh.setImageResource(R.drawable.refresh);refresh.setColorFilter(COLORS[index]);
         refresh.setScaleType(ImageView.ScaleType.CENTER);refresh.setFocusable(true);
         refresh.setOnClickListener(v->refreshPages(false));
         refresh.setOnLongClickListener(v->{versionInfo();return true;});
-        bar.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(48)));updateIcon();
-        LinearLayout right=new LinearLayout(this);right.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        bar.addView(right,new LinearLayout.LayoutParams(0,-1,1));
-        root.addView(bar,new LinearLayout.LayoutParams(-1,dp(48)));
-        web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        web=new WebView(this);
+        header=new PageHeader(web,refresh,index==0||index==3);
+        root.addView(header,new LinearLayout.LayoutParams(-1,0,1));
+        updateIcon();
         // WebView timers are process-wide. The main task may already be stopped.
         web.resumeTimers();
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
@@ -328,7 +320,11 @@ public class Ledger extends Activity {
         LocalPages(String base,String key,String user,WebAssets version){
             this.base=base;this.key=key;this.user=user;this.version=version;
         }
+        @Override public void onPageStarted(WebView view,String url,Bitmap favicon){
+            if(view==web)header.reset();
+        }
         @Override public void onPageFinished(WebView view,String url){
+            if(view==web&&(base+"/"+key+"/index.html").equals(url.split("[?#]",2)[0]))header.connect(base);
             if(view==web&&Ledger.this instanceof TimePunch&&(base+"/time/index.html").equals(url)){
                 ((TimePunch)Ledger.this).dispatchOnce(view);
             }
@@ -340,6 +336,10 @@ public class Ledger extends Activity {
         }
         @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
             Uri u=r.getUrl();
+            if(w==web&&r.isForMainFrame()&&r.hasGesture()&&(base+"/").equals(u.toString())){
+                w.post(()->{if(w==web)home();});
+                return true;
+            }
             return !("https".equals(u.getScheme())&&base.equals("https://"+u.getAuthority())
                 &&("/"+key+"/index.html").equals(u.getPath()));
         }
@@ -356,11 +356,18 @@ public class Ledger extends Activity {
             }
             if(!r.isForMainFrame()&&"finance".equals(key)&&"api.frankfurter.dev".equals(host)&&"GET".equals(r.getMethod()))return null;
             String path=u.getPath();
-            if(!base.equals("https://"+host)||path==null||!path.matches("/"+key+"/[a-zA-Z0-9-]+[.](html|css|m?js|svg|webmanifest)"))return deny();
+            boolean layoutFile="/mobile/header.js".equals(path)||"/mobile/header.css".equals(path);
+            if(!base.equals("https://"+host)||path==null)return deny();
+            if(!layoutFile&&!path.matches("/"+key+"/[a-zA-Z0-9-]+[.](html|css|m?js|svg|webmanifest)"))return deny();
             try{
                 String name=path.substring(1);
-                String s=version==null?bundled(name):version.page(name);
+                String s=layoutFile||version==null?bundled(name):version.page(name);
                 if(s==null)return deny();
+                if(name.equals(key+"/index.html")){
+                    String layout="<link rel='stylesheet' href='/mobile/header.css'><script defer src='/mobile/header.js'></script>";
+                    int end=s.lastIndexOf("</head>");
+                    s=end<0?s+layout:s.substring(0,end)+layout+s.substring(end);
+                }
                 if(Ledger.this instanceof TimePunch&&"time/app.mjs".equals(name))
                     s+="\n"+bundled("mobile/punch.js");
                 s=s.replace("@@OWNER@@",user.isEmpty()?"local-only":user);
@@ -388,7 +395,16 @@ public class Ledger extends Activity {
         }
     }
     @Override protected void onStart(){super.onStart();startedLedgers++;resumeLedger();}
-    private void release(){if(web!=null){resumeLedger();root.removeView(web);web.stopLoading();web.destroy();web=null;}}
+    private void release(){
+        if(web==null)return;
+        resumeLedger();
+        header.reset();
+        root.removeView(header);
+        header.removeAllViews();
+        web.stopLoading();
+        web.destroy();
+        web=null;header=null;
+    }
     @Override public void onBackPressed(){if(web!=null){if(web.canGoBack())web.goBack();else home();}else super.onBackPressed();}
     @Override protected void onDestroy(){release();super.onDestroy();}
 }

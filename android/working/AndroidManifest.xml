@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.ledger.check7" android:versionName="0.14.1-local" android:versionCode="22">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.ledger.check7" android:versionName="0.15.0-local" android:versionCode="23">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <application android:label="Ledger" android:icon="@drawable/icon" android:theme="@style/App" android:allowBackup="false" android:usesCleartextTraffic="false">

@@ -1,0 +1,46 @@
+.ledger-slot { display:block; width:44px; height:44px; flex:none; align-self:center; justify-self:center }
+.ledger-heading { display:flex; align-items:center; justify-content:space-between; gap:4px }
+#sidebar .ledger-heading .brand { min-width:0 }
+#sidebar .ledger-slot { margin-inline:auto }
+#sidebar .ledger-heading .brand > :last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+@media(max-width:760px) {
+  body #sidebar { position:sticky; top:0; bottom:auto; z-index:5; padding-block:4px 7px }
+  #sidebar nav { margin-top:5px }
+  #sidebar .ledger-heading .brand { font-size:clamp(14px,4.4vw,18px); gap:7px }
+  #sidebar .ledger-heading .brand-icon { flex:none }
+}
+@media(min-width:761px) {
+  #sidebar .ledger-heading { flex-wrap:wrap; justify-content:space-evenly }
+  #sidebar .ledger-heading .brand { width:100% }
+  .sidebar-collapsed #sidebar .ledger-heading { display:none }
+  #sidebar nav { margin-top:12px }
+}
+header.top.ledger-life { grid-template-columns:max-content minmax(44px,1fr) max-content; column-gap:4px }
+.ledger-life .session { flex-direction:column; align-items:flex-end }
+.ledger-life .ledger-slot { align-self:start }
+.ledger-time > a { margin:0 !important }
+.ledger-time { display:grid; grid-template-columns:max-content 1fr 7rem; align-items:center; row-gap:6px }
+.ledger-time .time-header-row { grid-column:1/-1 }
+.topbar.ledger-learn { flex-wrap:nowrap; gap:3px }
+.ledger-learn .brand { min-width:0 }
+.ledger-learn .brand > div { min-width:0 }
+.ledger-learn .brand :is(h1,p) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.ledger-learn .sync-trigger { flex:none }
+@media(max-width:380px) {
+  .ledger-learn .sync-dot { display:none }
+  .ledger-learn #sync-label { font-size:0 }
+  .ledger-learn #sync-label::after { content:'同步'; font-size:.75rem }
+  .ledger-life .brand { font-size:1.08rem; gap:.3rem }
+}
+@media(max-width:340px) {
+  .ledger-life .session { font-size:.78rem }
+  .ledger-life .brand img { width:30px; height:30px }
+  .ledger-learn .brand img { width:26px; height:26px }
+  .ledger-learn h1 { font-size:1rem }
+  .ledger-time { grid-template-columns:max-content 1fr 3rem }
+}
+
+.ledger-old-study { padding-top:0 }
+.ledger-old-study > header, .ledger-old-study #study nav { position:sticky; z-index:3; background:#f6f8fb }
+.ledger-old-study > header { top:0; padding:12px 0 6px }
+.ledger-old-study #study nav { top:var(--study-heading); margin-top:0 }

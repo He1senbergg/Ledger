@@ -28,7 +28,8 @@
  #labFilters input,#labFilters select{padding:7px 8px}
 }
 @media(max-width:760px){
- body #sidebar{padding:7px 12px}
+ body #sidebar{position:sticky;top:0;bottom:auto;z-index:5;padding:7px 12px}
+ html{scroll-padding-top:7rem}
  body main{padding:0 10px 22px}
  main>header{margin:0;padding:6px 4px;align-items:center}
  main>header h1{font-size:1.33rem;line-height:1.15;margin:2px 0}

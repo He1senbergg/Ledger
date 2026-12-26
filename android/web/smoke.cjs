@@ -3,6 +3,7 @@ const {execFileSync}=require('node:child_process');
 const path=require('node:path');
 const apk=process.env.LEDGER_TEST_APK||path.join(__dirname,'../local/Ledger-local.apk');
 const dir=require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(),'ledger-test-'));
+process.on('exit',()=>require('node:fs').rmSync(dir,{recursive:true,force:true}));
 execFileSync('python',['-c',[
  'from pathlib import Path',
  'import sys,zipfile',
@@ -13,6 +14,61 @@ execFileSync('python',['-c',[
  "  p.write_bytes(zipfile.ZipFile(sys.argv[1]).read(n).replace(b'@@OWNER@@',b'example'))"
 ].join('\n'),apk,dir]);
 const {chromium}=require("playwright"), fs=require("fs"),assert=require("node:assert/strict");
+async function checkHeader(p,name) {
+ await p.evaluate(()=>{
+  const channel=new MessageChannel();
+  channel.port1.onmessage=e=>window.layout=e.data;
+  window.postMessage('ledger-header',location.origin,[channel.port2]);
+  const spacer=document.createElement('div');
+  spacer.id='scroll-test';spacer.style.height='2000px';
+  (document.querySelector('#study')||document.querySelector('main')).append(spacer);
+ });
+ for(const width of [320,360,384,760,761,852,1280,393]){
+  await p.setViewportSize({width,height:width>600?385:790});
+  await p.waitForFunction(w=>window.layout?.startsWith(w+','),width,{timeout:2500});
+  const metrics=await p.evaluate(()=>{
+   const slots=[...document.querySelectorAll('.ledger-slot')];
+   const r=slots[0].getBoundingClientRect();
+   const siblings=[...slots[0].parentElement.children].filter(e=>!slots.includes(e));
+   const overlaps=slots.some(node=>{
+    const b=node.getBoundingClientRect();
+    return siblings.some(el=>{
+     const a=el.getBoundingClientRect();
+     return a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+    });
+   });
+   return {count:slots.length, msg:window.layout, x:Math.round(r.left),y:Math.round(r.top),
+     size:[r.width,r.height],overlaps,clipped:siblings.filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className)};
+  });
+  const [,x,y]=metrics.msg.split(',').map(Number);
+  assert.deepEqual(metrics.clipped,[],name+' '+width+' header overflow');
+  assert.equal(metrics.count,1);
+  assert.deepEqual(metrics.size,[44,44]);
+  assert.ok(!metrics.overlaps&&Math.abs(x-metrics.x)<=1&&Math.abs(y-metrics.y)<=1&&x+44<=width&&y<=120);
+  if(name==='learn'||name==='finance'){
+   const [start,end,navTop,navBottom,scrolled]=await p.evaluate(async name=>{
+    const tab=document.querySelector(name==='learn'?'#study nav':'#sidebar nav');
+    const before=tab.getBoundingClientRect();
+    const slot=document.querySelector('.ledger-slot');
+    const top=slot.getBoundingClientRect().top;
+    window.scrollTo(0,320);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const after=tab.getBoundingClientRect(),scroll=scrollY,y=slot.getBoundingClientRect().top;
+    window.scrollTo(0,0);
+    return [top,y,before.top,after.top,scroll];
+   },name);
+   assert.ok(scrolled>=300&&Math.abs(end-start)<1&&Math.abs(navTop-navBottom)<1&&navTop>0,name+' sticky '+[start,end,navTop,navBottom,scrolled]);
+  }
+ }
+ await p.evaluate(()=>{
+  document.getElementById('scroll-test').remove();
+  const dialog=document.createElement('dialog');dialog.id='modal-test';document.body.append(dialog);dialog.showModal();
+ });
+ await p.waitForFunction(()=>window.layout==='hide',null,{timeout:2000});
+ await p.evaluate(()=>{const d=document.getElementById('modal-test');d.close();d.remove()});
+ await p.waitForFunction(()=>window.layout?.startsWith('393,'),null,{timeout:2000});
+ console.log(name,'header, rotation, scroll and modal checks OK');
+}
 (async()=>{
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{
@@ -27,6 +83,8 @@ try{
  if(u.origin===base){
  if(!/^\/[a-z]+\/[a-zA-Z0-9.-]+$/.test(u.pathname))return route.abort();
  const file=dir+'/assets'+u.pathname;
+ if(file.endsWith('/index.html'))return route.fulfill({contentType:'text/html',
+  body:fs.readFileSync(file,'utf8').replace('</head>',"<link rel='stylesheet' href='/mobile/header.css'><script defer src='/mobile/header.js'></script></head>")});
  if(u.pathname==='/time/app.mjs')return route.fulfill({contentType:'text/javascript',
   body:fs.readFileSync(file,'utf8')+'\n'+fs.readFileSync(dir+'/assets/mobile/punch.js','utf8')});
  if(!fs.existsSync(file)){if(!u.pathname.includes('favicon'))errors.push(u.pathname);return route.abort()}
@@ -51,6 +109,7 @@ try{
  await p.goto(base+'/'+name+'/index.html');await p.waitForTimeout(500);
  console.log(name,await p.title(),errors);
  assert.deepEqual(errors,[]);
+ await checkHeader(p,name);
  if(name==='time'){
   const day='2024-12-31',next='2025-01-01';
   const punch=async(field,d,t)=>{

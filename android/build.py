@@ -10,7 +10,7 @@ def bundle(assets):
         target=assets/'mobile'/('LICENSE.txt' if name=='LICENSE' else name)
         target.parent.mkdir(parents=True,exist_ok=True)
         target.write_bytes(data)
-    for name in ['assets.txt','web/adapter.js','web/punch.js']:
+    for name in ['assets.txt','web/adapter.js','web/punch.js','web/header.js','web/header.css']:
         p=ROOT/name
         (assets/'mobile'/p.name).write_text(p.read_text('utf8'),encoding='utf8')
     fingerprints=[]
