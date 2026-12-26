@@ -2,6 +2,8 @@
 from pathlib import Path
 import re, os, sys, subprocess, tempfile, zipfile, hashlib, shutil, secrets
 ROOT=Path(__file__).resolve().parent
+ASSET=re.compile(r'(?:finance|life|time|learn|weekly)/[a-zA-Z0-9-]+[.](?:m?js|html|css|svg|webmanifest)')
+
 def bundle(assets):
     (assets/'mobile').mkdir(parents=True,exist_ok=True)
     for name in ('LICENSE','LICENSE.zh-CN.md','THIRD_PARTY_NOTICES.md'):
@@ -12,11 +14,11 @@ def bundle(assets):
         target.write_bytes(data)
     for name in ['assets.txt','web/adapter.js','web/punch.js','web/header.js','web/header.css']:
         p=ROOT/name
-        (assets/'mobile'/p.name).write_text(p.read_text('utf8'),encoding='utf8')
+        (assets/'mobile'/p.name).write_bytes(p.read_text('utf8').encode('utf8'))
     fingerprints=[]
     # The APK contains only reviewed UI files. Never copy a checkout or user state wholesale.
     for name in (ROOT/'assets.txt').read_text('ascii').splitlines():
-        if not re.fullmatch(r'(?:finance|life|time|learn|weekly)/[a-zA-Z0-9-]+[.](?:m?js|html|css|svg|webmanifest)', name):
+        if not ASSET.fullmatch(name):
             raise ValueError(name)
         data=(ROOT.parent/name).read_text('utf8')
         raw=data.encode('utf8')
@@ -34,12 +36,15 @@ def bundle(assets):
                 raise ValueError('Check finance sync hook')
         p=assets/name
         p.parent.mkdir(parents=True,exist_ok=True)
-        p.write_text(data,encoding='utf8')
-    (assets/'mobile/blobs.txt').write_text('\n'.join(fingerprints),encoding='ascii')
+        p.write_bytes(data.encode('utf8'))
+    (assets/'mobile/blobs.txt').write_bytes('\n'.join(fingerprints).encode('ascii'))
 
 def build(module):
+    unsigned=module=='ci-unsigned'
+    if unsigned:
+        module='release'
     if module not in ('working','standalone','release','init-release-signing'):
-        raise SystemExit("build.py working | standalone | init-release-signing | release")
+        raise SystemExit("build.py working | standalone | ci-unsigned | init-release-signing | release")
     release=module in ('release','init-release-signing')
     if module=='release' and not (ROOT.parent/'LICENSE').is_file():
         raise SystemExit('A release requires the project LICENSE.')
@@ -55,27 +60,29 @@ def build(module):
         subprocess.run(list(map(str,args)),check=True,env=env)
     out=ROOT/'local'
     out.mkdir(exist_ok=True,mode=0o700)
-    private=Path(os.environ.get('LOCALAPPDATA') or Path.home()/'.local/share')/'LedgerDev'/'signing'
-    private.mkdir(parents=True,exist_ok=True,mode=0o700)
-    alias='release' if release else 'debug'
-    key=private/(alias+'.p12')
-    pw=private/(alias+'.pass')
-    if module=='init-release-signing' and (key.exists() or pw.exists()):
-        raise SystemExit('Refusing to overwrite release signing material.')
-    if module=='release' and not key.exists():
-        raise SystemExit('Restore your release key. Only for a new app, run init-release-signing once.')
-    if key.exists()!=pw.exists():
-        raise SystemExit('Local signing pair incomplete. Restore from backup.')
-    if not key.exists() and not pw.exists():
-        with pw.open('x') as f:
-            os.chmod(pw,0o600)
-            f.write(secrets.token_hex(20))
-    env=dict(os.environ,LOCAL_APK_PASSWORD=pw.read_text().strip())
-    if not key.exists():
-        run('keytool','-genkeypair','-alias','release' if release else 'local','-keystore',key,
-            '-storetype','PKCS12','-storepass:env','LOCAL_APK_PASSWORD','-keyalg','RSA','-keysize','3072',
-            '-validity','10950' if release else '3650','-dname','CN=Ledger Android' if release else 'CN=Local Testing')
-    if module=='init-release-signing': return
+    env=os.environ.copy()
+    if not unsigned:
+        private=Path(os.environ.get('LOCALAPPDATA') or Path.home()/'.local/share')/'LedgerDev'/'signing'
+        private.mkdir(parents=True,exist_ok=True,mode=0o700)
+        alias='release' if release else 'debug'
+        key=private/(alias+'.p12')
+        pw=private/(alias+'.pass')
+        if module=='init-release-signing' and (key.exists() or pw.exists()):
+            raise SystemExit('Refusing to overwrite release signing material.')
+        if module=='release' and not key.exists():
+            raise SystemExit('Restore your release key. Only for a new app, run init-release-signing once.')
+        if key.exists()!=pw.exists():
+            raise SystemExit('Local signing pair incomplete. Restore from backup.')
+        if not key.exists() and not pw.exists():
+            with pw.open('x') as f:
+                os.chmod(pw,0o600)
+                f.write(secrets.token_hex(20))
+        env=dict(os.environ,LOCAL_APK_PASSWORD=pw.read_text().strip())
+        if not key.exists():
+            run('keytool','-genkeypair','-alias','release' if release else 'local','-keystore',key,
+                '-storetype','PKCS12','-storepass:env','LOCAL_APK_PASSWORD','-keyalg','RSA','-keysize','3072',
+                '-validity','10950' if release else '3650','-dname','CN=Ledger Android' if release else 'CN=Local Testing')
+        if module=='init-release-signing': return
     with tempfile.TemporaryDirectory() as tmp:
         dest=Path(tmp)
         classes=dest/'classes'
@@ -120,9 +127,13 @@ def build(module):
                 z.writestr(info.filename,before.read(info),compress_type=info.compress_type)
             z.write(dest/'classes.dex','classes.dex')
         run(tool('zipalign'),'-f','4',dest/'packed.apk',dest/'base.apk')
-        apk=dest/('Ledger-release.apk' if release else ('Ledger-local.apk' if standalone else 'Ledger-dev.apk'))
-        run(tool('apksigner'),'sign','--ks',key,'--ks-pass','env:LOCAL_APK_PASSWORD','--out',apk,dest/'base.apk')
-        run(tool('apksigner'),'verify','--verbose',apk)
+        if unsigned:
+            apk=dest/'Ledger-unsigned.apk'
+            (dest/'base.apk').rename(apk)
+        else:
+            apk=dest/('Ledger-release.apk' if release else ('Ledger-local.apk' if standalone else 'Ledger-dev.apk'))
+            run(tool('apksigner'),'sign','--ks',key,'--ks-pass','env:LOCAL_APK_PASSWORD','--out',apk,dest/'base.apk')
+            run(tool('apksigner'),'verify','--verbose',apk)
         run(tool('aapt2'),'dump','permissions',apk)
         with zipfile.ZipFile(apk) as z:
             if z.testzip(): raise ValueError('Corrupt APK')

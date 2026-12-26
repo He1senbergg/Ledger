@@ -46,11 +46,20 @@ java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
 
 ## 正式构建
 
-自行分发新应用时，先运行一次 `python android/build.py init-release-signing`，安全备份用户应用数据目录下 LedgerDev/signing 的 release.p12 和 release.pass。升级已有应用时沿用原签名，缺失时从备份恢复。请勿上传签名材料。自己构建的 APK 不能覆盖不同签名的官方安装包。
+自行分发新应用时，先运行一次 `python android/build.py init-release-signing`，安全备份用户应用数据目录下 LedgerDev/signing 的 release.p12 和 release.pass。升级已有应用时沿用原签名，缺失时从备份恢复。请勿将签名材料提交到仓库或放入发布附件。自己构建的 APK 不能覆盖不同签名的官方安装包。
 
 运行 `python android/build.py release`，生成 `android/local/Ledger-release.apk`。设置环境变量 `LEDGER_TEST_APK` 为这个文件的路径后，重新运行上述网页模拟测试和 WebTest。
 
 本版源码及由此构建的 APK 采用 [MIT + No Capture License（MITNC-1.1）](../LICENSE)。符合许可条件的非排除主体可商用。APK 的 `assets/mobile/` 内含完整英文许可、中文参考译本及第三方说明，分发时须保留。历史发布包的许可见各版本随附文件。
+
+## 定时更新公开版
+
+[Android web refresh](../.github/workflows/weekly-android.yml) 每周一北京时间 05:00 调度，也可以在 Actions 中选择该工作流，在 main 分支点 Run workflow。两种触发方式都执行相同的差异检查。推送、打标签和发布 Release 都不会触发此任务。
+
+- 对比最新正式 APK 的 `assets/mobile/blobs.txt` 和 main 上五个账本的 Git 对象。只更新 README、版本号或工作流时跳过。资源增删或重命名时停止，需审查 `android/assets.txt` 并手动发布新基线。
+- 网页内容有变化时，仅补丁号和 versionCode 各加 1。版本提交已成功而发布中断时，先检查同名草稿，再重新运行整个任务，复用待发布版本。
+- 只读任务按公开版配置编译、测试。独立运行器复核摘要、包名、权限和组件，仅签名步骤读取本仓库的 Actions Secrets `LEDGER_PUBLIC_KEYSTORE_B64` 与 `LEDGER_PUBLIC_STORE_PASSWORD`。正式签名必须与已发布的公开版一致。
+- 发布前按构建规则逐一核对签名包中的文件、证书与版本。任务只提交版本清单，发布 APK 和 SHA-256。若 main 或最新 Release 在构建时发生变化，停止发布。手动发布原生改动时请继续维护版本清单、签名和附件名称。
 
 ## 发布前检查
 
