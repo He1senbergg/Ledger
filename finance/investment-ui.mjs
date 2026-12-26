@@ -1,7 +1,7 @@
 import {sampleRange,formatAmountAxis,formatPercentAxis} from './chart-metrics.mjs';
 import {paintValuationStatus} from './auto-valuation.mjs';
 import {valuationRows,productNames,productKey,platformName} from './products.mjs';
-import {createInvestmentEventIndex,eventAction,eventAsset,actionNames} from './investment-events.mjs';
+import {createInvestmentEventIndex,eventAction,eventAsset,eventAssetColor,actionNames} from './investment-events.mjs';
 import {portfolio,portfolioBefore,profitHistory,plotProfitHistory,seriesNames,marketNames,marketColors,platformOf,positionKey,round} from './investment-engine.mjs';
 // Keep confirmed endpoints linked without adding hover points, values or axis ticks in gaps.
 export function profitSeriesLines(points,key,x,y,hasCn){
@@ -148,7 +148,10 @@ export function createInvestmentUI(ctx){
   $('investmentEventPage').disabled=!page.valid||!page.total;
   if(eventOptionCount!==page.pages){eventOptionCount=page.pages;$('investmentEventPage').innerHTML=Array.from({length:page.pages},(_,i)=>`<option value="${i+1}">第 ${i+1} / ${page.pages} 页</option>`).join('');}
   $('investmentEventPage').value=String(page.page);$('investmentEventPageBottom').textContent=`第 ${page.page} / ${page.pages} 页`;
-  $('investmentEvents').innerHTML=!page.valid?'<p class="notice">请调整日期区间。</p>':page.rows.map(r=>`<button type="button" class="investment-event secondary" data-investment-record="${e(r.id)}"><span>${r.date} · ${e(r.description||r.category)}<small>${e(eventAsset(r))} · ${e(actionNames[eventAction(r)])} · ${e(platformName(platformOf(r)))} · ${e(r.account)}</small></span><strong>${e(money(r.investment?.positionValue??r.amount,r.currency))}</strong></button>`).join('')||'<p class="empty">没有匹配的投资记录。可调整日期或清空搜索。</p>';
+  $('investmentEvents').innerHTML=!page.valid?'<p class="notice">请调整日期区间。</p>':page.rows.map(r=>{
+   const color=eventAssetColor(r);
+   return `<button type="button" class="investment-event secondary" data-investment-record="${e(r.id)}"><span class="investment-event-title">${r.date} · ${e(r.description||r.category)}</span><small class="investment-event-meta"><span${color?` class="investment-event-asset" style="--event-asset-color:${color}"`:''}>${e(eventAsset(r))}</span> · ${e(actionNames[eventAction(r)])} · ${e(platformName(platformOf(r)))} · ${e(r.account)}</small><strong>${e(money(r.investment?.positionValue??r.amount,r.currency))}</strong></button>`;
+  }).join('')||'<p class="empty">没有匹配的投资记录。可调整日期或清空搜索。</p>';
  }
  function filterEvents(){clearTimeout(eventTimer);eventPage=1;renderEvents();}
  for(const id of ['investmentEventFrom','investmentEventTo'])$(id).onchange=filterEvents;

@@ -1,9 +1,16 @@
 import {productNames,platformName} from './products.mjs';
-import {investmentRecord,marketOf,platformOf,marketNames} from './investment-engine.mjs';
+import {investmentRecord,marketOf,platformOf,marketNames,seriesNames,marketColors} from './investment-engine.mjs';
 export const eventPageSize=100;
 export const actionNames={buy:'买入',sell:'卖出',valuation:'估值',dividend:'现金分红'};
 export function eventAction(r){return r.investment?.action||(['理财余额','投资余额','国债余额'].includes(r.kind)?'valuation':r.amount<0?'sell':'buy');}
 export function eventAsset(r){if(r.investment?.product)return productNames[r.investment.product];if(r.investment?.asset==='gold')return '黄金';return r.investment?.breakdown?'股票平台拆分估值':r.investment?.breakdownPartial?'平台已拆，市场部分待拆':['理财余额','投资余额'].includes(r.kind)?'股票合并估值':marketNames[marketOf(r)];}
+// Match the exact chart series represented by the displayed asset. Merged,
+ // complete and partial split valuation rows deliberately keep the default text color.
+export function eventAssetColor(r){
+ const label=eventAsset(r);
+ const key=Object.keys(seriesNames).find(k=>k!=='total'&&seriesNames[k]===label);
+ return key?marketColors[key]:null;
+}
 const normalize=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/(\d),(?=\d{3}(?:\D|$))/g,'$1');
 export function createInvestmentEventIndex(){
  let source=null,index=[],generation=0;const cache=new Map();

@@ -562,3 +562,13 @@ button.lab-help-trigger:hover,button.lab-help-trigger:active,button.lab-help-inv
  .lab-overview-mode-row.is-line{gap:6px;max-width:308px;grid-template-columns:minmax(0,96px) minmax(0,70px) minmax(0,130px)}
  .lab-overview-mode-row.is-line select{padding-inline:7px 3px}
 }
+
+/* Keep the record title and amount on the first row; metadata spans the full card. */
+#investmentEvents .investment-event{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:2px 12px;align-items:start}
+.investment-event-title{grid-column:1;grid-row:1;min-width:0;overflow-wrap:anywhere}
+#investmentEvents .investment-event>strong{grid-column:2;grid-row:1;justify-self:end;align-self:start;white-space:nowrap}
+#investmentEvents .investment-event>.investment-event-meta{grid-column:1/-1;grid-row:2;min-width:0;overflow-wrap:anywhere}
+.investment-event-asset{color:var(--event-asset-color)}
+/* Match the actual control boxes, not the flex item's margin box. */
+#projectsView .candidate-pagination{align-items:center}
+#projectsView .candidate-pagination>:is(button,select){box-sizing:border-box;height:42px;min-height:42px;margin:0}
