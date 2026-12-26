@@ -1,4 +1,4 @@
-import {sampleRange} from './chart-metrics.mjs';
+import {sampleRange,formatAmountAxis,formatPercentAxis} from './chart-metrics.mjs';
 import {paintValuationStatus} from './auto-valuation.mjs';
 import {valuationRows,productNames,productKey,platformName} from './products.mjs';
 import {createInvestmentEventIndex,eventAction,eventAsset,actionNames} from './investment-events.mjs';
@@ -106,7 +106,7 @@ export function createInvestmentUI(ctx){
  const platformHeading=$('investmentPlatformHeading');
  function updatePlatformDefault(){
   const width=platformHeading.getBoundingClientRect().width;
-  if(width){platformDefault(width>=620);eventsDefault(width>=620);}
+  if(width){platformDefault(width>=620);eventsDefault(false);}
  }
  new ResizeObserver(updatePlatformDefault).observe(platformHeading);
  const amount=n=>n===null?'待补拆分估值':e(money(n));
@@ -214,8 +214,6 @@ export function createInvestmentUI(ctx){
   }
   return { 'awaiting-valuation':'待估值', 'not-started':'尚无投资记录', 'no-observation':'本期无估值记录' }[p.states?.[key]]||'待补拆分估值';
  };
- const axisLabel=new Intl.NumberFormat('zh-CN',{useGrouping:false,maximumFractionDigits:3});
- const largeAxisLabel=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
  function renderCurve(){
   plotGeometry=null;
   const caption=$('profitInlineCaption');
@@ -266,7 +264,7 @@ export function createInvestmentUI(ctx){
   const offset=(width-80-offsets.at(-1))/2;
   const x=i=>points.length===1?width/2:40+offset+offsets[i],y=v=>200-(v-min)/span*170;
   plotGeometry={width,x,unit,spacing};
-  axis.innerHTML=hasNumbers?`<span class="profit-axis-unit">${metric==='rate'?'%':'元'}</span>${ticks.map(v=>`<span style="--axis-y:${y(v)}px"${v===0?' class="profit-axis-zero"':''}>${(Math.abs(v)>=100000?largeAxisLabel:axisLabel).format(v)}${metric==='rate'?'%':''}</span>`).join('')}`:'';
+  axis.innerHTML=hasNumbers?`<span class="profit-axis-unit">${metric==='rate'?'%':'元'}</span>${ticks.map(v=>`<span style="--axis-y:${y(v)}px"${v===0?' class="profit-axis-zero"':''}>${metric==='rate'?formatPercentAxis(v):formatAmountAxis(v)}</span>`).join('')}`:'';
   $('profitNote').textContent='收益率 = 累计收益 ÷ 同一条记录的累计买入本金。历史卡片按筛选范围内实际记录计算，不受日、月、年切换影响。最大回撤是当前曲线先到达高点、再跌到后续低点的最大落差，收益率用百分点。月线和年线按每条曲线取当期最后一次有效记录，点开可看实际日期。日线遇到交易后未估值，标记「待估值」。相邻有数据的点以实线连接；浅色点线跨过缺值区间，只连接两端，不代表中间有收益记录。红利低波与 A 股重合时以短虚线叠加。';
   if(points.length&&!hasNumbers){
    const awaiting=points.some(p=>series.some(k=>p.states?.[k]==='awaiting-valuation'));

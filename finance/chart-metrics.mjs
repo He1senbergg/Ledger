@@ -1,3 +1,14 @@
+// All amount axes share one display rule; quantities and ledger data are unchanged.
+// Force 万 rather than locale-dependent 亿/K and keep digits ungrouped.
+const fullAxisNumber=new Intl.NumberFormat('zh-CN',{useGrouping:false,maximumFractionDigits:3});
+const compactAxisNumber=new Intl.NumberFormat('zh-CN',{useGrouping:false,maximumFractionDigits:1});
+export function formatAmountAxis(value){
+ return Math.abs(value)>=100000?compactAxisNumber.format(value/10000)+'万':fullAxisNumber.format(value===0?0:value);
+}
+export function formatPercentAxis(value){
+ return fullAxisNumber.format(value===0?0:value)+'%';
+}
+
 export function sampleRange(points, key, metric){
  const verified=points.flatMap(point=>{
   const sample=point.observations?.[key];

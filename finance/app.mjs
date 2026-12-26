@@ -2,6 +2,7 @@ import {backupLabel,readBackupLabel} from './backup-config.mjs';
 import {publishNAV,NAV,sha as validNavSha} from './nav-direct.mjs';
 import {createOverviewV6} from './overview-v6.mjs';
 import {profitScale} from './investment-ui.mjs';
+import {formatAmountAxis} from './chart-metrics.mjs';
 import {overviewFxRecords,overviewFxReference,refreshOverviewFx} from './overview-fx.mjs';
 import {readManualNAV,applyWeBankManual,applyFailedCodeManual} from './manual-valuation.mjs';
 import {applyAutoValuation,readAutoValuation,newestAutoValuation,autoReportAsOf,readRowValuations,valuationStatus} from './auto-valuation.mjs';
@@ -864,8 +865,7 @@ function renderBalanceTrend(){
  const ledger=currentLedger(),records=all(),unit=$('balanceTrendUnit').value;const points=getBalanceHistory(unit).map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}));
  const valid=points.filter(p=>Number.isFinite(p.amount));const axis=$('balanceTrendAxis');$('balanceTrendPlot').classList.toggle('with-profit-axis',!!valid.length);if(!valid.length){axis.replaceChildren();$('balanceTrendDetail').hidden=true;$('balanceTrend').innerHTML='<p class="muted">等待汇率或可用余额记录。</p>';return;}
  const spacing=Number($('balanceTrendSpacing').value),width=Math.max($('balanceTrendScroll').clientWidth||320,80+Math.max(1,points.length-1)*spacing),height=spacing<25?300:spacing<50?270:240,pad=40,{min,max,ticks}=profitScale(valid.map(p=>p.amount)),range=max-min,x=i=>points.length===1?width/2:pad+i*(width-pad*2)/Math.max(1,points.length-1),y=value=>190-(value-min)/range*160;
- const tickLabel=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2}),largeTick=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
- axis.innerHTML=`<span class="profit-axis-unit">元</span>${ticks.map(v=>`<span style="--axis-y:${y(v)}px"${v===0?' class="profit-axis-zero"':''}>${(Math.abs(v)>=100000?largeTick:tickLabel).format(v)}</span>`).join('')}`;
+ axis.innerHTML=`<span class="profit-axis-unit">元</span>${ticks.map(v=>`<span style="--axis-y:${y(v)}px"${v===0?' class="profit-axis-zero"':''}>${formatAmountAxis(v)}</span>`).join('')}`;
  const grid=ticks.map(v=>`<line x1="0" x2="${width}" y1="${y(v)}" y2="${y(v)}" stroke="${v===0?'#a68d86':'#e6ddda'}" stroke-width="${v===0?1.4:1}"/>`).join('');
  const step=Math.max(12,(width-pad*2)/Math.max(1,points.length-1)),bandWidth=points.length===1?spacing:step;
  let paths='',segment=[];for(let i=0;i<points.length;i++){const p=points[i];if(p.amount===null){if(segment.length)paths+=`<polyline points="${segment.join(' ')}"/>`;segment=[];}else segment.push(x(i)+','+y(p.amount));}if(segment.length)paths+=`<polyline points="${segment.join(' ')}"/>`;

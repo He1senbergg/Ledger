@@ -1,4 +1,5 @@
 import {reachMonth} from './finance.mjs';
+import {formatAmountAxis} from './chart-metrics.mjs';
 
 const HOLDING_DEFAULTS = new Set(['restricted', 'targetCash', 'targetBond']);
 
@@ -227,7 +228,7 @@ export function createWealthUI(root, saveSettings) {
     const values = compareSaving ? points.flatMap(point => [point.output, point.saving]) : points.flatMap(point => [point.output, point.nominal]);
     const high = Math.max(1, baseline, ...values) * 1.1;
     const low = Math.min(0, ...values);
-    const tick = value => Math.abs(value) >= 10000 ? (value / 10000).toFixed(1) + '万' : String(Math.round(value));
+    const tick = formatAmountAxis;
     const end = points.length - 1;
     ctx.font = theme.fontSize + ' ' + theme.fontFamily;
     const left = Math.max(...[low, high, (low + high) / 2].map(value => ctx.measureText(tick(value)).width)) + 12;

@@ -1,4 +1,5 @@
 import {periodStatistics} from './statistics.mjs';
+import {formatAmountAxis} from './chart-metrics.mjs';
 import {tagsOf} from './finance.mjs';
 import {availableTags} from './tags.mjs';
 import {overviewFxSourceLabels} from './overview-fx.mjs';
@@ -32,9 +33,6 @@ export function dailyScales(rows,series){
  const scales=Object.fromEntries(bounds.map(b=>[b.key,axisStep(Math.max(above?b.above/above:0,below?b.below/below:0)||1)]));
  return {steps:axisSteps,below,scales};
 }
-const axisNumber=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
-const largeAxisNumber=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
-const compactTick=n=>(Math.abs(n)>=100000?largeAxisNumber:axisNumber).format(n);
 export function createStatisticsUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let categoryResults=new Map,activeCategory=null,entryLimit=60;
@@ -173,7 +171,7 @@ export function createStatisticsUI(ctx){
   const axis=(key,isRight)=>{
    const ink=axisTextColors[key],x=isRight?5:axisWidth-5,anchor=isRight?'start':'end';
    const unit=chartCurrency==='CNY'?'元':chartCurrency;
-   return `<svg width="${axisWidth}" height="${height}" aria-hidden="true"><text x="${x}" y="15" text-anchor="${anchor}" font-size="10" fill="${ink}">${axisNames[key]} · ${e(unit)}</text>${levels.map(n=>`<text x="${x}" y="${levelY(n)+4}" text-anchor="${anchor}" font-size="11" fill="${ink}"${n===0?' font-weight="700"':''}>${compactTick(n*scales[key])}</text>`).join('')}</svg>`;
+   return `<svg width="${axisWidth}" height="${height}" aria-hidden="true"><text x="${x}" y="15" text-anchor="${anchor}" font-size="10" fill="${ink}">${axisNames[key]} · ${e(unit)}</text>${levels.map(n=>`<text x="${x}" y="${levelY(n)+4}" text-anchor="${anchor}" font-size="11" fill="${ink}"${n===0?' font-weight="700"':''}>${formatAmountAxis(n*scales[key])}</text>`).join('')}</svg>`;
 
   };
   $('dailyAxis').innerHTML=axis(sides[0],false);

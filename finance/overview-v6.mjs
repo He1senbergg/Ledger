@@ -1,7 +1,6 @@
 
 import {totals} from './core.mjs';
-const axisLabel=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3});
-const largeAxisLabel=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
+import {formatAmountAxis} from './chart-metrics.mjs';
 
 const start = '2025-06';
 const byUnit = {year:4,month:7,day:10};
@@ -220,7 +219,7 @@ export function createOverviewV6({$,money,escape,table}){
   for(const a of axesByType[type]){
    const host=$(prefix(type)+(a.side==='right'?'AxisRight':'Axis'));
    host.style.setProperty('--axis-ink',a.color);
-   host.innerHTML=values.length?`<span class="profit-axis-unit">${a.label} · ${current.currency==='CNY'?'元':escape(current.currency)}</span>${levels.map(n=>{const v=n*scales[a.side];return `<span style="--axis-y:${levelY(n)}px"${n===0?' class="profit-axis-zero"':''}>${(Math.abs(v)>=100000?largeAxisLabel:axisLabel).format(v)}</span>`;}).join('')}`:'';
+   host.innerHTML=values.length?`<span class="profit-axis-unit">${a.label} · ${current.currency==='CNY'?'元':escape(current.currency)}</span>${levels.map(n=>{const v=n*scales[a.side];return `<span style="--axis-y:${levelY(n)}px"${n===0?' class="profit-axis-zero"':''}>${formatAmountAxis(v)}</span>`;}).join('')}`:'';
   }
   const paths=series.map(o=>{
    const fragments=[];let parts=[];
