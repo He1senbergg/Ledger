@@ -1,6 +1,7 @@
 import {backupLabel,readBackupLabel} from './backup-config.mjs';
 import {publishNAV,NAV,sha as validNavSha} from './nav-direct.mjs';
 import {createOverviewV6} from './overview-v6.mjs';
+import {profitScale} from './investment-ui.mjs';
 import {overviewFxRecords,overviewFxReference,refreshOverviewFx} from './overview-fx.mjs';
 import {readManualNAV,applyWeBankManual,applyFailedCodeManual} from './manual-valuation.mjs';
 import {applyAutoValuation,readAutoValuation,newestAutoValuation,autoReportAsOf,readRowValuations,valuationStatus} from './auto-valuation.mjs';
@@ -861,11 +862,14 @@ start();
 
 function renderBalanceTrend(){
  const ledger=currentLedger(),records=all(),unit=$('balanceTrendUnit').value;const points=getBalanceHistory(unit).map(p=>({...p,...convertedBalance(currencyBalances(p.balances),fxData?.rates)}));
- const valid=points.filter(p=>p.amount!==null);if(!valid.length){$('balanceTrendDetail').hidden=true;$('balanceTrend').innerHTML='<p class="muted">等待汇率或可用余额记录。</p>';return;}
- const spacing=Number($('balanceTrendSpacing').value),width=Math.max($('balanceTrendScroll').clientWidth||320,80+Math.max(1,points.length-1)*spacing),height=spacing<25?300:spacing<50?270:240,pad=40,min=Math.min(0,...valid.map(p=>p.amount)),max=Math.max(1,...valid.map(p=>p.amount)),range=Math.max(1,max-min),x=i=>pad+i*(width-pad*2)/Math.max(1,points.length-1),y=value=>190-(value-min)/range*160;
+ const valid=points.filter(p=>Number.isFinite(p.amount));const axis=$('balanceTrendAxis');$('balanceTrendPlot').classList.toggle('with-profit-axis',!!valid.length);if(!valid.length){axis.replaceChildren();$('balanceTrendDetail').hidden=true;$('balanceTrend').innerHTML='<p class="muted">等待汇率或可用余额记录。</p>';return;}
+ const spacing=Number($('balanceTrendSpacing').value),width=Math.max($('balanceTrendScroll').clientWidth||320,80+Math.max(1,points.length-1)*spacing),height=spacing<25?300:spacing<50?270:240,pad=40,{min,max,ticks}=profitScale(valid.map(p=>p.amount)),range=max-min,x=i=>points.length===1?width/2:pad+i*(width-pad*2)/Math.max(1,points.length-1),y=value=>190-(value-min)/range*160;
+ const tickLabel=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2}),largeTick=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
+ axis.innerHTML=`<span class="profit-axis-unit">元</span>${ticks.map(v=>`<span style="--axis-y:${y(v)}px"${v===0?' class="profit-axis-zero"':''}>${(Math.abs(v)>=100000?largeTick:tickLabel).format(v)}</span>`).join('')}`;
+ const grid=ticks.map(v=>`<line x1="0" x2="${width}" y1="${y(v)}" y2="${y(v)}" stroke="${v===0?'#a68d86':'#e6ddda'}" stroke-width="${v===0?1.4:1}"/>`).join('');
  const step=Math.max(12,(width-pad*2)/Math.max(1,points.length-1)),bandWidth=points.length===1?spacing:step;
  let paths='',segment=[];for(let i=0;i<points.length;i++){const p=points[i];if(p.amount===null){if(segment.length)paths+=`<polyline points="${segment.join(' ')}"/>`;segment=[];}else segment.push(x(i)+','+y(p.amount));}if(segment.length)paths+=`<polyline points="${segment.join(' ')}"/>`;
- $('balanceTrend').innerHTML=`<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="账户总余额折线图，月份由旧到新"><line x1="${pad}" x2="${width-pad}" y1="190" y2="190" stroke="#e3d5d2"/><g fill="none" stroke="#98594c" stroke-width="2.5">${paths}</g>${points.map((p,i)=>`<text x="${x(i)}" y="220" fill="#826e69" font-size="11" ${spacing<25?`transform="rotate(-90 ${x(i)} 220)"`:spacing<50?`transform="rotate(-50 ${x(i)} 220)"`:""} text-anchor="${spacing<50?"end":"middle"}">${p.key}</text>${p.amount===null?'':`<g class="${p.key===selectedBalancePoint?'balance-trend-selected':''}" tabindex="0" role="button" aria-pressed="${p.key===selectedBalancePoint}" aria-label="${p.key} 总余额 ${money(p.amount)}" data-balance-month="${p.month}" data-balance-key="${p.key}" data-balance-date="${p.date}" data-balance-amount="${p.amount}"><title>${p.month} ${money(p.amount)}</title><rect class="balance-point-hit" x="${x(i)-bandWidth/2}" y="14" width="${bandWidth}" height="180" fill="transparent"/><circle cx="${x(i)}" cy="${y(p.amount)}" r="${spacing<25?3:5}" fill="#98594c"/></g>`}`).join('')}</svg>`;
+ $('balanceTrend').innerHTML=`<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="账户总余额折线图，月份由旧到新">${grid}<g fill="none" stroke="#98594c" stroke-width="2.5">${paths}</g>${points.map((p,i)=>`<text x="${x(i)}" y="220" fill="#826e69" font-size="11" ${spacing<25?`transform="rotate(-90 ${x(i)} 220)"`:spacing<50?`transform="rotate(-50 ${x(i)} 220)"`:""} text-anchor="${spacing<50?"end":"middle"}">${p.key}</text>${p.amount===null?'':`<g class="${p.key===selectedBalancePoint?'balance-trend-selected':''}" tabindex="0" role="button" aria-pressed="${p.key===selectedBalancePoint}" aria-label="${p.key} 总余额 ${money(p.amount)}" data-balance-month="${p.month}" data-balance-key="${p.key}" data-balance-date="${p.date}" data-balance-amount="${p.amount}"><title>${p.month} ${money(p.amount)}</title><rect class="balance-point-hit" x="${x(i)-bandWidth/2}" y="14" width="${bandWidth}" height="180" fill="transparent"/><circle cx="${x(i)}" cy="${y(p.amount)}" r="${spacing<25?3:5}" fill="#98594c"/></g>`}`).join('')}</svg>`;
  if(selectedBalancePoint){const p=points.find(p=>p.key===selectedBalancePoint);$('balanceTrendDetail').hidden=!p||p.amount===null;if(p&&p.amount!==null)$('balanceTrendDetail').textContent=p.key+' 账户总余额：'+money(p.amount)+' CNY';}
  if(balanceTrendToLatest){requestAnimationFrame(()=>{$('balanceTrendScroll').scrollLeft=$('balanceTrendScroll').scrollWidth;});balanceTrendToLatest=false;}
 }
@@ -888,6 +892,9 @@ $('balanceDate')?.addEventListener('change',event=>{
 });
 
 for(const id of ['balanceTrendUnit','balanceTrendSpacing'])$(id).onchange=()=>{balanceTrendToLatest=true;selectedBalancePoint=null;$('balanceTrendDetail').hidden=true;renderBalanceTrend();};
+let balanceTrendWidth=0,balanceTrendFrame;
+new ResizeObserver(()=>{const w=$('balanceTrendScroll').clientWidth;if(!w||w===balanceTrendWidth||view!=='accounts')return;balanceTrendWidth=w;cancelAnimationFrame(balanceTrendFrame);balanceTrendFrame=requestAnimationFrame(()=>renderBalanceTrend());}).observe($('balanceTrendScroll'));
+
 
 async function saveFinanceMeta(key,value){await persist(s=>({...s,pendingMeta:{...s.pendingMeta,[key]:value}}));scheduleSync();}
 async function saveMilestones(additions){

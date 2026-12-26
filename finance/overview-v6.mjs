@@ -1,6 +1,6 @@
 
 import {totals} from './core.mjs';
-import {dailyScales} from './statistics-ui.mjs';
+import {assetOf} from './finance.mjs';
 const axisLabel=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3});
 const largeAxisLabel=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
 
@@ -8,6 +8,7 @@ const start = '2025-06';
 const byUnit = {year:4,month:7,day:10};
 const unitNames = {year:'年',month:'月',day:'日'};
 const fundKinds = new Set(['理财支出','投资支出']);
+const isStockFund=r=>fundKinds.has(r.kind)&&assetOf(r)==='fund';
 const incomeKinds = new Set(['收入','其它','支出']);
 const chartKinds = new Set([...fundKinds,...incomeKinds,'历史净额','国债支出']);
 const monthPattern=/^\d{4}-(?:0[1-9]|1[0-2])$/;
@@ -18,7 +19,7 @@ export function bucketOverview(records,currency,unit='month',mode='all',chart=tr
  const grouping=new Map();
  for(const r of records) {
   if(r.deleted || r.currency!==currency || (chart&&(r.date.slice(0,7)<start||!chartKinds.has(r.kind))))continue;
-  if(chart&&mode==='invest'&&!fundKinds.has(r.kind)&&r.kind!=='国债支出'&&r.kind!=='历史净额')continue;
+  if(mode==='invest'&&!isStockFund(r)&&r.kind!=='国债支出'&&r.kind!=='历史净额')continue;
   if(chart&&mode==='income'&&!incomeKinds.has(r.kind)&&r.kind!=='历史净额'&&unit!=='month')continue;
   const key=r.date.slice(0,byUnit[unit]||7);
   if(!grouping.has(key))grouping.set(key,[]);
@@ -26,7 +27,7 @@ export function bucketOverview(records,currency,unit='month',mode='all',chart=tr
  }
  return [...grouping].sort(([a],[b])=>a.localeCompare(b)).map(([key,rs])=>{
   const ledgerMonths=new Map();
-  const relevant=r=>mode==='invest'?fundKinds.has(r.kind)||r.kind==='国债支出':incomeKinds.has(r.kind)||fundKinds.has(r.kind)||r.kind==='国债支出';
+  const relevant=r=>mode==='invest'?isStockFund(r)||r.kind==='国债支出':incomeKinds.has(r.kind)||fundKinds.has(r.kind)||r.kind==='国债支出';
   for(const r of rs) {
    const m=r.date.slice(0,7), o=ledgerMonths.get(m)||{legacy:false,classified:false};
    o.legacy||=r.kind==='历史净额';
@@ -36,7 +37,7 @@ export function bucketOverview(records,currency,unit='month',mode='all',chart=tr
   const legacy=rs.some(r=>r.kind==='历史净额');
   const hasReal=rs.some(relevant);
   const unresolved=[...ledgerMonths.values()].some(m=>m.legacy&&!m.classified);
-  return {key,month:key,...totals(rs,currency),fund:sum(rs,r=>fundKinds.has(r.kind)),bond:sum(rs,r=>r.kind==='国债支出'),legacy,unknownSplit:legacy&&(!hasReal||(unit==='year'&&unresolved))};
+  return {key,month:key,...totals(rs,currency),fund:sum(rs,isStockFund),bond:sum(rs,r=>r.kind==='国债支出'),legacy,unknownSplit:legacy&&(!hasReal||(unit==='year'&&unresolved))};
  });
 }
 
@@ -52,30 +53,55 @@ const config = {
   {key:'expense',label:'日常支出',color:'#e95f64',bar:'out'},
   {key:'legacyNet',label:'历史净额',color:'#8756a0',bar:'legacy'},
  ]},
- investment:{chart:'investmentChart',scroll:'investmentChartScroll',detail:'investmentDetail',label:'投资与国债支出',mode:'line',baseSeries:[
-  {key:'fund',label:'投资净投入',color:'#203f36',bar:'investment fund'},
-  {key:'bond',label:'国债净投入',color:'#8e71b5',bar:'bond'},
+ investment:{chart:'investmentChart',scroll:'investmentChartScroll',detail:'investmentDetail',label:'投资支出',mode:'line',baseSeries:[
+  {key:'fund',label:'股票/基金',color:'#203f36',bar:'investment fund'},
+  {key:'bond',label:'国债',color:'#8e71b5',bar:'bond'},
  ]},
 };
 // The legacy net series belongs to the expense (left) axis: it is not
 // classified income. Scale every left-side series independently of the right.
 const axesByType={
  income:[{side:'left',keys:['expense','legacyNet'],label:'支出',color:'#ae343d'},{side:'right',keys:['income'],label:'收入',color:'#238052'}],
- investment:[{side:'left',keys:['fund'],label:'投资',color:'#203f36'},{side:'right',keys:['bond'],label:'国债',color:'#8e71b5'}],
+ investment:[{side:'left',keys:['fund'],label:'股票/基金',color:'#203f36'},{side:'right',keys:['bond'],label:'国债',color:'#8e71b5'}],
 };
 function axisFor(type,key){return axesByType[type].find(a=>a.keys.includes(key)).side;}
-export function overviewLineScales(type,points,series){
- const rows=points.flatMap(t=>series.map(o=>{
-  const side=axisFor(type,o.key);
-  const n=o.key==='legacyNet'?(t.legacy?t.legacyNet:null):t.unknownSplit?null:t[o.key];
-  return {left:side==='left'&&Number.isFinite(n)?n:0,right:side==='right'&&Number.isFinite(n)?n:0};
- }));
- return dailyScales(rows,['left','right']);
+// Pick one common zero position and grid count that minimize unused
+// ranges on both axes, then round each axis's step independently.
+function niceOverviewStep(raw){
+ const magnitude=10**Math.floor(Math.log10(Math.max(.01,raw)));
+ return magnitude*([1,2,2.5,5,10].find(n=>n*magnitude>=raw-1e-10)||10);
 }
+export function overviewLineScales(type,points,series){
+ const bounds={left:{positive:0,negative:0},right:{positive:0,negative:0}};
+ for(const t of points)for(const o of series){
+  const n=o.key==='legacyNet'?(t.legacy?t.legacyNet:null):t.unknownSplit?null:t[o.key];
+  if(!Number.isFinite(n))continue;
+  const b=bounds[axisFor(type,o.key)];
+  b.positive=Math.max(b.positive,n);b.negative=Math.max(b.negative,-n);
+ }
+ const sides=Object.keys(bounds),hasPos=sides.some(k=>bounds[k].positive>0),hasNeg=sides.some(k=>bounds[k].negative>0);
+ let best;
+ for(const steps of [4,5,6])for(let below=0;below<=steps;below++){
+  const above=steps-below;
+  if((hasPos&&!above)||(hasNeg&&!below)||(!hasNeg&&below)||(!hasPos&&hasNeg&&above))continue;
+  const scales={};let score=0;
+  for(const k of sides){
+   const {positive,negative}=bounds[k],span=positive+negative;
+   const raw=Math.max(above?positive/above:0,below?negative/below:0);
+   scales[k]=raw?niceOverviewStep(raw):1;
+   if(span)score+=Math.log(Math.max(1,steps*scales[k]/span));
+  }
+  // Prefer fewer grid lines if the amount of unused space is identical.
+  if(!best||score<best.score-1e-10)best={steps,below,scales,score};
+ }
+ const {steps,below,scales}=best;
+ return {steps,below,scales};
+}
+
 const noteByMode = {
- independent:'投资和国债分别按各自最高绝对值缩放。国债最高柱略高于投资最高柱；柱高不代表两者金额比例。点击月份查看实际净投入（负值表示净赎回）。',
- shared:'投资和国债采用同一金额刻度，柱高可直接比较。柱高显示绝对金额，净赎回仍以负额显示在详情中。',
- line:'投资和国债按所选时间单位汇总净投入，两条曲线使用独立金额刻度（投资左轴、国债右轴），零线对齐，曲线高度不代表两者金额比例。负值表示净赎回；只绘制有相关记录的期间，未拆分的历史期间不当作零。',
+ independent:'股票/基金和国债分别按各自最高绝对值缩放（不含黄金）。国债最高柱略高于投资最高柱；柱高不代表两者金额比例。点击月份查看实际净投入（负值表示净赎回）。',
+ shared:'股票/基金和国债采用同一金额刻度（不含黄金），柱高可直接比较。柱高显示绝对金额，净赎回仍以负额显示在详情中。',
+ line:'股票/基金和国债按所选时间单位汇总净投入（不含黄金），两条曲线使用独立金额刻度（股票/基金左轴、国债右轴），零线对齐，曲线高度不代表两者金额比例。负值表示净赎回；只绘制有相关记录的期间，未拆分的历史期间不当作零。',
 };
 
 export function createOverviewV6({$,money,escape,table}){
@@ -137,7 +163,7 @@ export function createOverviewV6({$,money,escape,table}){
  function summary(type,t){
   const f=x=>money(x,current.currency);
   const legacy=t.legacy?' / 历史净'+(t.legacyNet<0?'流入 ':'流出 ')+f(Math.abs(t.legacyNet)):'';
-  if(type==='investment')return t.key+'：'+(t.unknownSplit?'投资、国债未拆分':'投资净投入 '+f(t.fund)+' / 国债净投入 '+f(t.bond)+' / 合计 '+f(t.investment))+legacy;
+  if(type==='investment')return t.key+'：'+(t.unknownSplit?'股票/基金、国债未拆分':'股票/基金净投入 '+f(t.fund)+' / 国债净投入 '+f(t.bond)+' / 合计 '+f(t.investment))+legacy;
   return t.key+'：'+(t.unknownSplit?'收入与支出未拆分':'收入 '+f(t.income)+' / 支出 '+f(t.expense)+' / 日常结余 '+f(t.income-t.expense)+(states[type].unit==='month'?' / 投资与国债净投入 '+f(t.investment):''))+legacy;
  }
  function select(type,key,toggle){
@@ -210,7 +236,7 @@ export function createOverviewV6({$,money,escape,table}){
    const nth=oldPosition.findIndex(x=>x>=oldScroll);
    if(nth>=0)d.unitState[d.unit]={key:oldPoints[nth].key,offset:oldPosition[nth]-oldScroll};
   }else if(!latest)delete d.unitState[d.unit];
-  d.mode=nextMode;d.unit=nextUnit;d.spacing=spacing;d.points=bucketOverview(current.records,current.currency,nextUnit,line?(type==='investment'?'invest':'income'):'all',line);
+  d.mode=nextMode;d.unit=nextUnit;d.spacing=spacing;d.points=bucketOverview(current.records,current.currency,nextUnit,type==='investment'?'invest':line?'income':'all',line);
   if(!line)d.points=d.points.filter(p=>p.key>=start);
   $(id+'LineOptions').hidden=!line;
   $(id+'Mode').closest('.lab-overview-mode-row').classList.toggle('is-line',line);
