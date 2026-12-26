@@ -497,7 +497,6 @@ button.category-stat .category-amount::after{content:' ›';color:var(--muted,#6
 .overview-month-plot.with-profit-axis{grid-template-columns:clamp(54px,7vw,68px) minmax(0,1fr) clamp(54px,7vw,68px)}
 .overview-month-plot .profit-axis{color:var(--axis-ink,var(--muted))}
 .overview-month-plot .overview-axis-right>span{left:5px;right:auto}
-.overview-month-plot.with-profit-axis:has(#monthInvestmentAxis){grid-template-columns:clamp(68px,7vw,80px) minmax(0,1fr) clamp(54px,7vw,68px)}
 .balance-trend-plot>.balance-trend-scroll{min-width:0;margin-top:0}
 .overview-month-plot .lab-overview-line{margin:0}
 .overview-month-plot .lab-overview-line text{fill:#826e69}
