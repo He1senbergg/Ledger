@@ -1,6 +1,7 @@
 import { element, externalLink, renderMarkdown } from "./markdown.mjs";
 
-const api = "https://api.github.com/repos/He1senbergg/WeeklyLedger-data";
+const repository = "He1senbergg/WeeklyLedger-data";
+const api = "https://api.github.com/repos/" + repository;
 const topics = { "ai-infra": "AI Infra", agent: "Agent Harness" };
 const reportId = /^(?:ai-infra|agent)\/\d{4}\/W(?:0[1-9]|[1-4]\d|5[0-3])$/;
 const $ = (id) => document.getElementById(id);
@@ -13,18 +14,80 @@ let topic = "all";
 let reading = {};
 try { reading = JSON.parse(localStorage.getItem("weeklyledger.reading") || "{}") || {}; } catch {}
 
+// A snapshot always belongs to one token, one repository and one commit.
+// Use the same storage lifetime as the credential, never put it in the snapshot.
+const cacheKey = "weeklyledger.cache.v1";
+const maxPages = 16;
+const maxChars = 1_000_000;
+
+async function openCache(s, remember) {
+  try {
+    const store = remember ? localStorage : sessionStorage;
+    if (store.getItem(tokenKey) !== s.token) return;
+    const bytes = new TextEncoder().encode(api + "\n" + s.token);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const scope = Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+    if (session !== s || store.getItem(tokenKey) !== s.token) return;
+    s.cache = { store, scope };
+    const snapshot = JSON.parse(store.getItem(cacheKey));
+    if (snapshot?.scope !== scope || !/^[\da-f]{40}$/.test(snapshot.ref)) return;
+    const reports = parseIndex(snapshot);
+    if (!Array.isArray(snapshot.pages) || snapshot.pages.length > maxPages || !snapshot.pages.every(page =>
+      page?.id === "biren" ? Array.isArray(page.content?.tracker?.events) :
+        reportId.test(page?.id) && typeof page.content?.markdown === "string" && page.content.data)) return;
+    return { reports, ref: snapshot.ref, checkedAt: snapshot.checkedAt, pages: snapshot.pages };
+  } catch { /* Missing, corrupt or disabled storage is a cold start. */ }
+}
+
+function persist(s) {
+  if (session !== s || !s.cache || !library) return;
+  const { store, scope } = s.cache;
+  try {
+    if (store.getItem(tokenKey) !== s.token) return;
+    const snapshot = { scope, ref: s.ref, checkedAt: s.checkedAt, reports: library, pages: s.pages };
+    // A single replacement cannot expose a new index paired with old content.
+    for (;;) {
+      const text = JSON.stringify(snapshot);
+      if (text.length <= maxChars) {
+        try { store.setItem(cacheKey, text); return; } catch { /* Retry with fewer pages. */ }
+      }
+      if (!snapshot.pages.length) {
+        store.removeItem(cacheKey);
+        return;
+      }
+      snapshot.pages = snapshot.pages.slice(0, -1);
+    }
+  } catch { /* A storage failure must not block reading. */ }
+}
+
+function rememberPage(s, id, content) {
+  if (session !== s || cachedPage(s, id) === content) return;
+  s.pages = [{ id, content }, ...s.pages.filter(page => page.id !== id)].slice(0, maxPages);
+  persist(s);
+}
+
+function cachedPage(s, id) {
+  return s.pages.find(page => page.id === id)?.content;
+}
+
 async function request(token, path, signal, raw = false) {
   const response = await fetch(api + path, {
     headers: { Authorization: "Bearer " + token, Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json" },
     cache: "no-store",
     redirect: "error",
-    signal,
+    signal: AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal,
   });
-  if (!response.ok) throw Error("GitHub 请求失败（" + response.status + "）。请检查私有仓库访问权限。");
+  if (!response.ok) {
+    const error = Error("GitHub 请求失败（" + response.status + "）。请检查私有仓库访问权限。");
+    const denied = response.status === 403 && response.headers.get("x-ratelimit-remaining") !== "0"
+      && !response.headers.has("retry-after");
+    error.revoked = response.status === 401 || denied || (!raw && response.status === 404);
+    throw error;
+  }
   return raw ? response.text() : response.json();
 }
 
-function readFile(path, signal, s = session) {
+function readFile(path, signal, s) {
   return request(s.token, "/contents/" + path + "?ref=" + s.ref, signal, true);
 }
 function syncStatus(s, message) {
@@ -34,22 +97,44 @@ function syncStatus(s, message) {
 }
 async function latestRef(s) {
   const repo = await request(s.token, "", s.controller.signal);
-  if (!repo.private || repo.full_name.toLowerCase() !== "he1senbergg/weeklyledger-data") throw Error("数据源必须是指定的私有仓库。");
+  if (repo.private !== true || repo.full_name?.toLowerCase() !== repository.toLowerCase()) {
+    throw Object.assign(Error("数据源必须是指定的私有仓库。"), { revoked: true });
+  }
   const commit = await request(s.token, "/commits/" + encodeURIComponent(repo.default_branch), s.controller.signal);
   if (!/^[\da-f]{40}$/.test(commit.sha)) throw Error("无法确认数据仓版本。");
   return commit.sha;
 }
 async function readIndex(s) {
-  const index = JSON.parse(await readFile("index.json", s.controller.signal, s));
-  if (!Array.isArray(index.reports)) throw Error("周报索引无效。");
-  return index.reports.filter(({ id, topic }) => reportId.test(id) && id.startsWith(topic + "/")).sort((a,b) => b.date.localeCompare(a.date));
+  return parseIndex(JSON.parse(await readFile("index.json", s.controller.signal, s)));
 }
-async function checkUpdates() {
+
+function parseIndex(index) {
+  if (!Array.isArray(index?.reports)) throw Error("周报索引无效。");
+  const reports = index.reports.filter(entry => reportId.test(entry?.id) && entry.id.startsWith(entry.topic + "/"));
+  if (!reports.every(entry =>
+    typeof entry?.id === "string" && typeof entry.date === "string" &&
+    typeof entry.title === "string" && (entry.tags == null || Array.isArray(entry.tags)))) {
+    throw Error("周报索引无效。");
+  }
+  return reports.sort((a,b) => b.date.localeCompare(a.date));
+}
+function revoke(s, error) {
+  if (session !== s || !error.revoked) return false;
+  try {
+    const store = s.cache?.store;
+    if (store?.getItem(tokenKey) === s.token) store.removeItem(cacheKey);
+  } catch {}
+  disconnect(error.message);
+  $("connection-status").textContent = error.message;
+  return true;
+}
+
+async function checkUpdates(fromCache = false) {
   const s = session;
   const button = $("check-updates");
   if (!s?.ref || !library || button.disabled) return;
   button.disabled = true;
-  syncStatus(s, "正在检查 GitHub 更新…");
+  syncStatus(s, fromCache ? "已打开本地缓存，正在检查更新…" : "正在检查 GitHub 更新…");
   try {
     const ref = await latestRef(s);
     if (session !== s) return;
@@ -58,7 +143,7 @@ async function checkUpdates() {
       syncStatus(s, "已是最新版本");
       return;
     }
-    const candidate = { ...s, ref };
+    const candidate = { ...s, ref, pages: [] };
     const nextLibrary = await readIndex(candidate);
     if (session !== s) return;
     // A refresh must not evict the live report if its replacement cannot be fetched.
@@ -67,11 +152,9 @@ async function checkUpdates() {
     const item = nextLibrary.find(entry => entry.id === id);
     let prepared;
     if (item) {
-      const path = "reports/" + id;
-      const [markdown, data] = await Promise.all([readFile(path + "/report.md", s.controller.signal, candidate), readFile(path + "/data.json", s.controller.signal, candidate)]);
-      prepared = { markdown, data: JSON.parse(data) };
+      prepared = await readReport(id, s.controller.signal, candidate);
     } else if (hash === "#biren") {
-      prepared = { tracker:JSON.parse(await readFile("trackers/biren.json", s.controller.signal, candidate)) };
+      prepared = await readTracker(s.controller.signal, candidate);
     }
     if (session !== s) return;
     if (location.hash !== hash) {
@@ -85,14 +168,15 @@ async function checkUpdates() {
     active = undefined;
     await route(prepared);
     if (session === candidate) {
+      if (!prepared) persist(candidate);
       window.scrollTo(0, scrollY);
       syncStatus(candidate, "已更新");
     }
   } catch (error) {
-    if (session === s && !s.controller.signal.aborted) syncStatus(s, "检查失败，保留当前版本。" + error.message);
-  } finally { button.disabled = false; }
+    if (session === s && !revoke(s, error)) syncStatus(s, "检查失败，保留本地版本。" + error.message);
+  } finally { if (session?.controller === s.controller) button.disabled = false; }
 }
-$("check-updates").addEventListener("click", checkUpdates);
+$("check-updates").addEventListener("click", () => checkUpdates());
 
 function stats() {
   const unread = library.filter(({ id }) => !reading[id]?.read).length;
@@ -251,7 +335,24 @@ function jump(section) {
   else window.scrollTo(0, 0);
 }
 
+async function readReport(id, signal, s) {
+  const path = "reports/" + id;
+  const [markdown, data] = await Promise.all([
+    readFile(path + "/report.md", signal, s),
+    readFile(path + "/data.json", signal, s).then(JSON.parse),
+  ]);
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw Error("周报数据无效。");
+  return { markdown, data };
+}
+
+async function readTracker(signal, s) {
+  const tracker = JSON.parse(await readFile("trackers/biren.json", signal, s));
+  if (!Array.isArray(tracker?.events)) throw Error("追踪数据无效。");
+  return { tracker };
+}
+
 async function route(prepared) {
+  const s = session;
   if (!library) return;
   const hash = location.hash.slice(1);
   const match = /^report\/(.+\/W\d\d)(?:\/((?:section|extra)-\d+|sources))?$/.exec(hash);
@@ -269,16 +370,19 @@ async function route(prepared) {
   if (hash === "biren") {
     report.replaceChildren(element("h1", "壁仞科技追踪"), element("p", "正在读取公开披露…"));
     try {
-      const data = prepared?.tracker ?? JSON.parse(await readFile("trackers/biren.json", signal));
-      if (signal.aborted) return;
+      const page = prepared ?? cachedPage(s, "biren") ?? await readTracker(signal, s);
+      if (signal.aborted || session !== s) return;
+      const data = page.tracker;
+      report.replaceChildren(element("h1", "壁仞科技追踪"));
       for (const item of data.events) {
         report.append(element("h2", item.label), element("p", item.date + " · " + item.summary));
       }
       for (const value of data.charts ?? []) chart(value);
       appendSources(data.sources);
+      rememberPage(s, "biren", page);
       jump();
     } catch (error) {
-      if (!signal.aborted) report.replaceChildren(element("p", error.message));
+      if (!signal.aborted && session === s && !revoke(s, error)) report.replaceChildren(element("p", error.message));
     }
     return;
   }
@@ -290,14 +394,13 @@ async function route(prepared) {
   }
   report.replaceChildren(element("p", "正在读取周报…"));
   try {
-    const path = "reports/" + item.id;
-    const [markdown, data] = prepared ? [prepared.markdown, prepared.data] :
-      await Promise.all([readFile(path + "/report.md", signal), readFile(path + "/data.json", signal).then(JSON.parse)]);
-    if (signal.aborted) return;
-    renderReport(item, markdown, data);
+    const page = prepared ?? cachedPage(s, item.id) ?? await readReport(item.id, signal, s);
+    if (signal.aborted || session !== s) return;
+    renderReport(item, page.markdown, page.data);
+    rememberPage(s, item.id, page);
     jump(match[2]);
   } catch (error) {
-    if (!signal.aborted) report.replaceChildren(element("p", error.message));
+    if (!signal.aborted && session === s && !revoke(s, error)) report.replaceChildren(element("p", error.message));
   }
 }
 
@@ -310,7 +413,7 @@ for (const button of document.querySelectorAll("[data-topic]")) {
   });
 }
 $("search").addEventListener("input", () => listReports(active?.id));
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => route());
 window.addEventListener("scroll", () => {
   if (!active) return;
   const bounds = report.getBoundingClientRect();
@@ -324,6 +427,10 @@ function disconnect(message = "连接私有数据仓后即可阅读周报。") {
   session?.controller.abort();
   routeRequest?.abort();
   session = library = active = undefined;
+  $("check-updates").disabled = false;
+  $("sync-detail").textContent = "";
+  $("stats").textContent = "";
+  $("search").value = "";
   archive.replaceChildren();
   report.replaceChildren();
   $("toc").replaceChildren();
@@ -338,9 +445,18 @@ function storedToken(storageName) {
   try { return window[storageName].getItem(tokenKey) ?? ""; } catch { return ""; }
 }
 
+window.addEventListener("storage", event => {
+  if (session?.cache?.store === event.storageArea && (event.key === tokenKey || event.key === null)
+      && event.newValue !== session.token) disconnect("连接已变更，请重新连接。");
+});
+
 function clearToken() {
   for (const name of ["sessionStorage", "localStorage"]) {
-    try { window[name].removeItem(tokenKey); } catch {}
+    try {
+      const storage = window[name];
+      storage.removeItem(cacheKey);
+      storage.removeItem(tokenKey);
+    } catch {}
   }
 }
 
@@ -361,13 +477,32 @@ $("credentials").addEventListener("submit", (event) => {
   connect(value, remember.checked);
 });
 
+function showLibrary() {
+  $("library").hidden = $("stats").hidden = false;
+  $("status").hidden = true;
+  $("connection-status").textContent = "已连接。";
+}
+
 async function connect(token, remember) {
   disconnect("正在验证 GitHub 连接…");
   const controller = new AbortController();
-  const candidate = { token, controller };
+  const candidate = { token, controller, pages: [] };
   session = candidate;
   $("connection-status").textContent = "正在验证私有仓库…";
   try {
+    if (remember === undefined) {
+      const snapshot = await openCache(candidate, !storedToken("sessionStorage"));
+      if (session !== candidate) return;
+      if (snapshot) {
+        const { reports, ...state } = snapshot;
+        Object.assign(candidate, state);
+        library = reports;
+        showLibrary();
+        route();
+        checkUpdates(true);
+        return;
+      }
+    }
     candidate.ref = await latestRef(candidate);
     if (session !== candidate) return;
     const nextLibrary = await readIndex(candidate);
@@ -375,17 +510,18 @@ async function connect(token, remember) {
     library = nextLibrary;
     candidate.checkedAt = new Date().toISOString();
     syncStatus(candidate, "已连接 · 只读");
-    $("library").hidden = $("stats").hidden = false;
-    $("status").hidden = true;
     if (remember !== undefined) {
       clearToken();
       try { window[remember ? "localStorage" : "sessionStorage"].setItem(tokenKey, token); } catch {}
+      await openCache(candidate, remember);
+      if (session !== candidate) return;
     }
-    $("connection-status").textContent = "已连接。";
+    showLibrary();
+    persist(candidate);
     connection.close();
     route();
   } catch (error) {
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || revoke(candidate, error)) return;
     disconnect(error.message);
     $("connection-status").textContent = error.message;
   }
