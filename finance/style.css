@@ -494,6 +494,9 @@ button.category-stat .category-amount::after{content:' ›';color:var(--muted,#6
 .daily-axis{height:auto;background:transparent}
 .daily-axis svg{display:block;overflow:visible}
 .overview-month-plot>.chart-scroll{min-width:0;margin-top:0}
+.overview-month-plot.with-profit-axis{grid-template-columns:clamp(54px,7vw,68px) minmax(0,1fr) clamp(54px,7vw,68px)}
+.overview-month-plot .profit-axis{color:var(--axis-ink,var(--muted))}
+.overview-month-plot .overview-axis-right>span{left:5px;right:auto}
 .overview-month-plot .lab-overview-line{margin:0}
 .overview-month-plot .lab-overview-line text{fill:#826e69}
 .lab-overview-mode-row + .chart-legend{margin:10px 0 2px}
