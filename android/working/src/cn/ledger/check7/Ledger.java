@@ -96,7 +96,7 @@ public class Ledger extends Activity {
     private String source="";
     private int generation;
     private boolean checking;
-    private ImageView refresh;
+    private RefreshIcon refresh;
     private static final java.util.concurrent.ExecutorService FETCH=java.util.concurrent.Executors.newSingleThreadExecutor();
     private String bundled(String filename)throws IOException{
         try(InputStream in=getAssets().open(filename)){
@@ -186,14 +186,7 @@ public class Ledger extends Activity {
             refreshStatus.setText(checking?(refreshScope<0?"正在检查五个账本的网页…":"正在检查"+NAMES[refreshScope]+"…"):
                 lastResult.isEmpty()?"我的账本":lastResult);
         }
-        if(refresh==null)return;
-        refresh.clearAnimation();
-        refresh.setContentDescription(checking?"正在刷新网页":"刷新网页");
-        if(checking){
-            android.view.animation.RotateAnimation spin=new android.view.animation.RotateAnimation(0,360,1,.5f,1,.5f);
-            spin.setInterpolator(new android.view.animation.LinearInterpolator());
-            spin.setDuration(860);spin.setRepeatCount(-1);refresh.startAnimation(spin);
-        }
+        if(refresh!=null)refresh.setRefreshing(checking);
     }
     private void versionInfo(){
         if(checking||web==null)return;
@@ -289,9 +282,7 @@ public class Ledger extends Activity {
     }
     private void open(int index){
         selectSource();page=index;refreshAll=refreshStatus=null;root.removeAllViews();
-        refresh=new ImageView(this);
-        refresh.setImageResource(R.drawable.refresh);refresh.setColorFilter(COLORS[index]);
-        refresh.setScaleType(ImageView.ScaleType.CENTER);refresh.setFocusable(true);
+        refresh=new RefreshIcon(this,COLORS[index]);
         refresh.setOnClickListener(v->refreshPages(false));
         refresh.setOnLongClickListener(v->{versionInfo();return true;});
         web=new WebView(this);
