@@ -39,7 +39,6 @@ public class Ledger extends Activity {
     }
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root=column(); root.setBackgroundColor(0xfff6f7f5);
         root.setOnApplyWindowInsetsListener((v,i)->{

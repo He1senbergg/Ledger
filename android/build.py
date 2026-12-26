@@ -44,7 +44,7 @@ def build(module):
     if module=='release' and not (ROOT.parent/'LICENSE').is_file():
         raise SystemExit('A release requires the project LICENSE.')
     standalone=module!='working'
-    src=ROOT/('working' if standalone else module)
+    src=ROOT/'working'
     sdk=Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or str(Path.home()/'AppData/Local/Android/Sdk'))
     bt=Path(os.getenv('BUILD_TOOLS',str(sdk/'build-tools/35.0.0'))).resolve()
     jar=Path(os.getenv('ANDROID_JAR',str(sdk/'platforms/android-35/android.jar'))).resolve()
@@ -85,20 +85,21 @@ def build(module):
         xml=(src/'AndroidManifest.xml').read_text(encoding='utf8')
         if release:
             xml=xml.replace('-local"','"')
-        if module in ('working','standalone','release'):
-            # Separate app id prevents replacing the previously signed app.
-            label='Ledger' if standalone else 'Ledger Dev'
-            def localize(text):
-                package='cn.ledger.mobile' if release else ('cn.ledger.mobile.local' if standalone else 'cn.ledger.mobile.dev')
-                return text.replace('cn.ledger.check7',package).replace('android:label="Ledger"','android:label="'+label+'"')
-            xml=localize(xml)
-            converted=[]
-            for file in files:
-                p=dest/file.name
-                code=localize(file.read_text(encoding='utf8'))
-                p.write_text(code,encoding='utf8')
-                converted.append(p)
-            files=converted
+        # Only the application ID and label differ between build variants.
+        package='cn.ledger.mobile' if release else ('cn.ledger.mobile.local' if standalone else 'cn.ledger.mobile.dev')
+        label='Ledger' if standalone else 'Ledger Dev'
+        def localize(text):
+            return text.replace('cn.ledger.check7',package).replace('android:label="Ledger"','android:label="'+label+'"')
+        xml=localize(xml)
+        converted=[]
+        for file in files:
+            p=dest/file.name
+            code=localize(file.read_text(encoding='utf8'))
+            if re.search(r'\bFLAG_SECURE\b|\bset(?:Secure|RecentsScreenshotEnabled|ContentSensitivity)\s*\(',code):
+                raise ValueError('Ledger windows must allow screenshots: '+file.name)
+            p.write_text(code,encoding='utf8')
+            converted.append(p)
+        files=converted
         manifest.write_text(xml,encoding='utf8')
         # Shortcut targetPackage and targetClass must follow the selected build.
         res=dest/'res'
