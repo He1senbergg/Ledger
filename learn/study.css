@@ -108,3 +108,12 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
   .topbar { flex-wrap: wrap; gap: .45rem; }
   .day-info { font-size: .8rem; }
 }
+
+.brand h1{font-family:"Times New Roman",Georgia,serif}
+
+.brand{gap:11px}
+.brand img{width:40px;height:40px;flex:none;object-fit:contain}
+.brand h1{font-size:20px;line-height:1.15;font-weight:700;letter-spacing:0;margin:0}
+.brand #subtitle{font-size:11px;line-height:1.5;margin-top:3px;letter-spacing:1px;font-weight:400}
+@media(min-width:761px) and (max-width:1100px){.brand{gap:8px}.brand img{width:32px;height:32px}.brand h1{font-size:17px}}
+@media(max-width:760px){.brand{gap:8px}.brand img{width:32px;height:32px}.brand h1{font-size:18px}}
