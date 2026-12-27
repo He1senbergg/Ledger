@@ -48,7 +48,14 @@ export function createStatisticsUI(ctx){
  $('dailyScroll').insertAdjacentHTML('afterend','<div id="dailyAxisRight" class="daily-axis daily-axis-right" aria-hidden="true" hidden></div>');
  function paintExpenseDetails(){
   const {result,group,entries}=activeCategory,currency=result.currency;
-  $('expenseDetailRows').innerHTML=entries.slice(0,entryLimit).map(({record:r,amount})=>`<div class="expense-detail-row"><span class="expense-detail-date"><time datetime="${e(r.date)}">${e(r.date)}</time>${r._refundActualDate?'<small>到账 '+e(r._refundActualDate)+'</small>':''}</span><span class="expense-detail-item"><strong>${e(r.category||r.description||'未填写事项')}</strong>${r.description&&r.description!==r.category?`<small>${e(r.description)}</small>`:''}${r.account&&r.account!=='-'?`<small class="muted">账户：${e(r.account)}</small>`:''}</span><span class="expense-detail-amount"><strong>${e(money(amount,currency))}</strong>${r._overviewOriginal?'<small>'+e(money(Math.abs(r._overviewOriginal.amount),r._overviewOriginal.currency))+' · '+e(overviewFxDetailLabel(r._overviewOriginal))+'</small>':''}${r._refundTargetCurrency?'<small>'+e(r._refundReceiptCurrency?'实际回款 '+money(Math.abs(r._refundReceiptAmount),r._refundReceiptCurrency):'折合原支出 '+money(Math.abs(r._refundTargetAmount),r._refundTargetCurrency))+'</small>':''}${r._refundActualDate?'<small>冲减原支出</small>':amount<0?'<small>冲抵</small>':''}</span></div>`).join('');
+  $('expenseDetailRows').innerHTML=entries.slice(0,entryLimit).map(({record:r,amount})=>{
+   const notes=[
+    r._overviewOriginal?money(Math.abs(r._overviewOriginal.amount),r._overviewOriginal.currency)+' · '+overviewFxDetailLabel(r._overviewOriginal):'',
+    r._refundTargetCurrency?(r._refundReceiptCurrency?'实际回款 '+money(Math.abs(r._refundReceiptAmount),r._refundReceiptCurrency):'折合原支出 '+money(Math.abs(r._refundTargetAmount),r._refundTargetCurrency)):'',
+    r._refundActualDate?'冲减原支出':amount<0?'冲抵':''
+   ].filter(Boolean);
+   return `<div class="expense-detail-row"><span class="expense-detail-date"><time datetime="${e(r.date)}">${e(r.date)}</time>${r._refundActualDate?'<small>到账 '+e(r._refundActualDate)+'</small>':''}</span><span class="expense-detail-item"><strong>${e(r.category||r.description||'未填写事项')}</strong>${r.description&&r.description!==r.category?`<small>${e(r.description)}</small>`:''}${r.account&&r.account!=='-'?`<small class="muted">账户：${e(r.account)}</small>`:''}</span><span class="expense-detail-amount"><strong>${e(money(amount,currency))}</strong></span>${notes.length?`<span class="expense-detail-notes muted">${notes.map(note=>`<small>${e(note)}</small>`).join('')}</span>`:''}</div>`;
+  }).join('');
   const more=$('expenseDetailMore'),left=entries.length-entryLimit;
   more.hidden=left<=0;
   if(left>0)more.textContent=`显示更多流水（剩余 ${left} 笔）`;

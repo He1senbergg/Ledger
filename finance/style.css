@@ -427,13 +427,15 @@ button.category-stat .category-amount::after{content:' ›';color:var(--muted,#6
 #expenseDetailDialog .dialog-head{margin-bottom:6px;align-items:center}
 #expenseDetailDialog .dialog-head button{min-width:36px}
 #expenseDetailTotal{font-weight:700;margin:8px 0}
-.expense-detail-scroll{max-height:min(53dvh,460px);overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--line);padding-inline-end:3px}
-.expense-detail-row{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;align-items:start;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+.expense-detail-scroll{min-width:0;max-height:min(53dvh,460px);overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--line);padding-inline-end:3px}
+.expense-detail-row{display:grid;grid-template-columns:max-content minmax(0,1fr) minmax(0,36%);align-items:start;gap:4px 8px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
 .expense-detail-date,.expense-detail-amount{text-align:end;font-variant-numeric:tabular-nums}
-.expense-detail-item{overflow-wrap:anywhere}
+.expense-detail-item,.expense-detail-amount,.expense-detail-notes{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.expense-detail-notes{grid-column:2/-1;line-height:1.55}
+.expense-detail-notes small:first-child{margin-top:0}
 .expense-detail-row small{display:block;margin-top:3px}
 #expenseDetailMore{margin-top:10px}
-@media(max-width:390px){.expense-detail-row{grid-template-columns:minmax(0,1fr) max-content}.expense-detail-date{grid-column:1/-1;text-align:start}}
+@media(max-width:580px){.expense-detail-row{grid-template-columns:minmax(0,1fr) minmax(0,44%)}.expense-detail-date,.expense-detail-notes{grid-column:1/-1}.expense-detail-date{text-align:start}}
 
 .daily-scroll-frame.dual-axis{padding-right:50px}
 .daily-axis.daily-axis-right{left:auto;right:0}
