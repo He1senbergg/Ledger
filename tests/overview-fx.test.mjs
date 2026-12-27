@@ -96,3 +96,29 @@ test('explicit differing notes pair only a unique matching foreign credit',async
  assert.equal(fxPurchaseLots([a,b,{...a,id:'debit2'}]).size,0);
  assert.equal(fxPurchaseLots([a,{...b,currency:'JPY'}]).size,0);
 });
+
+test('explicit imported debit links are exact and preserve legacy net record type',async()=>{
+ const {fxPurchaseLots,fxPurchaseAllocations,validateFxPurchaseChange,fxPurchaseTargetIds}=await import('../finance/overview-fx.mjs');
+ const {validateRecord}=await import('../finance/core.mjs');
+ const legacy={kind:'历史净额',source:{file:'synthetic.xlsx',row:1},version:'1',account:'cash'};
+ const debit=row('debit',72,'CNY',{...legacy,description:'买入',date:'2026-03-01'});
+ const credit=row('credit',-10,'USD',{...legacy,description:'转入',fxPurchaseDebitIds:['debit']});
+ const old=row('old',7,'USD',{...legacy,date:'2026-03-02',legacyFxPurchaseIds:['credit']});
+ const modern=row('modern',5,'USD',{version:'1',account:'cash',date:'2026-03-03',fxPurchaseIds:['credit'],fxRate:6.5});
+ const rows=[modern,old,debit,credit];
+ for(const r of rows)assert.doesNotThrow(()=>validateRecord(r));
+ const x=fxPurchaseAllocations(rows);
+ assert.equal(x.lots.get('credit').rate,7.2);
+ assert.equal(x.links.get('old').cny,5040);
+ assert.equal(x.links.get('modern').unallocated,200);
+ assert.equal(x.links.get('modern').cny,2160);
+ assert.deepEqual(fxPurchaseTargetIds(old),['credit']);
+ const converted=overviewFxRecords(rows,{},reference).records.find(r=>r.id==='old');
+ assert.equal(converted.kind,'历史净额');assert.equal(converted.amount,50.4);
+ assert.throws(()=>validateFxPurchaseChange(rows,{...debit,deleted:true}),/失效/);
+ assert.equal(fxPurchaseLots([...rows,{...credit,id:'dup'}]).size,0);
+ assert.equal(fxPurchaseLots([credit,{...debit,date:'2026-03-02'}]).size,0);
+ assert.throws(()=>validateRecord({...old,fxPurchaseIds:['credit']}),/购汇关联/);
+ assert.throws(()=>validateRecord({...old,source:undefined}),/历史购汇关联/);
+ assert.throws(()=>validateRecord({...old,legacyFxPurchaseIds:['old']}),/历史购汇关联/);
+});
