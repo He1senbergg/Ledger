@@ -54,7 +54,7 @@ test('multiple partial receipts can link to the same original; overage remains r
  assert.equal(validateRefundChange(raw,{...original,amount:13000}).amount,13000);
  assert.throws(()=>validateRefundChange(raw,{...original,deleted:true}),/已有退款关联/);
  assert.throws(()=>validateRefundChange(raw,{...refund,currency:'USD'}),/币种/);
- assert.throws(()=>validateRefundChange(raw,{...refund,date:'2026-10-01'}),/日期/);
+ assert.equal(validateRefundChange(raw,{...refund,date:'2026-10-01'}).date,'2026-10-01');
  const detached={...refund};delete detached.refundOf;
  assert.equal(validateRefundChange(raw,detached),detached);
  assert.equal(refundCandidates(raw,refund,{query:'演示',selected:'a'}).rows[0].id,'a');
@@ -153,4 +153,38 @@ test('multi-target FX conserves converted cents and shows the original currency 
  assert.equal(slices.reduce((n,x)=>n+Math.round(x.amount*100),0),Math.round(converted.records[2].amount*100));
  assert.deepEqual(slices.map(x=>x._overviewOriginal.amount),[-100,-50,-30]);
  assert.equal(slices.at(-1).date,'2026-07-01');
+});
+test('advance receipt is selectable on request and statistically offsets the later expense',()=>{
+ const a=rec('a','2026-02-23',172.5),r=rec('r','2026-01-15',-100,'其它',{refundOf:'a'});
+ assert.equal(refundCandidates([a,r],r).rows.length,0);
+ assert.equal(refundCandidates([a,r],r,{includeLater:true}).rows[0].id,'a');
+ assert.equal(refundCandidates([a,r],r,{selected:['a']}).rows[0].id,'a');
+ assert.equal(validateRefundChange([a],r),r);
+ const p=refundOverviewRecords([a,r]);
+ assert.equal(periodStatistics(p,{from:'2026-01-01',to:'2026-01-31',side:'income'}).total,0);
+ assert.equal(periodStatistics(p,{from:'2026-02-01',to:'2026-02-28'}).total,72.5);
+ assert.equal(totals([a,r]).net,totals(p).net);
+});
+test('explicit cross-currency share uses original currency principal and exact receipt in CNY aggregate',()=>{
+ const a=rec('a','2026-12-23',100,'支出',{currency:'USD',fxRate:6.7}),r=rec('r','2026-12-23',-335,'其它',{refundOf:'a',refundEquivalent:{currency:'USD',amount:50}});
+ const rows=[a,r],snapshot=JSON.stringify(rows),resolution=refundLinks(rows);
+ validateLedger({schema:1,records:rows});
+ assert.equal(resolution.invalid.size,0);
+ assert.equal(refundCandidates(rows,r,{includeOtherCurrencies:true}).rows[0].id,'a');
+ const p=refundOverviewRecords(rows,{},resolution);
+ assert.equal(periodStatistics(p,{...december,currency:'USD'}).total,50);
+ assert.equal(periodStatistics(p,{...december,currency:'CNY',side:'income'}).total,0);
+ assert.equal(p[1]._refundReceiptAmount,-335);
+ const fx=overviewFxRecords(rows),converted=refundOverviewRecords(fx.records,{},resolution,{convertedView:true});
+ assert.equal(periodStatistics(converted,december).total,335);
+ assert.equal(totals(fx.records).net,totals(converted).net);
+ assert.equal(JSON.stringify(rows),snapshot);
+ const later={...r,id:'r2',date:'2027-01-02',amount:-402,refundEquivalent:{currency:'USD',amount:60}};
+ const follow=refundLinks([...rows,later]).links.get('r2');
+ assert.equal(follow.allocations[0].cents,5000);
+ assert.equal(follow.allocations[0].receiptCents,33500);
+ assert.equal(follow.excessCents,6700);
+ assert.throws(()=>validateRefundChange([a],{...r,refundEquivalent:undefined}),/币种/);
+ assert.throws(()=>validateLedger({schema:1,records:[{...r,refundEquivalent:{currency:'CNY',amount:50}}]}),/跨币种/);
+ assert.throws(()=>validateRefundChange([a],{...r,refundEquivalent:{currency:'EUR',amount:50}}),/币种/);
 });
