@@ -295,10 +295,36 @@ test('period metrics expand to max, shrink only as needed and stop at the old mi
 });
 test('period and investment amounts use the same ordered currency and digit wrapping',async()=>{
  const {amountTextChunks}=await import('../finance/investment-ui.mjs');
- for(const str of ['-¥123456789.01','US$12,345.67','-HK$9,999,999.99','¥0.00']){
+ for(const str of ['-¥1,2345,6789.01','US$1,2345.67','-HK$999,9999.99','¥0.00','¥9,9999.99']){
   const chunks=amountTextChunks(str);
-  assert.match(chunks[0],/^[^\d]*\d$/);
+  assert.match(chunks[0],/^[^\d]*\d,?$/);
   assert.equal(chunks.join(''),str);
-  assert.ok(chunks.slice(1).every(chunk=>Array.from(chunk).length===1));
+  assert.ok(chunks.slice(1).every(chunk=>Array.from(chunk).length===1||/^\d,$/.test(chunk)));
+  assert.ok(!chunks.includes(','));
  }
+});
+
+
+test('money groups integer digits by four while preserving currency, decimals and sign',async()=>{
+ const {formatMoney,formatAmountAxis,formatPercentAxis}=await import('../finance/chart-metrics.mjs');
+ assert.equal(formatMoney(9999.99),'¥9999.99');
+ assert.equal(formatMoney(10000),'¥1,0000.00');
+ assert.equal(formatMoney(-123456789.12),'-¥1,2345,6789.12');
+ assert.equal(formatMoney(9999.999),'¥1,0000.00');
+ assert.equal(formatMoney(12345.67,'USD','narrowSymbol'),'$1,2345.67');
+ assert.equal(formatMoney(12345.67,'USD'),'US$1,2345.67');
+ assert.equal(formatMoney(12345,'JPY','symbol',null),'JP¥1,2345');
+ assert.equal(formatMoney(0),'¥0.00');
+ assert.equal(formatAmountAxis(99999),'9,9999');
+ assert.equal(formatAmountAxis(-12345.125),'-1,2345.125');
+ assert.equal(formatAmountAxis(100000),'10万');
+ assert.equal(formatPercentAxis(12345.125),'12345.125%');
+});
+
+test('account tool accepts four-digit formatted amounts and preserves legacy input',async()=>{
+ const {default:tools}=await import('../finance/ledger-tools.js');
+ const account={id:'a',currency:'CNY'};
+ assert.equal(tools.reconciliation(account,'2026-12-27','1,2345.67','12,345.67').difference,0);
+ assert.equal(tools.reconciliation(account,'2026-12-27','-1,2345,6789.12','-123456789.12').difference,0);
+ assert.throws(()=>tools.reconciliation(account,'2026-12-27','1,234,5678.90','0'),/有效/);
 });
