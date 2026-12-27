@@ -14,6 +14,10 @@ class WeeklyTest(unittest.TestCase):
         check_components(old, 29)
         new = activity('AlbumPicker') + activity('IconStudio') + old
         check_components(new, 30)
+        check_components(new, 31)
+        check_components(activity('IconStudio') + old, 32)
+        with self.assertRaises(ValueError):
+            check_components(new, 32)
         for bad in [old, activity('AlbumPicker') + activity('IconStudio', 'true') + old, new + 'E: receiver\n',
                     new + activity('IconStudio'), new.replace('IconStudio', 'Other')]:
             with self.assertRaises(ValueError):

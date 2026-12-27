@@ -13,7 +13,6 @@ import java.util.List;
 
 public final class IconStudio extends Activity {
     private static final int GREEN=0xff0a6052,INK=0xff153e35,PALE=0xffe1f3eb,SUB=0xff526860;
-    private static final int PICK=10;
     private LinearLayout body;
     private boolean busy;
     private String current;
@@ -89,7 +88,7 @@ public final class IconStudio extends Activity {
             background(reset,PALE);card.addView(reset);
         }
         body.addView(card);
-        TextView add=button(busy?"正在处理图片…":"＋ 从手机选择",this::pick);
+        TextView add=button(busy?"正在处理图片…":"＋ 从手机选择",()->IconPicker.choose(this));
         background(add,PALE);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(12);
         body.addView(add,lp);
@@ -155,30 +154,27 @@ public final class IconStudio extends Activity {
         });
         d.show();
     }
-    private void pick(){AlbumPicker.choose(this,PICK);}
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request!=PICK||result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(request!=IconPicker.PICK||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri uri=data.getData();
         if(!"content".equals(uri.getScheme())){toast("请选择本机图片");return;}
         work(()->{
-            Bitmap bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,s)->{
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                int max=Math.max(info.getSize().getWidth(),info.getSize().getHeight());
-                decoder.setTargetSampleSize(1+(max-1)/2048);
-            });
+            IconPhoto bitmap=new IconPhoto(getContentResolver(),uri);
             return ()->crop(bitmap);
         });
     }
-    private void crop(Bitmap bitmap){
+    private void crop(IconPhoto bitmap){
         IconCrop view=new IconCrop(this,bitmap);
         LedgerDialog dialog=new LedgerDialog(this,"拖动定位 · 双指缩放",null);
+        if(Math.min(bitmap.width,bitmap.height)<IconPhoto.OUTPUT)
+            dialog.explain("所选图片仅 "+bitmap.width+" × "+bitmap.height+" 像素。建议从相册选择更清晰的原图。");
         dialog.content(view);
         dialog.confirm("保存到本机",()->{
-            Bitmap out=view.result();
+            Rect area=view.area();
             dialog.dismiss();
             work(()->{
-                String key=LocalIcons.save(this,out);
+                String key=LocalIcons.save(this,bitmap.result(area));
                 return ()->menu(key);
             });
         });

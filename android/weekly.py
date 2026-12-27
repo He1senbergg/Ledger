@@ -26,6 +26,7 @@ def check_components(tree, code):
     expected = {'.TimePunch': 'false', '.Ledger': 'true'}
     if code >= 30:
         expected['.IconStudio'] = 'false'
+    if code in (30, 31):
         expected['.AlbumPicker'] = 'false'
     components = []
     for kind, attrs in re.findall(r'E: (activity(?:-alias)?|receiver|service|provider)\b([^\n]*(?:\n\s*A:[^\n]*)*)', tree):
@@ -43,7 +44,7 @@ def public_package(apk):
     info = subprocess.check_output([tool('aapt2'), 'dump', 'badging', apk], encoding='utf8')
     match = re.match(r"package: name='cn\.ledger\.mobile' versionCode='(\d+)' versionName='(\d+\.\d+\.\d+)'", info)
     expected = ['android.permission.INTERNET']
-    if match and int(match[1]) >= 30:
+    if match and int(match[1]) in (30, 31):
         expected.extend(['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.READ_MEDIA_IMAGES',
                          'android.permission.READ_MEDIA_VISUAL_USER_SELECTED'])
     if not match or sorted(re.findall(r"^uses-permission[^:]*: name='([^']+)'", info, re.M)) != sorted(expected):
