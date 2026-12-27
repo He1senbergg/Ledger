@@ -467,6 +467,8 @@ function disconnect(message = "连接私有数据仓后即可阅读周报。") {
   session?.controller.abort();
   routeRequest?.abort();
   session = library = active = undefined;
+  $("connect").hidden = false;
+  $("sidebar-disconnect").hidden = true;
   $("check-updates").disabled = false;
   $("sync-detail").textContent = "";
   $("stats").textContent = "";
@@ -500,13 +502,15 @@ function clearToken() {
   }
 }
 
-$("disconnect").addEventListener("click", () => {
+function disconnectUser() {
   clearToken();
   disconnect();
   $("credentials").reset();
   $("connection-status").textContent = "";
   connection.close();
-});
+}
+$("disconnect").addEventListener("click", disconnectUser);
+$("sidebar-disconnect").addEventListener("click", disconnectUser);
 
 $("credentials").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -518,6 +522,8 @@ $("credentials").addEventListener("submit", (event) => {
 });
 
 function showLibrary() {
+  $("connect").hidden = true;
+  $("sidebar-disconnect").hidden = false;
   $("library").hidden = $("stats").hidden = $("topics").hidden = false;
   $("status").hidden = true;
   $("connection-status").textContent = "已连接。";
