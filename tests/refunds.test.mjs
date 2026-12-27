@@ -198,3 +198,24 @@ test('candidate list follows ledger date and original row order, including selec
  assert.deepEqual(refundCandidates(rows,receipt,{selected:['old','later'],limit:2}).rows.map(r=>r.id),['later','second','old']);
  assert.deepEqual(refundCandidates(rows,receipt,{includeLater:true,limit:2,selected:['old']}).rows.map(r=>r.id),['later','near','old']);
 });
+test('one cross-currency reimbursement can offset multiple same-currency original expenses and preserve the exact receipt',()=>{
+ const a=rec('a','2026-07-17',6000,'支出',{currency:'JPY',fxRate:.048899});
+ const b=rec('b','2026-07-18',4000,'支出',{currency:'JPY',fxRate:.048899});
+ const c=rec('c','2026-07-18',448,'支出',{currency:'JPY',fxRate:.048899});
+ const r=rec('r','2026-07-14',-500,'其它',{refundOfIds:['a','b','c'],refundMultiEquivalent:{currency:'JPY',amount:10225.16}});
+ const all=[a,b,c,r],res=refundLinks(all);validateLedger({schema:1,records:all});
+ assert.equal(res.invalid.size,0);
+ const link=res.links.get('r');assert.equal(link.cross,true);assert.equal(link.excessCents,0);
+ assert.equal(link.allocations.reduce((n,x)=>n+x.cents,0),1022516);
+ assert.equal(link.allocations.reduce((n,x)=>n+x.receiptCents,0),50000);
+ const raw=refundOverviewRecords(all,{},res);
+ assert.equal(periodStatistics(raw,{from:'2026-07-01',to:'2026-07-31',currency:'JPY'}).total,222.84);
+ const fx=overviewFxRecords(all);const converted=refundOverviewRecords(fx.records,{},res,{convertedView:true});
+ assert.equal(Math.round(periodStatistics(converted,{from:'2026-07-01',to:'2026-07-31'}).total*100),1090);
+ assert.equal(converted.filter(x=>x._refundOriginalId).reduce((n,x)=>n+Math.round(x.amount*100),0),-50000);
+ const over={...r,amount:-600,refundMultiEquivalent:{currency:'JPY',amount:12000}};
+ const o=refundLinks([a,b,c,over]).links.get('r');
+ assert.equal(o.excessCents,7760);assert.equal(o.allocations.reduce((n,v)=>n+v.receiptCents,0)+o.excessCents,60000);
+ const mixed={...b,currency:'USD'};assert.equal(refundLinks([a,mixed,c,r]).invalid.has('r'),true);
+ assert.throws(()=>validateLedger({schema:1,records:[{...r,refundOfIds:['a']}]}),/跨币种多笔/);
+});
