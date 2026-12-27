@@ -19,32 +19,68 @@
     ul { padding: 0; margin: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
     .card { display: grid; grid-template-columns: 3.5rem 1fr; align-items: start; gap: 1rem; height: 100%; padding: 1.45rem; color: inherit; text-decoration: none; background: #fafbf7; border: 1px solid #d0dace; border-radius: 1.2rem; }
     .card.time { background: #f3faf9; border-color: #cbdfe0; }
-    .card.time:hover { background: #fff; border-color: #14675a; }
     .card.time:focus-visible { outline-color: #14675a; }
     .card.time .mark { background: #163e43; }
     .card.time .open { color: #14675a; }
     .card.learn { background: #f3f7fe; border-color: #cddbee; }
-    .card.learn:hover { background: #fff; border-color: #284b76; }
     .card.learn:focus-visible { outline-color: #284b76; }
     .card.learn .mark { background: #284b76; }
     .card.learn .open { color: #284b76; }
     .card.finance { background: #fffdfb; border-color: #e8d9d0; }
-    .card.finance:hover { background: #fff; border-color: #963e32; }
     .card.finance:focus-visible { outline-color: #963e32; }
     .card.finance .mark { background: #963e32; }
     .card.finance .open { color: #963e32; }
     .card.weekly { background: #fffaff; border-color: #e1d3e8; }
-    .card.weekly:hover { background: #fff; border-color: #673881; }
     .card.weekly:focus-visible { outline-color: #673881; }
     .card.weekly .mark { background: #4c2863; }
     .card.weekly .open { color: #673881; }
-    .card:hover { background: #fff; border-color: #62877a; }
     .card:focus-visible { outline: 3px solid #227563; outline-offset: 4px; }
     .mark { display: grid; place-items: center; aspect-ratio: 1; width: 100%; border-radius: .85rem; overflow: hidden; background: #193d35; color: #dce999; font: bold 2.25rem/1 Georgia, serif; }
     .mark img { display: block; width: 100%; }
     h2 { font-size: 1.45rem; letter-spacing: -.025em; }
     .description { margin-top: .3rem; color: #4e6358; }
     .open { display: inline-block; margin-top: 1.15rem; font-size: .9rem; font-weight: 650; color: #145d4d; }
+    @media (hover: hover) and (pointer: fine) {
+      .card.time:hover { background: #fff; border-color: #14675a; }
+      .card.learn:hover { background: #fff; border-color: #284b76; }
+      .card.finance:hover { background: #fff; border-color: #963e32; }
+      .card.weekly:hover { background: #fff; border-color: #673881; }
+      .card:hover { background: #fff; border-color: #62877a; }
+    }
+    @media (max-width: 47.5rem) {
+      main { width: min(100% - 1.5rem, 36rem); padding-block: 1.4rem 1.6rem; }
+      header { margin-bottom: 1.1rem; }
+      h1 { font-size: clamp(2.6rem, 9vw, 3.4rem); }
+      header p { margin-top: .25rem; font-size: .98rem; }
+      .codex-credit { margin-top: .3rem; font-size: .77rem; }
+      ul { grid-template-columns: 1fr; gap: .55rem; }
+      .card { grid-template-columns: 2.65rem minmax(0, 1fr); align-items: center; gap: .75rem; padding: .8rem .9rem; border-radius: .9rem; }
+      .mark { border-radius: .65rem; }
+      h2 { font-size: 1.18rem; line-height: 1.25; }
+      .description { margin-top: .18rem; font-size: .81rem; line-height: 1.45; }
+      .open { margin-top: .25rem; font-size: .76rem; line-height: 1.3; }
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark; color: #e6eee6; background: #19231f; }
+      header p,.codex-credit,.description { color: #a9bbb0; }
+      .card { background: #26332c; border-color: #3e5548; }
+      .card.time { background: #233437; border-color: #3b555a; }
+      .card.finance { background: #382b28; border-color: #60413b; }
+      .card.learn { background: #263344; border-color: #435471; }
+      .card.weekly { background: #342b3b; border-color: #564062; }
+      .card .open { color: #a0d4bc; }
+      .card.time .open { color: #9bd5ca; }
+      .card.finance .open { color: #ffb6a4; }
+      .card.learn .open { color: #b7d4ff; }
+      .card.weekly .open { color: #d7b4ee; }
+      @media (hover: hover) and (pointer: fine) {
+        .card:hover { background: #304337; border-color: #83bca2; }
+        .card.time:hover { background: #2b4446; border-color: #80bdb2; }
+        .card.finance:hover { background: #493530; border-color: #d59383; }
+        .card.learn:hover { background: #30435b; border-color: #8ab3e3; }
+        .card.weekly:hover { background: #42364e; border-color: #ba98d1; }
+      }
+    }
   </style>
 </head>
 <body>
