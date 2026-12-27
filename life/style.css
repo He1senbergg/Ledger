@@ -77,7 +77,7 @@ h3{font-size:1.125rem}
 #sidebarMenu{display:flex;flex-direction:column;flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;margin:0 -8px -6px;padding:0 8px 6px;scrollbar-width:thin}
 #nav{display:grid;gap:8px;margin:50px 0 16px}
 #nav button{padding:10px 16px;text-align:left;background:transparent;color:var(--muted);border:1px solid transparent;border-radius:9px;font-weight:500;min-height:44px}
-#nav button:hover{background:#dce4d9}
+@media(min-width:761px) and (hover:hover) and (pointer:fine){#nav button:not([aria-current]):hover{background:#dce4d9}}
 #nav button[aria-current]{background:var(--accent);color:white;border-color:var(--accent);box-shadow:0 5px 14px #1e403911}
 .session{align-items:flex-start;justify-content:flex-start;margin-top:auto;flex-direction:column;gap:12px}
 .session button{padding:.35rem .65rem;font-size:.8rem;background:var(--paper)}
@@ -157,3 +157,51 @@ main{width:auto;max-width:1600px;margin:0 0 0 var(--sidebar-width);padding:24px 
  body.sidebar-collapsed:has(header.top.ledger-life){grid-template-columns:0 minmax(0,1fr)}
  body.sidebar-collapsed header.top.ledger-life .ledger-slot{display:none}
 }
+
+/* Match FinanceLedger typography sizes without replacing LifeLedger's palette or layout. */
+body{font-size:14px}
+button,input,select{font-size:14px}
+.top .brand{font-family:"Times New Roman",Georgia,serif;font-size:20px}
+.top .brand small{font-size:11px}
+#nav button{font-size:14px;line-height:26.4px}
+.session button,.ledger-home{font-size:12px}
+h1,.refresh-toolbar h1{font-size:30px}
+h2{font-size:17px}
+h3{font-size:15px}
+.muted,time,.refresh-toolbar p{font-size:12px}
+.login label{font-size:13px}
+.source table{font-size:12px}
+.refresh-toolbar button{font-size:14px}
+@media(min-width:761px) and (max-width:1100px){
+ .top .brand{font-size:17px}
+}
+@media(max-width:760px){
+ .top .brand{font-size:18px}
+ #nav button{font-size:12px;line-height:19.8px}
+ .refresh-toolbar h1{font-size:1.33rem}
+ h1{font-size:25px}
+ .refresh-toolbar button{font-size:12px}
+ .refresh-toolbar p{font-size:11px}
+ #search input{font-size:16px}
+}
+
+/* Shared wordmark sizing; do not affect the top-level Ledger entrance. */
+.top .brand{font-size:20px;line-height:1.15;font-weight:700;letter-spacing:0;gap:11px}
+.top .brand img{width:40px;height:40px;flex:none;display:block;object-fit:contain;}
+.top .brand small{font-size:11px;line-height:1.5;margin-top:3px;letter-spacing:1px;font-weight:400}
+@media(min-width:761px) and (max-width:1100px){
+ .top .brand{font-size:17px;gap:8px}
+ .top .brand img{width:32px;height:32px}
+}
+@media(max-width:760px){
+ .top .brand{font-size:18px;gap:8px}
+ .top .brand img{width:32px;height:32px}
+}
+#nav button{-webkit-tap-highlight-color:transparent}
+@media(max-width:760px),(hover:none),(pointer:coarse){
+ #nav button:not([aria-current]):hover{background:transparent}
+}
+
+/* Use FinanceLedger's navigation row height, not the longer reading line-height. */
+#nav button{line-height:normal;min-height:0;padding-block:12px}
+@media(max-width:760px){#nav button{padding-block:9px}}
