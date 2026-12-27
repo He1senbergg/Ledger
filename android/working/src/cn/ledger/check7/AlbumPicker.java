@@ -21,11 +21,15 @@ public final class AlbumPicker extends Activity {
     private static final Uri IMAGES=MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
     private final ExecutorService worker=Executors.newFixedThreadPool(3);
     private GridView grid;
-    private TextView status,more;
-    private LinearLayout albums;
+    private static final String ALL="",ALBUMS="albums";
+    private TextView status,more,title,photos,albums;
+    private Map<String,List<Long>> groups=Collections.emptyMap();
+    private Map<String,String> titles=Collections.emptyMap();
+    private final List<String> folders=new ArrayList<>();
+    private final Map<String,int[]> positions=new HashMap<>();
     private boolean requesting;
     private int generation;
-    private String selected="";
+    private String selected=ALL;
     private CancellationSignal query;
 
     static void choose(Activity owner,int request){
@@ -71,21 +75,34 @@ public final class AlbumPicker extends Activity {
                     i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
         });
         LinearLayout top=new LinearLayout(this);
-        top.addView(action("‹ 返回",this::finish));
-        TextView title=action("本机相册",null);title.setTextSize(19);title.setTypeface(Typeface.DEFAULT_BOLD);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(action("‹ 返回",this::back),dp(90),-2);
+        title=action("本机相册",null);title.setTextSize(18);title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine();title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setPadding(0,0,0,0);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        more=action("选择更多",this::request);top.addView(more);
+        more=action("选择更多",this::request);more.setPadding(0,0,0,0);top.addView(more,dp(90),-2);
         root.addView(top);
-        HorizontalScrollView strip=new HorizontalScrollView(this);
-        albums=new LinearLayout(this);strip.addView(albums);root.addView(strip);
         status=action("正在读取相册…",null);root.addView(status);
         grid=new GridView(this);
-        grid.setNumColumns(GridView.AUTO_FIT);grid.setColumnWidth(dp(100));
-        grid.setHorizontalSpacing(dp(3));grid.setVerticalSpacing(dp(3));grid.setPadding(dp(8),dp(6),dp(8),dp(8));
+        grid.setNumColumns(GridView.AUTO_FIT);
         grid.setOnItemClickListener((parent,v,pos,id)->{
+            if(ALBUMS.equals(selected)){
+                showGroup(folders.get(pos));
+                return;
+            }
             setResult(RESULT_OK,new Intent().setData((Uri)parent.getItemAtPosition(pos)));finish();
         });
         root.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout bar=new LinearLayout(this);
+        bar.setBackgroundColor(0xfffafcfb);bar.setElevation(dp(5));
+        bar.setPadding(0,dp(8),0,dp(8));
+        photos=tab("照片",R.drawable.tab_photos,ALL);
+        albums=tab("相册",R.drawable.tab_albums,ALBUMS);
+        bar.addView(photos,new LinearLayout.LayoutParams(0,-2,1));
+        bar.addView(albums,new LinearLayout.LayoutParams(0,-2,1));
+        root.addView(bar);
+        updateTabs();
         setContentView(root);
         if(state==null&&!readable())request();
     }
@@ -97,7 +114,9 @@ public final class AlbumPicker extends Activity {
     private void clear(){
         generation++;
         if(query!=null)query.cancel();
-        retire();grid.setAdapter(null);albums.removeAllViews();
+        remember();retire();grid.setAdapter(null);
+        folders.clear();groups=Collections.emptyMap();titles=Collections.emptyMap();
+        title.setText("本机相册");
     }
     @Override protected void onStop(){clear();super.onStop();}
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
@@ -116,16 +135,15 @@ public final class AlbumPicker extends Activity {
         worker.execute(()->{
             Map<String,List<Long>> groups=new LinkedHashMap<>();
             Map<String,String> titles=new LinkedHashMap<>();
-            titles.put("","全部");groups.put("",new ArrayList<>());
+            groups.put(ALL,new ArrayList<>());
             String[] cols={"_id","bucket_id","bucket_display_name"};
             try(Cursor c=getContentResolver().query(IMAGES,cols,null,null,"date_added DESC, _id DESC",signal)){
                 if(c==null)throw new IllegalStateException();
                 while(c.moveToNext()){
                     if(signal.isCanceled())return;
-                    Long id=c.getLong(0);groups.get("").add(id);
-                    if(c.isNull(1)||c.isNull(2))continue;
-                    String key=c.getString(1);
-                    titles.put(key,c.getString(2));
+                    Long id=c.getLong(0);groups.get(ALL).add(id);
+                    String key=c.isNull(1)?"other":"bucket:"+c.getString(1);
+                    titles.put(key,c.isNull(2)||c.getString(2).trim().isEmpty()?"其他":c.getString(2));
                     groups.computeIfAbsent(key,k->new ArrayList<>()).add(id);
                 }
             }catch(RuntimeException e){
@@ -134,43 +152,119 @@ public final class AlbumPicker extends Activity {
             }
             runOnUiThread(()->{
                 if(ticket!=generation)return;
-                if(groups.get("").isEmpty()){status.setText("没有可访问的图片");return;}
+                if(groups.get(ALL).isEmpty()){status.setText("没有可访问的图片");return;}
                 status.setVisibility(View.GONE);
-                if(!groups.containsKey(selected))selected="";
-                for(String key:titles.keySet()){
-                    TextView tab=action(titles.get(key),()->showGroup(groups,key));
-                    tab.setTag(key);albums.addView(tab);
-                }
-                showGroup(groups,selected);
+                AlbumPicker.this.groups=groups;
+                AlbumPicker.this.titles=titles;
+                folders.addAll(titles.keySet());
+                showGroup(groups.containsKey(selected)?selected:ALBUMS);
             });
         });
     }
-    private void retire(){
-        if(grid.getAdapter() instanceof Photos)((Photos)grid.getAdapter()).retired=true;
+    private TextView tab(String name,int icon,String key){
+        TextView t=action(name,()->showGroup(key));
+        t.setTextSize(13);t.setCompoundDrawablesWithIntrinsicBounds(0,icon,0,0);
+        t.setCompoundDrawablePadding(dp(3));
+        t.setBackgroundResource(android.R.drawable.list_selector_background);
+        return t;
     }
-    private void showGroup(Map<String,List<Long>> groups,String key){
-        selected=key;
-        for(int i=0;i<albums.getChildCount();i++){
-            TextView tab=(TextView)albums.getChildAt(i);
-            boolean on=key.equals(tab.getTag());tab.setSelected(on);
-            tab.setTypeface(on?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
-            tab.setBackgroundColor(on?0xffdcefe7:Color.TRANSPARENT);
+    private void updateTabs(){
+        boolean all=ALL.equals(selected);
+        for(TextView t:new TextView[]{photos,albums}){
+            boolean on=(t==photos)==all;
+            int color=on?0xff104f42:0xff77837f;
+            t.setSelected(on);t.setTextColor(color);
+            t.getCompoundDrawables()[1].mutate().setTint(color);
+            t.setTypeface(on?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
         }
-        retire();grid.setAdapter(new Photos(groups.get(key)));
+        title.setText(all?"本机相册":ALBUMS.equals(selected)?"我的相册":titles.get(selected));
     }
-    private final class Photos extends BaseAdapter {
+    private void back(){
+        if(!ALL.equals(selected)&&!ALBUMS.equals(selected))showGroup(ALBUMS);
+        else finish();
+    }
+    @Override public void onBackPressed(){back();}
+    private void remember(){
+        if(grid.getChildCount()>0)positions.put(selected,new int[]{
+            grid.getFirstVisiblePosition(),grid.getChildAt(0).getTop()-grid.getPaddingTop()});
+    }
+    private void showGroup(String key){
+        if(key.equals(selected)&&grid.getAdapter()!=null)return;
+        remember();
+        selected=key;
+        updateTabs();
+        if(groups.isEmpty())return;
+        boolean covers=ALBUMS.equals(key);
+        retire();
+        grid.setAdapter(null);
+        int margin=dp(covers?16:2);
+        grid.setPadding(margin,dp(covers?10:2),margin,dp(10));
+        grid.setColumnWidth(dp(covers?88:100));
+        grid.setHorizontalSpacing(dp(covers?12:2));
+        grid.setVerticalSpacing(dp(covers?18:2));
+        grid.setAdapter(new Tiles(covers?null:groups.get(key)));
+        int[] previous=positions.get(key);
+        if(previous!=null&&previous[0]<grid.getCount()){
+            // GridView ignores AbsListView's list-specific top offset on some devices.
+            ListAdapter adapter=grid.getAdapter();
+            grid.post(()->{
+                if(grid.getAdapter()!=adapter)return;
+                grid.setSelection(previous[0]);
+                if(previous[1]!=0)grid.postOnAnimation(()->{
+                    if(grid.getAdapter()==adapter&&grid.getFirstVisiblePosition()==previous[0])
+                        grid.scrollListBy(-previous[1]);
+                });
+            });
+        }
+    }
+    private void retire(){
+        if(grid.getAdapter() instanceof Tiles)((Tiles)grid.getAdapter()).retired=true;
+    }
+    private final class AlbumCard extends LinearLayout {
+        final ImageView cover=new ImageView(AlbumPicker.this);
+        final TextView name=new TextView(AlbumPicker.this),count=new TextView(AlbumPicker.this);
+        AlbumCard(){
+            super(AlbumPicker.this);
+            setOrientation(VERTICAL);
+            android.graphics.drawable.GradientDrawable mask=new android.graphics.drawable.GradientDrawable();
+            mask.setColor(0xffe1ebe6);mask.setCornerRadius(dp(14));
+            cover.setBackground(mask);cover.setClipToOutline(true);
+            addView(cover,-1,0);
+            name.setTextSize(15);name.setTypeface(Typeface.DEFAULT_BOLD);name.setTextColor(0xff153e35);
+            name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setPadding(dp(3),dp(7),dp(3),0);
+            count.setTextSize(13);count.setTextColor(0xff62746e);count.setPadding(dp(3),0,dp(3),0);
+            addView(name,-1,-2);addView(count,-1,-2);
+        }
+    }
+    private final class Tiles extends BaseAdapter {
         private final List<Long> ids;
         private volatile boolean retired;
-        Photos(List<Long> ids){this.ids=ids;}
-        public int getCount(){return ids.size();}
-        public long getItemId(int pos){return ids.get(pos);}
+        Tiles(List<Long> ids){this.ids=ids;}
+        public int getCount(){return ids==null?folders.size():ids.size();}
+        public long getItemId(int pos){return ids==null?groups.get(folders.get(pos)).get(0):ids.get(pos);}
         public Uri getItem(int pos){return ContentUris.withAppendedId(IMAGES,getItemId(pos));}
         public View getView(int pos,View recycled,ViewGroup parent){
-            ImageView image=recycled==null?new ImageView(AlbumPicker.this):(ImageView)recycled;
             int side=Math.max(1,grid.getColumnWidth());
-            image.setLayoutParams(new AbsListView.LayoutParams(-1,side));
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setBackgroundColor(0xffe1ebe6);
-            image.setContentDescription("照片 "+(pos+1));image.setImageDrawable(null);
+            ImageView image;
+            View tile;
+            if(ids==null){
+                AlbumCard card=recycled instanceof AlbumCard?(AlbumCard)recycled:new AlbumCard();
+                String key=folders.get(pos);
+                card.name.setText(titles.get(key));
+                card.count.setText(String.valueOf(groups.get(key).size()));
+                card.setMinimumHeight(side+card.name.getLineHeight()*2+card.count.getLineHeight()+dp(14));
+                image=card.cover;
+                image.setLayoutParams(new LinearLayout.LayoutParams(-1,side));
+                tile=card;
+            }else{
+                image=recycled instanceof ImageView?(ImageView)recycled:new ImageView(AlbumPicker.this);
+                image.setLayoutParams(new AbsListView.LayoutParams(-1,side));
+                image.setBackgroundColor(0xffe1ebe6);
+                image.setContentDescription("照片 "+(pos+1));
+                tile=image;
+            }
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setImageDrawable(null);
             Uri uri=getItem(pos);
             if(image.getTag() instanceof CancellationSignal)((CancellationSignal)image.getTag()).cancel();
             CancellationSignal task=new CancellationSignal();image.setTag(task);
@@ -181,7 +275,7 @@ public final class AlbumPicker extends Activity {
                     runOnUiThread(()->{if(image.getTag()==task&&grid.getAdapter()==this)image.setImageBitmap(b);});
                 }catch(Exception ignored){/* A photo can disappear or lose its grant while scrolling. */}
             });
-            return image;
+            return tile;
         }
     }
 }
