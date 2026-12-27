@@ -19,6 +19,7 @@ public class Ledger extends Activity {
     private static final String[] NOTES={"收支、余额与投资收益","日常记录与复盘","上下班与工时","计划、课程与进度","阅读每周报告"};
     private static final int[] COLORS={0xff963e32,0xff126457,0xff265b89,0xff855492,0xff695528};
     private WebView web;
+    private LedgerWebDialogs webDialogs;
     private PageHeader header;
     private LinearLayout root;
     private int page=-1;
@@ -199,12 +200,12 @@ public class Ledger extends Activity {
     private void versionInfo(){
         if(checking||web==null)return;
         WebAssets latest=currentSite();
-        AlertDialog.Builder info=new AlertDialog.Builder(this).setTitle(NAMES[page]+" · 网页版本")
-            .setMessage((latest==null?"APK 内置网页":"缓存版本 "+latest.revision.substring(0,7))+
+        LedgerDialog info=new LedgerDialog(this,NAMES[page]+" · 网页版本",null);
+        info.explain((latest==null?"APK 内置网页":"缓存版本 "+latest.revision.substring(0,7))+
               (owner.isEmpty()?"":"\n来源 "+owner+"/Ledger · main")+
-              "\n\n刷新和恢复仅影响当前账本。仅使用可信仓库，网页代码可访问对应账本的本地数据。")
-            .setNegativeButton("关闭",null);
-        if(latest!=null)info.setNeutralButton("恢复内置网页",(d,w)->{
+              "\n\n刷新和恢复仅影响当前账本。仅使用可信仓库，网页代码可访问对应账本的本地数据。");
+        if(latest==null)info.acknowledge("关闭",()->{});
+        else info.decision("关闭","恢复内置网页",false,()->{
             cache(owner,KEYS[page]).delete();sites.remove(KEYS[page]);
             reloadPages(web,"已恢复内置网页");
         });
@@ -221,9 +222,10 @@ public class Ledger extends Activity {
                 message(result);
             };
             if("true".equals(value)){
-                new AlertDialog.Builder(this).setTitle("重新加载当前账本？")
-                    .setMessage("页面有编辑或同步活动。重新加载可能丢失未保存的输入。也可以稍后重新进入。")
-                    .setNegativeButton("稍后",null).setPositiveButton("重新加载",(d,w)->reload.run()).show();
+                LedgerDialog dialog=new LedgerDialog(this,"重新加载当前账本？",null);
+                dialog.explain("页面有编辑或同步活动。重新加载可能丢失未保存的输入。也可以稍后重新进入。");
+                dialog.decision("稍后","重新加载",false,reload);
+                dialog.show();
             }else reload.run();
         });
     }
@@ -303,7 +305,6 @@ public class Ledger extends Activity {
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setSaveFormData(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        web.setWebChromeClient(new WebChromeClient());
         String key=KEYS[index];
         String space=getPreferences(0).getString("space:"+owner,null);
         if(space==null){
@@ -311,6 +312,8 @@ public class Ledger extends Activity {
             getPreferences(0).edit().putString("space:"+owner,space).apply();
         }
         origin="https://"+key+"."+space+".appassets.androidplatform.net";
+        webDialogs=new LedgerWebDialogs(this,origin,NAMES[index]);
+        web.setWebChromeClient(webDialogs);
         web.setWebViewClient(new LocalPages(origin,key,owner,currentSite()));
         web.loadUrl(origin+"/"+key+"/index.html");
     }
@@ -410,6 +413,7 @@ public class Ledger extends Activity {
         header.reset();
         root.removeView(header);
         header.removeAllViews();
+        webDialogs.close();
         web.stopLoading();
         web.destroy();
         web=null;header=null;

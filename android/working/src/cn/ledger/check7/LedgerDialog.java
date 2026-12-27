@@ -106,16 +106,26 @@ final class LedgerDialog extends Dialog {
         b.setPadding(dp(8),dp(10),dp(8),dp(10));
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(bg==GREEN?0x30ffffff:0x15126457),
                 round(bg,14),round(Color.WHITE,14)));
-        b.setOnClickListener(v->onClick.run());
+        b.setFilterTouchesWhenObscured(true);
+        b.setOnClickListener(v->{if(isShowing())onClick.run();});
         return b;
     }
     void confirm(String title,Runnable submit){
+        buttons("取消",this::cancel,title,false,submit);
+    }
+    void decision(String back,String yes,boolean danger,Runnable action){
+        buttons(back,this::cancel,yes,danger,()->{dismiss();action.run();});
+    }
+    void acknowledge(String label,Runnable action){
+        add(button(label,GREEN,Color.WHITE,()->{dismiss();action.run();}),20);
+    }
+    void buttons(String back,Runnable decline,String yes,boolean danger,Runnable accept){
         LinearLayout row=new LinearLayout(getContext());
         row.setBaselineAligned(false);
-        row.addView(button("取消",0xffedf4f0,INK,this::cancel),new LinearLayout.LayoutParams(0,-1,1));
+        row.addView(button(back,0xffedf4f0,INK,decline),new LinearLayout.LayoutParams(0,-1,1));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1.42f);
         p.setMarginStart(dp(10));
-        row.addView(button(title,GREEN,Color.WHITE,submit),p);
+        row.addView(button(yes,danger?0xffa43d33:GREEN,Color.WHITE,accept),p);
         add(row,20);
     }
 }
