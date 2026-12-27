@@ -118,7 +118,7 @@ function renderOverview(){
  const records=all(),meta=currentLedger().meta||{},allCurrency=$('statsCurrency').value==='ALL',currency=allCurrency?'CNY':$('statsCurrency').value;
  if(!overviewFxCache||overviewFxCache.source!==records||overviewFxCache.meta!==meta){
   const resolution=refundLinks(records),fx=overviewFxRecords(records,meta,overviewFxReference);
-  overviewFxCache={source:records,meta,statRecords:refundOverviewRecords(records,meta,resolution),fx:{...fx,records:refundOverviewRecords(fx.records,meta,resolution),missing:refundOverviewRecords(fx.missing,meta,resolution)},invalid:resolution.invalid.size};
+  overviewFxCache={source:records,meta,statRecords:refundOverviewRecords(records,meta,resolution),fx:{...fx,records:refundOverviewRecords(fx.records,meta,resolution,{convertedView:true}),missing:refundOverviewRecords(fx.missing,meta,resolution,{convertedView:true})},invalid:resolution.invalid.size};
  }
  const {fx,statRecords,invalid}=overviewFxCache;
  $('refundOverviewWarning').hidden=!invalid;
@@ -259,25 +259,34 @@ function refreshRefundLink(){
  const eligible=isRefundInflow(draft);
  box.hidden=!eligible;
  if(!eligible)return;
- const records=all(),{rows,total,linkedCounts,invalidSelected}=refundCandidates(records,draft,{query:$('refundSearch').value,selected:refundSelected});
+ const records=all(),selected=[...refundSelected],{rows,total,linkedCounts,invalidSelected}=refundCandidates(records,draft,{query:$('refundSearch').value,selected,includeLater:$('refundIncludeLater').checked,includeOtherCurrencies:$('refundIncludeOtherCurrencies').checked});
+ const selectedRows=selected.map(id=>records.find(r=>r.id===id)).filter(Boolean);
+ const crossRows=selectedRows.filter(r=>r.currency!==draft.currency);
+ const cross=crossRows.length===1&&selectedRows.length===1?crossRows[0]:null;
+ const equivalent=$('refundEquivalentAmount');
+ $('refundEquivalentField').hidden=!cross;
+ $('refundEquivalentLabel').textContent=cross?'回款折合原支出币种（'+cross.currency+'）':'折合原支出币种金额';
+ if(!cross)equivalent.value='';
  const scroll=list.scrollTop,focus=document.activeElement?.dataset?.refundId||'';
  const rowHTML=r=>{
-  const count=linkedCounts.get(r.id)||0,detail=[r.description&&r.description!==r.category?r.description:'',r.account].filter(Boolean).join(' · ');
-  return `<label class="refund-candidate ${count?'refund-linked':''}"><input type="checkbox" data-refund-id="${escape(r.id)}" ${refundSelected.has(r.id)?'checked':''}><span class="refund-candidate-body"><span class="refund-candidate-title">${escape(r.date+' · '+(r.category||r.description||'未填写事项'))}</span>${detail?`<small>${escape(detail)}</small>`:''}${count?`<small class="refund-linked-note">已有 ${count} 笔回款关联</small>`:''}</span><strong>${escape(money(r.amount,r.currency))}</strong></label>`;
+  const count=linkedCounts.get(r.id)||0,locked=!refundSelected.has(r.id)&&(crossRows.length>0||(selected.length>0&&r.currency!==draft.currency)),detail=[r.description&&r.description!==r.category?r.description:'',r.account].filter(Boolean).join(' · ');
+  return `<label class="refund-candidate ${count?'refund-linked':''}"><input type="checkbox" data-refund-id="${escape(r.id)}" ${refundSelected.has(r.id)?'checked':''} ${locked?'disabled':''}><span class="refund-candidate-body"><span class="refund-candidate-title">${escape(r.date+' · '+(r.category||r.description||'未填写事项'))}</span>${detail?`<small>${escape(detail)}</small>`:''}${r.date>draft.date?'<small>先回款后支出</small>':''}${r.currency!==draft.currency?`<small>其他币种 · ${escape(r.currency)}</small>`:''}${count?`<small class="refund-linked-note">已有 ${count} 笔回款关联</small>`:''}</span><strong>${escape(money(r.amount,r.currency))}</strong></label>`;
  };
- list.innerHTML=invalidSelected.map(id=>`<label class="refund-candidate refund-invalid"><input type="checkbox" data-refund-id="${escape(id)}" checked><span class="refund-candidate-body">原关联已失效，请取消勾选</span></label>`).join('')+rows.map(rowHTML).join('')||'<p class="muted small refund-empty">未找到同币种、到账当日或之前的支出。</p>';
+ list.innerHTML=invalidSelected.map(id=>`<label class="refund-candidate refund-invalid"><input type="checkbox" data-refund-id="${escape(id)}" checked><span class="refund-candidate-body">原关联已失效，请取消勾选</span></label>`).join('')+rows.map(rowHTML).join('')||'<p class="muted small refund-empty">未找到符合条件的支出，可扩大搜索范围。</p>';
  list.scrollTop=scroll;
  if(focus){[...list.querySelectorAll('input[data-refund-id]')].find(el=>el.dataset.refundId===focus)?.focus({preventScroll:true});}
  $('refundClear').disabled=!refundSelected.size;
- const selected=[...refundSelected];
  const matching=total>80?'仅显示最近80笔匹配支出，可继续搜索。':total?'找到 '+total+' 笔可关联支出。':'未找到匹配支出。';
  if(invalidSelected.length){$('refundLinkHint').textContent='有原关联已失效，保存前请取消或重新选择。';return;}
  if(!selected.length){$('refundLinkHint').textContent=matching;return;}
- const projected=refundLinks(records.filter(r=>r.id!==draft.id).concat({...draft,refundOfIds:selected})).links.get(draft.id);
+ if(crossRows.length&&!cross){$('refundLinkHint').textContent='跨币种请每次只选择一笔原支出。';return;}
+ if(cross&&!(Number(equivalent.value)>0)){$('refundLinkHint').textContent='请填写这笔回款实际折合的 '+cross.currency+' 金额。';return;}
+ const projected=refundLinks(records.filter(r=>r.id!==draft.id).concat({...draft,...(selected.length===1?{refundOf:selected[0]}:{refundOfIds:selected}),...(cross?{refundEquivalent:{currency:cross.currency,amount:Number(equivalent.value)}}:{})})).links.get(draft.id);
  if(!projected){$('refundLinkHint').textContent='请核对选中的原支出。';return;}
  const selectedTotal=projected.targets.reduce((n,r)=>n+Math.round(r.amount*100),0)/100;
- const applied=(projected.refundCents-projected.excessCents)/100;
- $('refundLinkHint').textContent='已选 '+selected.length+' 笔 · 原支出 '+money(selectedTotal,draft.currency)+' · 本次冲减 '+money(applied,draft.currency)+(projected.excessCents?' · 余款 '+money(projected.excessCents/100,draft.currency)+' 按到账日计收入':'')+(total>80?' · 可继续搜索':'');
+ const applied=projected.allocations.reduce((n,a)=>n+a.cents,0)/100;
+ const principalCurrency=cross?.currency||draft.currency;
+ $('refundLinkHint').textContent='已选 '+selected.length+' 笔 · 原支出 '+money(selectedTotal,principalCurrency)+' · 本次冲减 '+money(applied,principalCurrency)+(projected.excessCents?' · 余款 '+money(projected.excessCents/100,draft.currency)+' 按到账日计收入':'')+(total>80?' · 可继续搜索':'');
 }
 function hint(){
  const kind=$('recordForm').elements.kind.value;
@@ -286,7 +295,7 @@ function hint(){
  $('investmentFields').disabled=$('investmentFields').hidden=kind!==editorTrade;
  $('amountHint').textContent=kind==='收入'?'收入填正数，退款或冲回填负数。保存时自动转换为原账本的入账负号。':'支出、投入填正数；退款、转入填负数。账户往来不计入日常收支。';
 }
-function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.transferGroup)return openLedgerTransfer(grouped.transferGroup);if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;labTagKind=null;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(editorKind))].map(k=>`<option value="${escape(k)}">${escape(k===editorTrade?'投资记录':k==='-'?'账户往来':kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?editorKind(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:'CNY'}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=oldTradeAction(r);f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';$('refundSearch').value='';refundSelected=new Set(refundTargetIds(r));$('refundOriginal').replaceChildren();$('refundLinkFields').open=refundSelected.size>0;hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
+function openEditor(id=null){const grouped=id?all().find(r=>r.id===id):null;if(grouped?.transferGroup)return openLedgerTransfer(grouped.transferGroup);if(grouped?.investment?.products){financeUI.openSplit(null,null,grouped);return;}if(grouped?.provident?.group){openProvident(grouped);return;}renderEditorOptions();editing=id;const r=id?all().find(r=>r.id===id):null;editingRecord=r;labTagKind=null;$('tradeError').textContent='';const f=$('recordForm');f.reset();f.elements.kind.innerHTML=[...new Set([...KINDS,...(r?[r.kind]:[])].map(editorKind))].map(k=>`<option value="${escape(k)}">${escape(k===editorTrade?'投资记录':k==='-'?'账户往来':kindLabel(k))}</option>`).join('');for(const k of ['date','kind','category','description','account','currency'])f.elements[k].value=(k==='kind'&&r?editorKind(r.kind):r?.[k])??({date:dayToday(),kind:'支出',account:localStorage.getItem('financeledger-last-account')||'中行',currency:'CNY'}[k]||'');f.elements.tags.value=r?tagsOf(r,currentLedger().meta).join('，'):'';initTradeOptions(r);f.elements.investmentAction.value=oldTradeAction(r);f.elements.costSold.value=r?.investment?.costSold??'';f.elements.investmentClosed.checked=!!r?.investment?.closed;f.elements.amount.value=r?(r.investment?.positionValue??(r.kind==='收入'?-r.amount:r.amount)):'';$('editorTitle').textContent=r?'编辑这笔账':'记一笔';$('delete').hidden=!r;$('sourceHint').textContent=r?.source?`原始来源：${r.source.file} / ${r.source.sheet} / ${r.source.cell}，原始 Excel 保持不变。`:'';$('refundSearch').value='';refundSelected=new Set(refundTargetIds(r));$('refundIncludeLater').checked=all().some(t=>refundSelected.has(t.id)&&t.date>r?.date);$('refundIncludeOtherCurrencies').checked=!!r?.refundEquivalent;$('refundEquivalentAmount').value=r?.refundEquivalent?.amount??'';$('refundOriginal').replaceChildren();$('refundLinkFields').open=refundSelected.size>0;hint();investmentHint();$('editor').showModal();if(!r)setTimeout(()=>f.elements.amount.focus(),50);}
 function replacePending(s,record,old){return queueRecord(s,record,old);}
 function prepareTrade(r,old,f,product){
  const i=r.investment,{market,platform,action}=i;
@@ -360,7 +369,7 @@ async function saveRecord(again=false){if(saving)return;const f=$('recordForm');
  if(['cn','us'].includes(market))r.investment.market=market;
  prepareTrade(r,old,f.elements,product);
  }
- }delete r.refundOf;delete r.refundOfIds;if(isRefundInflow(r)&&refundSelected.size===1)r.refundOf=[...refundSelected][0];else if(isRefundInflow(r)&&refundSelected.size>1)r.refundOfIds=[...refundSelected];validateLedger({schema:1,records:[r]});await persist(s=>{validateRefundChange(visibleRecords(s.ledger,s.pending),r);return replacePending(s,r,old);});if(!isValuation(r))localStorage.setItem('financeledger-last-account',r.account);$('editor').close();if(!old){$('month').value=r.date.slice(0,7);$('monthEnd').value=$('month').value;}render();toast(autoSyncEnabled()?'已保存到本机，等待自动同步。':'已保存到本机，可点「同步账本」上传。');scheduleSync();if(again)openEditor();}catch(e){logEvent('record-save','failed');$('tradeError').textContent='保存失败：'+e.message;$('tradeError').scrollIntoView({block:'nearest'});}finally{saving=false;}}
+ }delete r.refundOf;delete r.refundOfIds;delete r.refundEquivalent;if(isRefundInflow(r)&&refundSelected.size===1){r.refundOf=[...refundSelected][0];const target=all().find(t=>t.id===r.refundOf);if(target&&target.currency!==r.currency){const amount=Math.round(Number($('refundEquivalentAmount').value)*100)/100;if(!(amount>0))throw Error('请填写实际折合的原支出币种金额。');r.refundEquivalent={currency:target.currency,amount};}}else if(isRefundInflow(r)&&refundSelected.size>1)r.refundOfIds=[...refundSelected];validateLedger({schema:1,records:[r]});await persist(s=>{validateRefundChange(visibleRecords(s.ledger,s.pending),r);return replacePending(s,r,old);});if(!isValuation(r))localStorage.setItem('financeledger-last-account',r.account);$('editor').close();if(!old){$('month').value=r.date.slice(0,7);$('monthEnd').value=$('month').value;}render();toast(autoSyncEnabled()?'已保存到本机，等待自动同步。':'已保存到本机，可点「同步账本」上传。');scheduleSync();if(again)openEditor();}catch(e){logEvent('record-save','failed');$('tradeError').textContent='保存失败：'+e.message;$('tradeError').scrollIntoView({block:'nearest'});}finally{saving=false;}}
 async function deleteRecord(){if(saving||!editingRecord||!confirm('删除这笔账？同步后其他设备也会删除，原始 Excel 不会修改。'))return;const old=editingRecord,record={...old,version:uid(),deleted:true,updatedAt:new Date().toISOString()};await persist(s=>{validateRefundChange(visibleRecords(s.ledger,s.pending),record);return replacePending(s,record,old);});$('editor').close();render();toast('已删除，等待同步。');scheduleSync();}
 function b64(s){const b=new TextEncoder().encode(s);let v='';for(let i=0;i<b.length;i+=0x8000)v+=String.fromCharCode(...b.subarray(i,i+0x8000));return btoa(v);}
 function decode(s){return new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,'')),c=>c.charCodeAt(0)));}
@@ -1059,7 +1068,9 @@ tradeForm.investmentAsset.onchange=()=>{refreshPlatforms();investmentActionChang
 tradeForm.investmentPlatform.onchange=syncPlatformCategory;
 for(const field of [tradeForm.amount,tradeForm.date,tradeForm.currency])field.addEventListener('input',()=>refreshRefundLink());
 $('refundSearch').addEventListener('input',()=>refreshRefundLink());
-$('refundOriginal').addEventListener('change',event=>{const el=event.target.closest('input[data-refund-id]');if(!el)return;if(el.checked)refundSelected.add(el.dataset.refundId);else refundSelected.delete(el.dataset.refundId);refreshRefundLink();});
+for(const id of ['refundIncludeLater','refundIncludeOtherCurrencies'])$(id).addEventListener('change',()=>refreshRefundLink());
+$('refundEquivalentAmount').addEventListener('input',()=>refreshRefundLink());
+$('refundOriginal').addEventListener('change',event=>{const el=event.target.closest('input[data-refund-id]');if(!el)return;if(el.checked)refundSelected.add(el.dataset.refundId);else refundSelected.delete(el.dataset.refundId);$('refundEquivalentAmount').value='';refreshRefundLink();});
 $('refundClear').addEventListener('click',()=>{refundSelected.clear();refreshRefundLink();});
 tradeForm.kind.onchange=()=>{
  hint();

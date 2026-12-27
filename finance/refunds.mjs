@@ -9,7 +9,7 @@ export function refundTargetIds(r){
  return Array.isArray(r?.refundOfIds)?r.refundOfIds:r?.refundOf?[r.refundOf]:[];
 }
 export function canLinkRefund(refund,original){
- return isRefundInflow(refund)&&isOriginalExpense(original)&&refund.id!==original.id&&refund.currency===original.currency&&original.date<=refund.date;
+ return isRefundInflow(refund)&&isOriginalExpense(original)&&refund.id!==original.id&&(refund.currency===original.currency||refund.refundEquivalent?.currency===original.currency);
 }
 // Largest-remainder allocation in cents, in selection order for equal remainders.
 // BigInt avoids multiplication overflow for large but valid ledger amounts.
@@ -33,18 +33,22 @@ export function refundLinks(records){
  const links=new Map(),invalid=new Set(),used=new Map();
  for(const r of [...byId.values()].filter(r=>refundTargetIds(r).length).sort(compareRefunds)){
   const ids=refundTargetIds(r),targets=ids.map(id=>byId.get(id));
-  if(new Set(ids).size!==ids.length||targets.some(t=>!canLinkRefund(r,t))){invalid.add(r.id);continue;}
+  const eq=r.refundEquivalent;
+  const cross=targets.length===1&&targets[0]&&targets[0].currency!==r.currency;
+  if(new Set(ids).size!==ids.length||targets.some(t=>!canLinkRefund(r,t))||!!eq!==!!cross||(eq&&(!Number.isFinite(eq.amount)||cents(eq.amount)<=0||eq.amount>1e12))){invalid.add(r.id);continue;}
   const refundCents=-cents(r.amount);
   const remaining=targets.map(t=>Math.max(0,cents(t.amount)-(used.get(t.id)||0)));
-  const applied=Math.min(refundCents,remaining.reduce((n,x)=>n+x,0));
+  const equivalentCents=cross?cents(eq.amount):refundCents;
+  const applied=Math.min(equivalentCents,remaining.reduce((n,x)=>n+x,0));
   const parts=splitRefundCents(applied,remaining);
-  const allocations=targets.map((target,i)=>({target,cents:parts[i]}));
+  const receiptParts=cross?splitRefundCents(refundCents,[applied,equivalentCents-applied]):[...parts,refundCents-applied];
+  const allocations=targets.map((target,i)=>({target,cents:parts[i],receiptCents:receiptParts[i]}));
   for(const a of allocations)used.set(a.target.id,(used.get(a.target.id)||0)+a.cents);
-  links.set(r.id,{targets,allocations,refundCents,excessCents:refundCents-applied});
+  links.set(r.id,{targets,allocations,refundCents,excessCents:receiptParts.at(-1),cross:!!cross});
  }
  return {links,invalid};
 }
-export function refundCandidates(records,refund,{query='',selected=[],limit=80}={}){
+export function refundCandidates(records,refund,{query='',selected=[],limit=80,includeLater=false,includeOtherCurrencies=false}={}){
  const ids=typeof selected==='string'?(selected?[selected]:[]):[...selected];
  const linkedCounts=new Map();
  for(const r of records){
@@ -52,11 +56,11 @@ export function refundCandidates(records,refund,{query='',selected=[],limit=80}=
   for(const id of new Set(refundTargetIds(r)))linkedCounts.set(id,(linkedCounts.get(id)||0)+1);
  }
  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
- const eligible=records.filter(r=>canLinkRefund(refund,r));
+ const eligible=records.filter(r=>isOriginalExpense(r)&&r.id!==refund.id&&(r.currency===refund.currency||includeOtherCurrencies||ids.includes(r.id))&&(r.date<=refund.date||includeLater||ids.includes(r.id)));
  const matches=eligible.filter(r=>{
   const hay=[r.date,r.category,r.description,r.account,r.amount].join(' ').toLowerCase();
   return words.every(q=>hay.includes(q));
- }).sort((a,b)=>b.date.localeCompare(a.date)||b.amount-a.amount||a.id.localeCompare(b.id));
+ }).sort((a,b)=>(includeLater?Math.abs(Date.parse(a.date)-Date.parse(refund.date))-Math.abs(Date.parse(b.date)-Date.parse(refund.date)):0)||b.date.localeCompare(a.date)||b.amount-a.amount||a.id.localeCompare(b.id));
  const selectedRows=ids.map(id=>eligible.find(r=>r.id===id)).filter(Boolean);
  const visible=matches.slice(0,limit);
  const rows=[...selectedRows.filter(r=>!visible.some(v=>v.id===r.id)),...visible];
@@ -68,25 +72,25 @@ export function validateRefundChange(records,record){
  const before=refundLinks(records);
  const next=records.filter(r=>r.id!==record.id).concat(record);
  const after=refundLinks(next);
- if(!record.deleted&&refundTargetIds(record).length&&!after.links.has(record.id))throw Error('原支出已失效、币种或日期不符；请重新选择或取消关联。');
+ if(!record.deleted&&refundTargetIds(record).length&&!after.links.has(record.id))throw Error('原支出已失效、币种或折算金额不符；请重新选择或取消关联。');
  for(const [id,link] of before.links)if(link.targets.some(t=>t.id===record.id)&&!after.links.has(id))throw Error('这笔支出已有退款关联，请先取消或调整相关退款。');
  return record;
 }
 // Only the statistical view is projected. Split the receipt, never duplicate it;
 // converted records preserve the actual receipt-day exchange rate and cent total.
-export function refundOverviewRecords(records,meta={},resolution=refundLinks(records)){
+export function refundOverviewRecords(records,meta={},resolution=refundLinks(records),{convertedView=false}={}){
  if(!resolution.links.size)return records;
  return records.flatMap(r=>{
   const link=resolution.links.get(r.id);
   if(!link)return [r];
   const applied=link.allocations.filter(a=>a.cents>0);
-  const weights=[...applied.map(a=>a.cents),...(link.excessCents?[link.excessCents]:[])];
+  const weights=[...applied.map(a=>a.receiptCents),...(link.excessCents?[link.excessCents]:[])];
   const converted=splitRefundCents(-cents(r.amount),weights);
   const multiple=weights.length>1;
   const slice=(n,i)=>({...r,amount:-converted[i]/100,...(r._overviewOriginal?{_overviewOriginal:{...r._overviewOriginal,amount:-n/100}}:{})});
   const result=applied.map((a,i)=>({
-   ...slice(a.cents,i),id:multiple?r.id+'#refund:'+i:r.id,kind:'支出',date:a.target.date,
-   tags:tagsOf(a.target,meta),tagSource:{method:'manual'},_refundActualDate:r.date,_refundOriginalId:a.target.id
+   ...slice(a.receiptCents,i),...(link.cross&&!convertedView?{currency:a.target.currency,amount:-a.cents/100,_refundReceiptCurrency:r.currency,_refundReceiptAmount:-a.receiptCents/100}:{}),id:multiple?r.id+'#refund:'+i:r.id,kind:'支出',date:a.target.date,
+   tags:tagsOf(a.target,meta),tagSource:{method:'manual'},_refundActualDate:r.date,_refundOriginalId:a.target.id,...(link.cross?{_refundTargetCurrency:a.target.currency,_refundTargetAmount:-a.cents/100}:{})
   }));
   if(link.excessCents){
    result.push({...slice(link.excessCents,applied.length),id:multiple?r.id+'#refund:excess':r.id,

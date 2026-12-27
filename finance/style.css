@@ -727,3 +727,5 @@ html.finance-modal-locked{overflow:hidden;overscroll-behavior:none}
 html.finance-modal-locked.finance-modal-gutter{scrollbar-gutter:stable}
 html.finance-modal-locked body{overscroll-behavior:none}
 dialog:modal{overscroll-behavior:contain}
+
+.refund-candidate-options{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0}.refund-candidate-options .check{font-size:.875rem;display:flex;align-items:center;gap:6px}.refund-candidate-options input{width:auto;margin:0}#refundEquivalentField{margin-top:8px}
