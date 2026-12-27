@@ -285,3 +285,20 @@ test('a gold valuation is never labeled as an aggregate stock valuation',()=>{
  assert.equal(eventAsset(hrow(1,'a','gold','valuation',0)),'黄金');
  assert.equal(eventAsset(hrow(1,'b','us','valuation',100)),'股票合并估值');
 });
+
+test('period metrics expand to max, shrink only as needed and stop at the old minimum',async()=>{
+ const {maxFittingMetricFont}=await import('../finance/finance-ui.mjs');
+ assert.equal(maxFittingMetricFont(12,27,()=>true),27);
+ assert.equal(maxFittingMetricFont(12,27,n=>n<=19),19);
+ assert.equal(maxFittingMetricFont(12,22,n=>n<=12),12);
+ assert.equal(maxFittingMetricFont(12,22,()=>false),12);
+});
+test('period and investment amounts use the same ordered currency and digit wrapping',async()=>{
+ const {amountTextChunks}=await import('../finance/investment-ui.mjs');
+ for(const str of ['-¥123456789.01','US$12,345.67','-HK$9,999,999.99','¥0.00']){
+  const chunks=amountTextChunks(str);
+  assert.match(chunks[0],/^[^\d]*\d$/);
+  assert.equal(chunks.join(''),str);
+  assert.ok(chunks.slice(1).every(chunk=>Array.from(chunk).length===1));
+ }
+});
