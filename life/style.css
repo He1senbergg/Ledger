@@ -208,6 +208,7 @@ h3{font-size:15px}
 
 /* The month selector uses the same modal language as the Ledger family. */
 .review-month-picker{display:inline-block;margin-bottom:6px;max-width:100%}
+.archive-parent-link{display:inline-block;margin-bottom:6px}
 .review-month-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:12px;padding:.48rem .7rem;max-width:100%;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
 .review-month-arrow{width:7px;height:7px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg);flex:none}
 .review-month-trigger:disabled{opacity:.55;cursor:default}

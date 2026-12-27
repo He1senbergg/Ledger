@@ -712,7 +712,9 @@ function archive(s,key) {
   if (key===dietRoot) return dietRecords(s);
   const paths = archivePaths(s,key);
   if (!roots.includes(parts[0]) || !paths.length) throw Error('找不到该档案分类。');
-  result.append(link('返回上一级',internal('archive',parts.slice(0,-1).join('/'))));
+  const parentLink = link('返回上一级',internal('archive',parts.slice(0,-1).join('/')));
+  if (parts[0]===shortcuts.zhihu.folder) parentLink.classList.add('archive-parent-link');
+  result.append(parentLink);
   const entries = new Map();
   for (const path of paths) {
    const [name,child] = path.slice(key.length+1).split('/');
