@@ -40,27 +40,80 @@ test('cash balances and legacy raw date totals stay unchanged',()=>{
  const negative={...refund,kind:'支出'};
  assert.equal(refundOverviewRecords([original,negative])[1].date,original.date);
 });
-test('partial refunds and edits enforce available original amount; detach restores raw',()=>{
+test('multiple partial receipts can link to the same original; overage remains receipt-day income',()=>{
  const partial=rec('d2','2027-01-03',-10000,'支出',{refundOf:'a'});
  assert.equal(refundLinks([...raw,partial]).links.size,2);
- assert.throws(()=>validateRefundChange(raw,{...partial,amount:-10000.01}),/超过/);
- assert.equal(validateRefundChange(raw,partial),partial);
- assert.throws(()=>validateRefundChange(raw,{...original,amount:13000}),/已有退款关联/);
+ const over={...partial,amount:-10000.01};
+ assert.equal(validateRefundChange(raw,over),over);
+ const resolution=refundLinks([...raw,over]);
+ assert.equal(resolution.links.get('d2').excessCents,1);
+ const p=refundOverviewRecords([...raw,over],{},resolution);
+ assert.equal(p.filter(r=>r._refundOriginalId==='a').reduce((n,r)=>n+Math.round(r.amount*100),0),-2400000);
+ assert.equal(p.find(r=>r._refundExcess).amount,-0.01);
+ assert.equal(p.find(r=>r._refundExcess).kind,'其它');
+ assert.equal(validateRefundChange(raw,{...original,amount:13000}).amount,13000);
  assert.throws(()=>validateRefundChange(raw,{...original,deleted:true}),/已有退款关联/);
  assert.throws(()=>validateRefundChange(raw,{...refund,currency:'USD'}),/币种/);
  assert.throws(()=>validateRefundChange(raw,{...refund,date:'2026-10-01'}),/日期/);
  const detached={...refund};delete detached.refundOf;
  assert.equal(validateRefundChange(raw,detached),detached);
  assert.equal(refundCandidates(raw,refund,{query:'演示',selected:'a'}).rows[0].id,'a');
- assert.equal(refundCandidates(raw,rec('new','2026-12-25',-10001,'其它')).rows.length,0);
+ const candidate=refundCandidates(raw,rec('new','2026-12-25',-30000,'其它'));
+ assert.equal(candidate.rows.find(r=>r.id==='a').id,'a');
+ assert.equal(candidate.linkedCounts.get('a'),1);
+ assert.equal(refundCandidates(raw,refund).linkedCounts.get('a'),undefined);
 });
-test('invalid concurrent links or orphaned original never silently suppress cash flow',()=>{
+test('concurrent valid links are allocated without exceeding principal; orphaned original falls back to original cash flow',()=>{
  const oversized=rec('over','2026-12-08',-11000,'其它',{refundOf:'a'});
  const rows=[...raw,oversized],r=refundLinks(rows);
- assert.equal(r.links.size,0);assert.deepEqual([...r.invalid],['b','over']);
- assert.equal(refundOverviewRecords(rows,{},r),rows);
+ assert.equal(r.links.size,2);assert.equal(r.invalid.size,0);
+ assert.equal(r.links.get('over').excessCents,100000);
  assert.equal(refundLinks([refund]).invalid.has('b'),true);
  assert.equal(refundLinks([{...original,deleted:true},refund]).invalid.has('b'),true);
+ const orphan=refundOverviewRecords([refund]);assert.equal(orphan[0],refund);
+});
+test('same-day consolidated receipt can select three small spends and excess stays on receipt day',()=>{
+ const a=rec('a1','2026-03-10',80,'支出',{tags:['交通']});
+ const b=rec('a2','2026-03-10',120,'支出',{tags:['交通']});
+ const c=rec('a3','2026-03-10',150,'支出',{tags:['交通']});
+ const back=rec('back','2026-03-10',-500,'其它',{refundOfIds:['a1','a2','a3']});
+ const records=[a,b,c,back],originalJSON=JSON.stringify(records);
+ assert.equal(refundCandidates(records,back,{query:'2026-03-10 演示'}).rows.length,3);
+ assert.equal(validateRefundChange([a,b,c],back),back);
+ validateLedger({schema:1,records});
+ const p=refundOverviewRecords(records);
+ assert.equal(JSON.stringify(records),originalJSON);
+ assert.deepEqual(p.filter(r=>r._refundOriginalId).map(r=>r.amount),[-80,-120,-150]);
+ assert.equal(p.find(r=>r._refundExcess).amount,-150);
+ assert.equal(periodStatistics(p,{from:'2026-03-01',to:'2026-03-31',side:'expense'}).total,0);
+ assert.equal(periodStatistics(p,{from:'2026-03-01',to:'2026-03-31',side:'income'}).total,150);
+ assert.equal(totals(records).net,totals(p).net);
+});
+test('cross-month expense and larger receipt can be linked; excess becomes receipt-date income',()=>{
+ const a=rec('a','2026-08-31',88,'支出',{tags:['日用服饰']});
+ const b=rec('b','2026-09-02',-120,'支出',{refundOf:'a'});
+ assert.equal(refundCandidates([a,b],b,{query:'2026-08-31'}).rows.length,1);
+ const p=refundOverviewRecords([a,b]);
+ assert.equal(p.find(x=>x._refundOriginalId).date,'2026-08-31');
+ assert.equal(p.find(x=>x._refundOriginalId).amount,-88);
+ const over=p.find(x=>x._refundExcess);
+ assert.equal(over.date,'2026-09-02');assert.equal(over.kind,'其它');assert.equal(over.amount,-32);
+ assert.equal(totals([a,b]).net,totals(p).net);
+});
+test('partial multi-date receipt uses remaining-principal proportions with cent-exact allocation',()=>{
+ const a=rec('a','2026-07-01',0.03,'支出',{tags:['交通']});
+ const b=rec('b','2026-08-01',0.03,'支出',{tags:['日用服饰']});
+ const r=rec('r','2026-09-01',-0.01,'其它',{refundOf:'a'});
+ const s=rec('s','2026-09-02',-0.03,'其它',{refundOfIds:['a','b']});
+ const all=[a,b,r,s],res=refundLinks(all);
+ assert.deepEqual(res.links.get('s').allocations.map(x=>x.cents),[1,2]);
+ assert.equal(res.links.get('s').excessCents,0);
+ assert.equal(refundCandidates(all,s,{query:'没有匹配',selected:['a','b']}).rows.length,2);
+ const p=refundOverviewRecords(all);assert.equal(totals(all).net,totals(p).net);
+ const later=rec('t','2026-09-03',-0.03,'其它',{refundOfIds:['a','b']});
+ const links=refundLinks([...all,later]);
+ assert.deepEqual(links.links.get('t').allocations.map(x=>x.cents),[1,1]);
+ assert.equal(links.links.get('t').excessCents,1);
 });
 test('foreign currency uses actual-day exchange rate before attribution',()=>{
  const spend={...original,currency:'USD',amount:100,fxRate:7};
@@ -80,4 +133,24 @@ test('optional link round-trips sync without changing schema or historical rows'
  assert.equal(visibleRecords(next,[])[1].refundOf,'a');
  assert.deepEqual(next.records[0],original);
  assert.throws(()=>validateLedger({schema:1,records:[{...refund,refundOf:'b'}]}),/退款关联无效/);
+});
+
+test('multi-link round trips and rejects malformed target lists',()=>{
+ const a=rec('a','2026-05-01',100),b=rec('b','2026-05-02',100);
+ const r=rec('r','2026-05-03',-150,'其它',{refundOfIds:['a','b']});
+ const ledger={schema:1,records:[a,b]};
+ const result=mergePending(ledger,[{baseVersion:null,record:r}]);
+ assert.deepEqual(result.ledger.records[2].refundOfIds,['a','b']);
+ for(const ids of [['a','a'],['r'],[],['a',1]])assert.throws(()=>validateLedger({schema:1,records:[{...r,refundOfIds:ids}]}),/退款关联无效/);
+ assert.throws(()=>validateRefundChange([a,b],{...r,refundOfIds:['a','missing']}),/失效/);
+});
+test('multi-target FX conserves converted cents and shows the original currency portion',()=>{
+ const a=rec('a','2026-05-01',100,'支出',{currency:'USD',fxRate:7});
+ const b=rec('b','2026-06-01',50,'支出',{currency:'USD',fxRate:7.1});
+ const r=rec('r','2026-07-01',-180,'其它',{currency:'USD',fxRate:7.1234,refundOfIds:['a','b']});
+ const all=[a,b,r],converted=overviewFxRecords(all),p=refundOverviewRecords(converted.records,{},refundLinks(all));
+ const slices=p.filter(x=>x._refundOriginalId||x._refundExcess);
+ assert.equal(slices.reduce((n,x)=>n+Math.round(x.amount*100),0),Math.round(converted.records[2].amount*100));
+ assert.deepEqual(slices.map(x=>x._overviewOriginal.amount),[-100,-50,-30]);
+ assert.equal(slices.at(-1).date,'2026-07-01');
 });

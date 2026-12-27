@@ -36,6 +36,8 @@ const fs=require('node:fs');
  await p.evaluate(()=>localStorage.setItem('weeklyledger-token','fixture'));
  async function read(rev='a'){
   await p.waitForFunction(rev=>document.querySelector('#report').textContent.includes('Body '+rev),rev,{timeout:5500});
+  assert.equal(await p.locator('#connect').isVisible(),false);
+  assert.equal(await p.locator('#sidebar-disconnect').isVisible(),true);
  }
  for (const phase of ['cold','reopen']){
   calls=[];const start=Date.now();await p.reload();await read();
@@ -92,6 +94,8 @@ const fs=require('node:fs');
  mode='denied';await refresh();
  assert.equal(await snapshot(),null);
  assert.equal(await p.locator('#library').isVisible(),false);
+ assert.equal(await p.locator('#connect').isVisible(),true);
+ assert.equal(await p.locator('#sidebar-disconnect').isVisible(),false);
  assert.equal(await p.locator('#report').textContent(),'');
  mode='ok';await p.reload();await read('b');
  await p.evaluate(()=>localStorage.setItem('weeklyledger.cache.v1','{invalid'));
@@ -112,10 +116,12 @@ const fs=require('node:fs');
  assert.ok(await p.evaluate(()=>sessionStorage.getItem('weeklyledger.cache.v1')?.includes('Body b')));
  delay=150;
  await p.reload();await read('b');
- await p.click('#connect');await p.click('#disconnect');
+ await p.click('#sidebar-disconnect');
  await p.waitForTimeout(360);
  assert.ok(await p.evaluate(()=>!sessionStorage.getItem('weeklyledger.cache.v1')&&!sessionStorage.getItem('weeklyledger-token')));
  assert.equal(await p.locator('#report').textContent(),'');
+ assert.equal(await p.locator('#connect').isVisible(),true);
+ assert.equal(await p.locator('#sidebar-disconnect').isVisible(),false);
  console.log('Session storage and disconnect during revalidation OK');
  // A failed cache write never prevents the requested report from opening.
  await p.evaluate(()=>{
