@@ -63,7 +63,7 @@ dialog::backdrop { background: #4c286380; }
 .nav-scroll { display: contents; }
 .filters { margin: 50px 0 16px; display: grid; gap: 8px; align-items: stretch; }
 .filters :is(button,a) { display: flex; align-items: center; text-align: left; min-height: 44px; border: 1px solid transparent; border-radius: 9px; background: transparent; padding: 10px 16px; color: var(--muted); font-weight: 500; text-decoration: none; }
-.filters :is(button,a):hover { background: #e8d9ef; }
+@media(min-width:761px) and (hover:hover) and (pointer:fine) { .filters button:not([aria-pressed=true]):hover, .filters a:not([aria-current]):hover { background: #e8d9ef; } }
 .filters button[aria-pressed=true], .filters a[aria-current] { background: #4c2863; border-color: #4c2863; color: #fff; box-shadow: 0 5px 14px #4c286311; }
 #search-form { display: flex; gap: .5rem; max-width: 42rem; margin-bottom: 1.3rem; }
 #search { flex: 1; width: auto; min-width: 0; margin: 0; font-size: 1rem; }
@@ -156,3 +156,51 @@ main { width: auto; max-width: none; margin: 0 0 0 var(--sidebar-width); padding
   body.sidebar-collapsed:has(header.top.ledger-weekly) { grid-template-columns: 0 minmax(0,1fr); }
   body.sidebar-collapsed header.top.ledger-weekly .ledger-slot { display: none; }
 }
+
+/* Match FinanceLedger typography sizes without replacing WeeklyLedger's palette or layout. */
+body{font-size:14px}
+button,input{font-size:14px}
+.top .brand{font-family:"Times New Roman",Georgia,serif;font-size:20px;font-weight:700}
+.top .brand small{font-family:system-ui,"Microsoft YaHei",sans-serif;font-size:11px}
+.filters :is(button,a){font-size:14px;line-height:26.4px}
+#search{font-size:14px}
+.session button,.ledger-home{font-size:12px}
+.refresh-toolbar h1,#report h1{font-size:30px}
+.archive-card h2,#report h2{font-size:17px}
+#archive h3,#report h3{font-size:15px}
+#report h4{font-size:14px}
+#archive a{font-size:14px}
+#archive a small,.meta,.refresh-toolbar p{font-size:12px}
+#reading,#toc a{font-size:12px}
+#report table{font-size:12px}
+.refresh-toolbar button{font-size:14px}
+@media(min-width:761px) and (max-width:1100px){
+ .top .brand{font-size:17px}
+}
+@media(max-width:760px){
+ .top .brand{font-size:18px}
+ .filters :is(button,a){font-size:12px;line-height:19.8px}
+ .refresh-toolbar h1{font-size:1.33rem}
+ #report h1{font-size:25px}
+ .refresh-toolbar button{font-size:12px}
+ .refresh-toolbar p{font-size:11px}
+ #search{font-size:16px}
+}
+
+/* Shared wordmark sizing; do not affect the top-level Ledger entrance. */
+.top .brand{font-size:20px;line-height:1.15;font-weight:700;letter-spacing:0;gap:11px}
+.top .brand img{width:40px;height:40px;flex:none;display:block;object-fit:contain;}
+.top .brand small{font-size:11px;line-height:1.5;margin-top:3px;letter-spacing:1px;font-weight:400}
+@media(min-width:761px) and (max-width:1100px){
+ .top .brand{font-size:17px;gap:8px}
+ .top .brand img{width:32px;height:32px}
+}
+@media(max-width:760px){
+ .top .brand{font-size:18px;gap:8px}
+ .top .brand img{width:32px;height:32px}
+}
+#topics :is(button,a){-webkit-tap-highlight-color:transparent}
+
+/* Match FinanceLedger's menu row height while retaining the purple theme and 8px gap. */
+.filters :is(button,a){line-height:normal;min-height:0;padding-block:12px}
+@media(max-width:760px){.filters :is(button,a){padding-block:9px}}
