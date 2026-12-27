@@ -8,8 +8,9 @@ export const isOriginalExpense=r=>!!r&&!r.deleted&&!r.transferGroup&&!r.providen
 export function refundTargetIds(r){
  return Array.isArray(r?.refundOfIds)?r.refundOfIds:r?.refundOf?[r.refundOf]:[];
 }
+export const refundEquivalentOf=r=>r?.refundMultiEquivalent||r?.refundEquivalent;
 export function canLinkRefund(refund,original){
- return isRefundInflow(refund)&&isOriginalExpense(original)&&refund.id!==original.id&&(refund.currency===original.currency||refund.refundEquivalent?.currency===original.currency);
+ return isRefundInflow(refund)&&isOriginalExpense(original)&&refund.id!==original.id&&(refund.currency===original.currency||refundEquivalentOf(refund)?.currency===original.currency);
 }
 // Largest-remainder allocation in cents, in selection order for equal remainders.
 // BigInt avoids multiplication overflow for large but valid ledger amounts.
@@ -33,15 +34,15 @@ export function refundLinks(records){
  const links=new Map(),invalid=new Set(),used=new Map();
  for(const r of [...byId.values()].filter(r=>refundTargetIds(r).length).sort(compareRefunds)){
   const ids=refundTargetIds(r),targets=ids.map(id=>byId.get(id));
-  const eq=r.refundEquivalent;
-  const cross=targets.length===1&&targets[0]&&targets[0].currency!==r.currency;
-  if(new Set(ids).size!==ids.length||targets.some(t=>!canLinkRefund(r,t))||!!eq!==!!cross||(eq&&(!Number.isFinite(eq.amount)||cents(eq.amount)<=0||eq.amount>1e12))){invalid.add(r.id);continue;}
+  const eq=refundEquivalentOf(r);
+  const cross=targets.length>0&&targets.every(t=>t&&t.currency!==r.currency&&t.currency===targets[0].currency);
+  if(new Set(ids).size!==ids.length||targets.some(t=>!canLinkRefund(r,t))||!!eq!==!!cross||(r.refundMultiEquivalent!==undefined&&(ids.length<2||r.refundEquivalent!==undefined))||(r.refundEquivalent!==undefined&&ids.length!==1)||(eq&&(!Number.isFinite(eq.amount)||cents(eq.amount)<=0||eq.amount>1e12))){invalid.add(r.id);continue;}
   const refundCents=-cents(r.amount);
   const remaining=targets.map(t=>Math.max(0,cents(t.amount)-(used.get(t.id)||0)));
   const equivalentCents=cross?cents(eq.amount):refundCents;
   const applied=Math.min(equivalentCents,remaining.reduce((n,x)=>n+x,0));
   const parts=splitRefundCents(applied,remaining);
-  const receiptParts=cross?splitRefundCents(refundCents,[applied,equivalentCents-applied]):[...parts,refundCents-applied];
+  const receiptParts=cross?splitRefundCents(refundCents,[...parts,equivalentCents-applied]):[...parts,refundCents-applied];
   const allocations=targets.map((target,i)=>({target,cents:parts[i],receiptCents:receiptParts[i]}));
   for(const a of allocations)used.set(a.target.id,(used.get(a.target.id)||0)+a.cents);
   links.set(r.id,{targets,allocations,refundCents,excessCents:receiptParts.at(-1),cross:!!cross});
