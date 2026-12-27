@@ -11,6 +11,23 @@ const connection = $("connection");
 const tokenKey = "weeklyledger-token";
 let session, routeRequest, library, active;
 let topic = "all";
+const sidebarToggle = $("sidebarToggle");
+sidebarToggle.addEventListener("click", () => {
+  const collapsed = document.body.classList.toggle("sidebar-collapsed");
+  sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
+  sidebarToggle.title = collapsed ? "展开菜单" : "收起菜单";
+  sidebarToggle.setAttribute("aria-label", sidebarToggle.title);
+});
+const topicLabels = { all: "全部周报", ...topics, saved: "收藏" };
+function showCurrentTopic() {
+  const tracker = location.hash === "#biren";
+  $("page-title").textContent = tracker ? "壁仞追踪" : topicLabels[topic];
+  for (const filter of document.querySelectorAll("[data-topic]")) {
+    filter.setAttribute("aria-pressed", String(!tracker && filter.dataset.topic === topic));
+  }
+  if (tracker) $("tracker-link").setAttribute("aria-current", "page");
+  else $("tracker-link").removeAttribute("aria-current");
+}
 let reading = {};
 try { reading = JSON.parse(localStorage.getItem("weeklyledger.reading") || "{}") || {}; } catch {}
 
@@ -366,7 +383,18 @@ async function route(prepared) {
   const signal = routeRequest.signal;
   active = undefined;
   $("reading").hidden = true;
+  const category = /^topic\/(all|ai-infra|agent|saved)$/.exec(hash)?.[1];
+  if (!hash || category) topic = category || "all";
+  const isList = !hash || Boolean(category);
+  $("archive-area").hidden = !isList;
+  report.hidden = isList;
   listReports(id);
+  showCurrentTopic();
+  if (isList) {
+    report.replaceChildren();
+    jump();
+    return;
+  }
   if (hash === "biren") {
     report.replaceChildren(element("h1", "壁仞科技追踪"), element("p", "正在读取公开披露…"));
     try {
@@ -407,12 +435,24 @@ async function route(prepared) {
 for (const button of document.querySelectorAll("[data-topic]")) {
   button.setAttribute("aria-pressed", button.dataset.topic === topic);
   button.addEventListener("click", () => {
-    topic = button.dataset.topic;
-    for (const filter of document.querySelectorAll("[data-topic]")) filter.setAttribute("aria-pressed", filter === button);
-    listReports(active?.id);
+    const hash = "#topic/" + button.dataset.topic;
+    if (location.hash === hash) route();
+    else location.hash = hash;
   });
 }
-$("search").addEventListener("input", () => listReports(active?.id));
+$("search-form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!library) return;
+  if (!$("archive-area").hidden) listReports();
+  else {
+    const hash = "#topic/" + (location.hash === "#biren" ? "all" : topic);
+    if (location.hash === hash) route();
+    else location.hash = hash;
+  }
+});
+$("search").addEventListener("input", () => {
+  if (library && !$("archive-area").hidden) listReports();
+});
 window.addEventListener("hashchange", () => route());
 window.addEventListener("scroll", () => {
   if (!active) return;
@@ -434,7 +474,7 @@ function disconnect(message = "连接私有数据仓后即可阅读周报。") {
   archive.replaceChildren();
   report.replaceChildren();
   $("toc").replaceChildren();
-  $("library").hidden = $("stats").hidden = true;
+  $("library").hidden = $("stats").hidden = $("topics").hidden = $("archive-area").hidden = true;
   $("status").hidden = false;
   $("status").textContent = message;
 }
@@ -478,7 +518,7 @@ $("credentials").addEventListener("submit", (event) => {
 });
 
 function showLibrary() {
-  $("library").hidden = $("stats").hidden = false;
+  $("library").hidden = $("stats").hidden = $("topics").hidden = false;
   $("status").hidden = true;
   $("connection-status").textContent = "已连接。";
 }
