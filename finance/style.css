@@ -650,6 +650,14 @@ dialog.finance-picker::backdrop{background:#38282155;backdrop-filter:none}
 .finance-picker .fp-option[aria-pressed="true"]{background:#f7efea;color:var(--primary-color);font-weight:650;border-color:#e8d9d0}
 .finance-picker .fp-option-check{font-weight:700;min-width:14px;text-align:center;color:var(--primary-color)}
 .finance-picker .fp-option-group{color:var(--muted);font-size:12px;padding:8px 12px 2px}
+/* The selected state already has its own background/checkmark. Native
+   programmatic focus must not add a second, clipped outer ring on touch.
+   Keyboard focus stays visible, entirely inside each control's border. */
+.finance-picker button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.finance-picker[data-input-mode="pointer"] button:focus-visible{outline:none}
+.finance-picker .fp-options{grid-template-columns:minmax(0,1fr)}
+.finance-picker .fp-option,.finance-picker .fp-option-text{min-width:0}
+
 @media(max-width:350px){dialog.finance-picker{padding:16px}.finance-picker .fp-footer{gap:4px}.finance-picker .fp-primary,.finance-picker .fp-secondary{padding-inline:10px}.finance-picker .fp-day-grid{gap:2px}}
 
 /* Brand wordmark only; retain the icon and the Chinese subtitle's own type. */

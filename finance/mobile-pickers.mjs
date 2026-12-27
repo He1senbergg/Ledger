@@ -1,5 +1,5 @@
-// The ledger keeps its native form controls and values. On narrow screens,
-// intercept their picker interaction, not the existing form or data logic.
+// Keep native form fields and values, but use the same custom picker UI
+// across touch, desktop and landscape viewports.
 const pad=n=>String(n).padStart(2,'0');
 const monthKey=(y,m)=>String(y).padStart(4,'0')+'-'+pad(m);
 export const daysInMonth=(y,m)=>[31,(y%4===0&&(y%100!==0||y%400===0))?29:28,31,30,31,30,31,31,30,31,30,31][m-1];
@@ -24,7 +24,6 @@ const fieldName=control=>{
 const make=(tag,cls='',txt='')=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt)el.textContent=txt;return el;};
 const button=(txt,cls,action)=>{const el=make('button',cls,txt);el.type='button';el.addEventListener('click',action);return el;};
 export function installMobilePickers(){
- const narrow=matchMedia('(max-width:760px)');
  const dialog=make('dialog','finance-picker');
  dialog.setAttribute('aria-labelledby','financePickerTitle');
  document.body.append(dialog);
@@ -116,8 +115,9 @@ export function installMobilePickers(){
   }
   body.append(list);
  }
- function open(target){
-  if(!narrow.matches||!enabled(target)||dialog.open)return;
+ function open(target,inputMode='pointer'){
+  if(!enabled(target)||dialog.open)return;
+  dialog.dataset.inputMode=inputMode;
   control=target;dialog.replaceChildren();
   const head=make('div','fp-head'),headText=make('div');
   title=make('h2','',fieldName(control));title.id='financePickerTitle';
@@ -154,13 +154,13 @@ export function installMobilePickers(){
  document.addEventListener('pointerdown',ev=>{
   if(ev.pointerType!=='touch')ignoreTouchClick=false;
   const target=ev.target.closest?.(selector);
-  if(!narrow.matches||!enabled(target)||dialog.open||!ev.isPrimary||ev.button!==0)return;
+  if(!enabled(target)||dialog.open||!ev.isPrimary||ev.button!==0)return;
   ev.preventDefault(); // suppress native mouse-down picker activation
  },true);
  document.addEventListener('touchstart',ev=>{
   ignoreTouchClick=false;
   const target=ev.target.closest?.(selector),finger=ev.changedTouches[0];
-  touch=narrow.matches&&!dialog.open&&enabled(target)&&ev.touches.length===1&&finger?
+  touch=!dialog.open&&enabled(target)&&ev.touches.length===1&&finger?
    {target,id:finger.identifier,x:finger.clientX,y:finger.clientY,moved:false}:null;
  },{capture:true,passive:true});
  document.addEventListener('touchmove',ev=>{
@@ -175,7 +175,7 @@ export function installMobilePickers(){
   if(!finger)return;
   const {target,moved,x,y}=touch;touch=null;
   if(moved||Math.hypot(finger.clientX-x,finger.clientY-y)>10||!ev.cancelable||
-     !narrow.matches||dialog.open||!enabled(target)||!target.isConnected)return;
+     dialog.open||!enabled(target)||!target.isConnected)return;
   // Cancel the touch's default native popup and synthetic click. Suppress
   // any late compatibility click from this same gesture, not a new tap.
   ev.preventDefault();
@@ -188,19 +188,22 @@ export function installMobilePickers(){
    ev.preventDefault();ev.stopImmediatePropagation();return;
   }
   const target=ev.target.closest?.(selector);
-  if(!narrow.matches||!enabled(target))return;
+  if(!enabled(target))return;
   ev.preventDefault();
-  if(!dialog.open)open(target);
+  if(!dialog.open)open(target,ev.detail===0?'keyboard':'pointer');
  },true);
  document.addEventListener('keydown',ev=>{
   const target=ev.target.closest?.(selector);
-  if(!narrow.matches||!enabled(target)||dialog.open||!['Enter',' ','ArrowDown'].includes(ev.key))return;
-  ev.preventDefault();open(target);
+  if(!enabled(target)||dialog.open||!['Enter',' ','ArrowDown'].includes(ev.key))return;
+  ev.preventDefault();open(target,'keyboard');
  },true);
+ // Keep programmatic initial focus for screen readers and scroll positioning,
+ // but draw a focus indicator only for keyboard navigation.
+ dialog.addEventListener('pointerdown',()=>{dialog.dataset.inputMode='pointer';},true);
+ dialog.addEventListener('keydown',()=>{dialog.dataset.inputMode='keyboard';},true);
  dialog.addEventListener('click',ev=>{
   if(ev.target===dialog){const r=dialog.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)close();}
  });
  dialog.addEventListener('close',()=>{const old=control;control=null;touch=null;if(old?.isConnected)old.focus({preventScroll:true});});
- narrow.addEventListener('change',()=>{if(!narrow.matches)close();});
 }
 if(typeof document!=='undefined')installMobilePickers();
