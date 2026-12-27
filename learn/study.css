@@ -117,3 +117,40 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
 .brand #subtitle{font-size:11px;line-height:1.5;margin-top:3px;letter-spacing:1px;font-weight:400}
 @media(min-width:761px) and (max-width:1100px){.brand{gap:8px}.brand img{width:32px;height:32px}.brand h1{font-size:17px}}
 @media(max-width:760px){.brand{gap:8px}.brand img{width:32px;height:32px}.brand h1{font-size:18px}}
+
+/* Follow system appearance without changing study or read-only behavior. */
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme:dark; background:#151c27; color:#e4edf9; --line:#36475b; --muted:#a9bbcc; --blue:#a8cdf9; }
+  main > header,#study nav { background:#151c27; }
+  button,input:not([type="checkbox"]),select,textarea { background:#222d3b; color:inherit; border-color:#465a6e; }
+  button:hover,.copy:hover,.toggle-notes:hover { background:#303f52; border-color:#7592b4; }
+  .back,.mode-link { color:#b5d6ff; }
+  .sync-trigger,.sync-state { background:#273b3b; border-color:#435857; color:#b5d9c9; }
+  .sync-state[data-tone="ready"] { background:#22483a; color:#a5e3c2; }
+  .sync-state[data-tone="attention"] { background:#54402a; color:#f8cc95; }
+  .sync-dialog,dialog,.archive,.quadrant { background:#202b38; color:#e4edf9; border-color:var(--line); }
+  .sync-header { background:#263a3a; border-color:#425859; }
+  .sync-message { background:#293d3b; color:#c7e5d7; }
+  .sync-header p,.sync-help,.sync-details,.sync-conflicts legend,footer,.status,.intro p,.empty,.task p,.archive li p,summary,.completed h3 { color:var(--muted); }
+  .sync-conflicts fieldset,.task + .task,.completed,.lesson + .lesson { border-color:var(--line); }
+  .track,.extra,.no-courses { background:#202b38; }
+  .track { --accent:#a9d0ff; --wash:#293c54; }
+  .track.practice { --accent:#ffc09b; --wash:#49382f; }
+  .track.review { --accent:#a6e0d0; --wash:#26483f; }
+  .copy,.toggle-notes,.lesson summary,.extra > summary,.handout { color:#d5e4f6; }
+  .focus-actions .copy,.toggle-notes { color:var(--accent); }
+  .focus-actions .copy { background:#243142; }
+  .toggle-notes { background:transparent; }
+  .lesson summary::after,.extra > summary::after { color:#a9bbcc; }
+  .quadrant { --accent:#ffb5a2; --tint:#47322e; }
+  .quadrant[data-id="plan"] { --accent:#a7e0c6; --tint:#29453a; }
+  .quadrant[data-id="quick"] { --accent:#f8d08b; --tint:#453a27; }
+  .quadrant[data-id="later"] { --accent:#d1cbf6; --tint:#37354e; }
+  .primary { background:#315d91; color:#fff; border-color:#527fb0; }
+  .primary:hover { background:#3d6c9e; }
+  .remove { color:#ffb5a2; }
+  .copy-day { background:#eff5ff; color:#163b64; }
+  .copy-day:hover { background:#d8e8ff; }
+  .sync-close,.edit,.add,.sync-disconnect { background:transparent; }
+  #study nav button,#study nav button:hover { background:transparent; }
+}
