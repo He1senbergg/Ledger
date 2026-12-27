@@ -48,6 +48,8 @@ export function refundLinks(records){
  }
  return {links,invalid};
 }
+// Keep the candidate display in exactly the same order as the ledger list.
+export const compareLedgerRows=(a,b)=>b.date.localeCompare(a.date)||(b.source?.row??0)-(a.source?.row??0)||(b.orderAt||b.updatedAt||'').localeCompare(a.orderAt||a.updatedAt||'');
 export function refundCandidates(records,refund,{query='',selected=[],limit=80,includeLater=false,includeOtherCurrencies=false}={}){
  const ids=typeof selected==='string'?(selected?[selected]:[]):[...selected];
  const linkedCounts=new Map();
@@ -60,10 +62,10 @@ export function refundCandidates(records,refund,{query='',selected=[],limit=80,i
  const matches=eligible.filter(r=>{
   const hay=[r.date,r.category,r.description,r.account,r.amount].join(' ').toLowerCase();
   return words.every(q=>hay.includes(q));
- }).sort((a,b)=>(includeLater?Math.abs(Date.parse(a.date)-Date.parse(refund.date))-Math.abs(Date.parse(b.date)-Date.parse(refund.date)):0)||b.date.localeCompare(a.date)||b.amount-a.amount||a.id.localeCompare(b.id));
+ }).sort((a,b)=>(includeLater?Math.abs(Date.parse(a.date)-Date.parse(refund.date))-Math.abs(Date.parse(b.date)-Date.parse(refund.date)):0)||compareLedgerRows(a,b));
  const selectedRows=ids.map(id=>eligible.find(r=>r.id===id)).filter(Boolean);
  const visible=matches.slice(0,limit);
- const rows=[...selectedRows.filter(r=>!visible.some(v=>v.id===r.id)),...visible];
+ const rows=[...selectedRows.filter(r=>!visible.some(v=>v.id===r.id)),...visible].sort(compareLedgerRows);
  return {rows,total:matches.length,linkedCounts,invalidSelected:ids.filter(id=>!selectedRows.some(r=>r.id===id))};
 }
 // Refuse genuinely broken links, not multiple receipts or overpayment.

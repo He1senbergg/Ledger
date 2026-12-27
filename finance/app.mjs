@@ -1,4 +1,4 @@
-import {isRefundInflow,refundTargetIds,refundCandidates,refundLinks,refundOverviewRecords,validateRefundChange} from './refunds.mjs';
+import {isRefundInflow,refundTargetIds,refundCandidates,refundLinks,refundOverviewRecords,validateRefundChange,compareLedgerRows} from './refunds.mjs';
 import {backupLabel,readBackupLabel} from './backup-config.mjs';
 import {publishNAV,NAV,sha as validNavSha} from './nav-direct.mjs';
 import {createOverviewV6} from './overview-v6.mjs';
@@ -22,7 +22,7 @@ import {FX_URL,parseRates,convertedBalance} from "./fx.mjs";
 import {KINDS,ACCOUNTS,validateLedger,mergePending,visibleRecords,totals,accountBalances,currencyBalances,csv,queueRecord,queueRecordBatch,acknowledge} from './core.mjs';
 const $=id=>document.getElementById(id), REPO='He1senbergg/FinanceLedger-Data', PATH='账本软件/账本数据/账本.json';
 const blank=()=>({schema:1,records:[],snapshots:[],importReport:{months:[],issues:[]},meta:{}});
-let bulkMode=false,bulkSelection=new Set(),bulkUndo=null,bulkDraft=[],bulkSaving=false;
+let linkedRefundsOnly=false,bulkMode=false,bulkSelection=new Set(),bulkUndo=null,bulkDraft=[],bulkSaving=false;
 let db,state={ledger:blank(),pending:[],pendingMeta:{},lastSync:null},localMode=localBridgeOrigin(location),token=sessionStorage.getItem('financeledger-token')||localStorage.getItem('financeledger-token')||'',view='ledger',editing=null,editingRecord=null,pageSize=150,syncTimer,busy=false,saving=false,conflicts=[],writeChain=Promise.resolve();
 function escape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,5000);}
@@ -99,7 +99,7 @@ function syncStatus(message){$('connection').textContent=navigator.onLine?'已�
 function monthRange(){const start=$('month').value,end=$('monthEnd').value||start;return {start,end};}
 function monthName(m){return m.slice(0,4)+'年'+Number(m.slice(5))+'月';}
 function inMonthRange(r){const {start,end}=monthRange();return r.date.slice(0,7)>=start&&r.date.slice(0,7)<=end;}
-function filtered(){const {start,end}=monthRange(),currency=$('currency').value,kind=$('kindFilter').value,account=$('accountFilter').value,tag=$('tagFilter').value,q=$('search').value.trim().toLowerCase(),meta=currentLedger().meta;return all().filter(r=>{const month=r.date.slice(0,7);return month>=start&&month<=end&&(currency==='ALL'||r.currency===currency)&&(!kind||kindLabel(r.kind)===kindLabel(kind))&&(!account||r.account===account)&&(!tag||tagsOf(r,meta).includes(tag))&&(!q||[r.category,r.description,r.account,r.kind].join(' ').toLowerCase().includes(q));}).sort((a,b)=>b.date.localeCompare(a.date)||(b.source?.row??0)-(a.source?.row??0)||(b.orderAt||b.updatedAt).localeCompare(a.orderAt||a.updatedAt));}
+function filtered(){const {start,end}=monthRange(),currency=$('currency').value,kind=$('kindFilter').value,account=$('accountFilter').value,tag=$('tagFilter').value,q=$('search').value.trim().toLowerCase(),meta=currentLedger().meta;return all().filter(r=>{const month=r.date.slice(0,7);return month>=start&&month<=end&&(currency==='ALL'||r.currency===currency)&&(!kind||kindLabel(r.kind)===kindLabel(kind))&&(!account||r.account===account)&&(!tag||tagsOf(r,meta).includes(tag))&&(!linkedRefundsOnly||refundTargetIds(r).length>0)&&(!q||[r.category,r.description,r.account,r.kind].join(' ').toLowerCase().includes(q));}).sort(compareLedgerRows);}
 const currCash=(period,sum)=>[...new Set(period.map(r=>r.currency))].map(c=>money(sum(c).net,c)).join(' / ')||'—';
 function renderLedger(){
 const rs=all(),month=$('month').value,c=$('currency').value;
@@ -1103,8 +1103,9 @@ $('tagEditForm').onsubmit=async ev=>{ev.preventDefault();try{const existing=edit
 $('tagManager').addEventListener('close',()=>{renderTagPicker();render();});
 new MutationObserver(()=>{if($('editor').open)renderTagPicker();}).observe($('editor'),{attributes:true,attributeFilter:['open']});
 
-function renderBulkToolbar(){$('batchTags').textContent=bulkMode?'退出批量选择':'批量改标签';$('batchActions').hidden=!bulkMode;$('batchCount').textContent=`已选择 ${bulkSelection.size} 笔`;$('batchOpen').disabled=!bulkSelection.size;$('batchUndo').hidden=!bulkUndo;}
+function renderBulkToolbar(){const linked=$('linkedRefundsOnly');linked.setAttribute('aria-pressed',String(linkedRefundsOnly));linked.classList.toggle('primary',linkedRefundsOnly);linked.classList.toggle('secondary',!linkedRefundsOnly);$('batchTags').textContent=bulkMode?'退出批量选择':'批量改标签';$('batchActions').hidden=!bulkMode;$('batchCount').textContent=`已选择 ${bulkSelection.size} 笔`;$('batchOpen').disabled=!bulkSelection.size;$('batchUndo').hidden=!bulkUndo;}
 function toggleBulkRow(id){if(all().some(r=>r.id===id&&r.transferGroup))return;if(bulkSelection.has(id))bulkSelection.delete(id);else bulkSelection.add(id);renderLedger();}
+$('linkedRefundsOnly').onclick=()=>{linkedRefundsOnly=!linkedRefundsOnly;pageSize=150;bulkSelection.clear();renderLedger();};
 $('batchTags').onclick=()=>{bulkMode=!bulkMode;bulkSelection.clear();renderLedger();};
 $('batchSelectAll').onclick=()=>{bulkSelection=new Set(filtered().filter(r=>!r.transferGroup).map(r=>r.id));renderLedger();};$('batchClearSelection').onclick=()=>{bulkSelection.clear();renderLedger();};
 function renderBulkPreview(){const chosen=resolveTags(normalizeTags($('bulkTagInput').value),currentLedger().meta),mode=$('bulkTagMode').value;$('bulkTagFields').hidden=mode==='clear';$('bulkTagPicker').innerHTML=pickerMarkup(chosen);$('bulkPreview').textContent=bulkDraft.slice(0,3).map(r=>{try{return `${r.date} ${r.category||r.description}：${changeTags(tagsOf(r,currentLedger().meta),chosen,mode).join('、')||'无标签'}`;}catch(e){return e.message;}}).join('；')+(bulkDraft.length>3?'；…':'');}
