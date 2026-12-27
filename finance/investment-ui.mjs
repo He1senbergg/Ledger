@@ -5,6 +5,9 @@ import {valuationRows,productNames,productKey,platformName} from './products.mjs
 import {tradeOptions} from './trade-options.mjs';
 import {createInvestmentEventIndex,eventAction,eventAsset,eventAssetColor,actionNames} from './investment-events.mjs';
 import {portfolio,portfolioBefore,profitHistory,plotProfitHistory,seriesNames,marketNames,marketColors,platformOf,positionKey,round} from './investment-engine.mjs';
+// Keep the sign/currency prefix attached to the first digit; allow later
+// characters to flow left to right at the same boundaries in both summaries.
+export function amountTextChunks(value){return String(value).match(/^[^\d]*\d|./gu)||[];}
 // Keep confirmed endpoints linked without adding hover points, values or axis ticks in gaps.
 export function profitSeriesLines(points,key,x,y,hasCn){
  const color=marketColors[key],overlap=key==='lowVol'&&hasCn;
@@ -124,7 +127,7 @@ export function createInvestmentUI(ctx){
  // Keep the currency prefix and first digit together; each remaining digit
  // may wrap independently, filling the available width before moving down.
  const wrappedAmount=(n,signed=false)=>n===null?'待补拆分估值':
-  ((signed&&n>=0?'+':'')+String(money(n))).match(/^[^\d]*\d|./gu)
+  amountTextChunks((signed&&n>=0?'+':'')+String(money(n)))
    .map(chunk=>`<bdi class="investment-amount-chunk">${e(chunk)}</bdi>`).join('<wbr>');
 
  function openAction(market,platform,action,product){if(action==='valuation'&&['cn','us'].includes(market)){openSplit(market,platform,null,product);return;}ctx.openInvestment({market,platform,action,product});}

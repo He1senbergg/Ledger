@@ -24,7 +24,7 @@
 }
 </style></head>
 <body>
-<aside id="sidebar"><a class="brand" href="./"><span class="brand-icon">F</span><span>FinanceLedger<small>财务账本</small></span></a>
+<aside id="sidebar"><a class="brand" href="./"><img class="brand-icon" src="./icon.svg" width="40" height="40" alt=""><span>FinanceLedger<small>财务账本</small></span></a>
 <button id="sidebarToggle" type="button" aria-controls="sidebarMenu" aria-expanded="true" aria-label="收起菜单" title="收起菜单"></button>
 <div id="sidebarMenu"><nav><button class="nav active" data-view="ledger">流水账本</button><button class="nav" data-view="overview">收支概览</button><button class="nav" data-view="accounts">账户余额</button><button class="nav" data-view="investments">投资收益</button><button class="nav" data-view="planning">资产规划</button><button class="nav" data-view="projects">大项支出</button><button class="nav" data-view="import">历史导入</button><button class="nav" data-view="settings">同步与备份</button></nav><div class="aside-foot"><span id="connection">设备本地保存</span><small>你的账本，随时接着记。</small><a href="../">← Ledger 主页</a></div></div></aside>
 <main><header><div><p class="eyebrow">PERSONAL LEDGER</p><h1 id="pageTitle">流水账本</h1><p class="sub" id="subtitle">每一笔，都有来处。</p></div><div class="header-actions"><button id="sync" class="secondary">同步账本</button><button id="add" class="primary">＋ 记一笔</button></div></header>
@@ -170,7 +170,7 @@
    navigator.serviceWorker.register('./sw.js', {updateViaCache: 'none'}).catch(() => {});
  }
 </script>
-<script type="module" src="./app.mjs?v=49"></script>
+<script type="module" src="./app.mjs?v=50"></script>
 <dialog id="labWorkDialog"><div class="dialog-head"><h2>账本工具</h2><button class="icon-button" id="labWorkClose" type="button" aria-label="关闭账本工具">×</button></div><div id="labToolsMount"></div></dialog>
 <dialog id="labTransferDialog"><div class="dialog-head"><h2>账户转账</h2><button class="icon-button" id="labTransferClose" type="button" aria-label="关闭转账明细">×</button></div><div id="labTransferRows"></div><p class="muted small">两边流水和可选手续费一起删，不会只删其中一笔。</p><button class="danger" type="button" id="labTransferDelete">删除整组</button></dialog>
 <script defer src="./ledger-tools.js"></script>

@@ -3,6 +3,12 @@ import {createStatisticsUI} from './statistics-ui.mjs';
 import {combinedInvestment} from './statistics.mjs';
 import {allocation,investmentSummary,tagStats,tagsOf,savingBaseline,reachMonth,kindLabel} from './finance.mjs';
 import {createWealthUI} from './wealth-ui.mjs';
+// The previous visible size is the minimum, even when the value needs wrapping.
+export function maxFittingMetricFont(min,max,fits){
+ let low=min,high=max;
+ while(low<high){const mid=Math.ceil((low+high)/2);if(fits(mid))low=mid;else high=mid-1;}
+ return low;
+}
 function formatMilestoneDuration(months){
  const years=Math.floor(months/12);
  return (years ? years+'年' : '')+months%12+'月';

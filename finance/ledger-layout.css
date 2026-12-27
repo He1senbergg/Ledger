@@ -110,3 +110,19 @@
 @media(max-width:350px){
  #labHomeActions>button{padding-inline:7px}
 }
+
+/* The four period cards use their former 12px amount size as a strict floor.
+   Fit a larger value in the card first, then wrap at the investment digit boundaries. */
+#labMetrics .currency-metric-line{
+ --period-min:12px;--period-max:27px;
+ display:block;position:relative;min-width:0;max-width:100%;
+ font-size:var(--period-fit,var(--period-max));line-height:1.35;
+ white-space:normal;overflow-wrap:normal;word-break:normal
+}
+#labMetrics .currency-metric-line .period-metric-value{font-size:inherit;white-space:inherit}
+#labMetrics .currency-metric-line small{font-size:.55em;display:inline-block;margin-left:6px;white-space:nowrap;vertical-align:baseline}
+#labMetrics .currency-metric-line .period-metric-probe{position:absolute;display:inline-block;left:0;top:0;width:max-content;visibility:hidden;pointer-events:none;white-space:nowrap;font-size:inherit}
+@media(max-width:760px){
+ #labMetrics .currency-metric-line{--period-max:22px}
+ #labMetrics .currency-metric-line small{margin-left:4px}
+}

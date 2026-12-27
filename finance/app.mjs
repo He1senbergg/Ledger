@@ -2,7 +2,7 @@ import {isRefundInflow,refundCandidates,refundLinks,refundOverviewRecords,valida
 import {backupLabel,readBackupLabel} from './backup-config.mjs';
 import {publishNAV,NAV,sha as validNavSha} from './nav-direct.mjs';
 import {createOverviewV6} from './overview-v6.mjs';
-import {profitScale} from './investment-ui.mjs';
+import {profitScale,amountTextChunks} from './investment-ui.mjs';
 import {formatAmountAxis} from './chart-metrics.mjs';
 import {overviewFxRecords,overviewFxReference,refreshOverviewFx} from './overview-fx.mjs';
 import {readManualNAV,applyWeBankManual,applyFailedCodeManual} from './manual-valuation.mjs';
@@ -13,7 +13,7 @@ import {localBridgeOrigin,authHeaders,readLedgerEnvelope} from './sync-transport
 import {portfolio,portfolioBefore,round,buildPlatformValuations,historyChartEvidence} from './investment-engine.mjs';
 import {tagCatalog,availableTags,updateTag,toggleTag,changeTags,resolveTags} from './tags.mjs';
 import {createLedgerCache} from './data-store.mjs';
-import {createFinanceUI} from './finance-ui.mjs';
+import {createFinanceUI,maxFittingMetricFont} from './finance-ui.mjs';
 import {providentEntries,splitStockBalances,kindLabel,accountOfAsset,isInvestment,isValuation,normalizeTags,inferTags,tagsOf} from './finance.mjs';
 import {balanceHistory} from './history.mjs';
 function kindColor(kind){kind=kind.replaceAll('投资','理财');return ({'收入':'kind-income','其它':'kind-income','支出':'kind-expense','-':'kind-transfer','理财支出':'kind-investment','国债支出':'kind-investment','理财余额':'kind-balance','国债余额':'kind-balance'})[kind]||'kind-legacy';}
@@ -31,9 +31,53 @@ function uid(){return crypto.randomUUID();}
 const moneyFormats=new Map(), weekdayFormat=new Intl.DateTimeFormat('zh-CN',{weekday:'long'});
 function money(n,c='CNY'){if(!moneyFormats.has(c))moneyFormats.set(c,new Intl.NumberFormat('zh-CN',{style:'currency',currency:c,minimumFractionDigits:2,maximumFractionDigits:2}));return moneyFormats.get(c).format(n);}
 let metricLayoutFrame;
-function layoutLedgerMetrics(){cancelAnimationFrame(metricLayoutFrame);metricLayoutFrame=requestAnimationFrame(()=>{const grid=document.querySelector('#labMetrics>.metrics');if(!grid||!grid.clientWidth)return;const gap=parseFloat(getComputedStyle(grid).columnGap)||0;let contentWidth=0;grid.querySelectorAll('.currency-metric-line').forEach(line=>{const parts=[...line.children];const width=parts.reduce((sum,part)=>sum+part.scrollWidth,0)+(parts.length-1)*(parseFloat(getComputedStyle(line).columnGap)||0);contentWidth=Math.max(contentWidth,width);});grid.querySelectorAll('[data-period-label]').forEach(label=>{contentWidth=Math.max(contentWidth,label.getBoundingClientRect().width);});const columns=[4,2,1].find(n=>(grid.clientWidth-(n-1)*gap)/n>=contentWidth+28)||1;grid.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`;grid.dataset.columns=columns;const cardWidth=(grid.clientWidth-(columns-1)*gap)/columns,padding=Math.max(12,Math.min(23,(cardWidth-contentWidth-4)/2));grid.querySelectorAll('article').forEach(card=>card.style.paddingInline=padding+'px');});}
+function layoutLedgerMetrics(){
+ cancelAnimationFrame(metricLayoutFrame);
+ metricLayoutFrame=requestAnimationFrame(()=>{
+  const grid=document.querySelector('#labMetrics>.metrics');
+  if(!grid||!grid.clientWidth)return;
+  const gap=parseFloat(getComputedStyle(grid).columnGap)||0;
+  let labelWidth=0;
+  grid.querySelectorAll('[data-period-label]').forEach(label=>{
+   const prior=label.style.whiteSpace;
+   label.style.whiteSpace='nowrap';
+   labelWidth=Math.max(labelWidth,label.getBoundingClientRect().width);
+   label.style.whiteSpace=prior;
+  });
+  // Choose columns by the stable labels, not by unusually large amounts.
+  // An amount must shrink to its minimum and wrap rather than force new columns.
+  const columns=[4,2,1].find(n=>(grid.clientWidth-(n-1)*gap)/n>=labelWidth+28)||1;
+  grid.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`;
+  grid.dataset.columns=columns;
+  const cardWidth=(grid.clientWidth-(columns-1)*gap)/columns;
+  const padding=Math.max(12,Math.min(23,(cardWidth-labelWidth-4)/2));
+  grid.querySelectorAll('article').forEach(card=>card.style.paddingInline=padding+'px');
+  for(const line of grid.querySelectorAll('.currency-metric-line')){
+   const style=getComputedStyle(line);
+   const min=parseFloat(style.getPropertyValue('--period-min'))||12;
+   const max=parseFloat(style.getPropertyValue('--period-max'))||27;
+   // Measure an unbreakable clone of the inline amount and currency code.
+   // A real <wbr> can still split isolated digit chunks in some browsers even
+   // while the parent says nowrap, so the measuring copy omits those breaks.
+   const probe=document.createElement('span');
+   probe.className='period-metric-probe';
+   probe.setAttribute('aria-hidden','true');
+   for(const child of line.children)if(child.tagName!=='WBR')probe.append(child.cloneNode(true));
+   probe.querySelectorAll('wbr').forEach(wbr=>wbr.remove());
+   line.append(probe);
+   const fit=maxFittingMetricFont(min,max,size=>{
+    line.style.setProperty('--period-fit',size+'px');
+    return probe.getBoundingClientRect().width<=line.clientWidth;
+   });
+   line.style.setProperty('--period-fit',fit+'px');
+   probe.remove();
+  }
+ });
+}
+
 window.addEventListener('resize',layoutLedgerMetrics);
 new ResizeObserver(layoutLedgerMetrics).observe(document.querySelector('#labMetrics>.metrics'));
+document.fonts?.ready.then(layoutLedgerMetrics);
 const ledgerCache=createLedgerCache();
 function all(){return ledgerCache.get(state).records;}
 function currentLedger(){return ledgerCache.get(state).ledger;}
@@ -55,7 +99,7 @@ function filtered(){const {start,end}=monthRange(),currency=$('currency').value,
 const currCash=(period,sum)=>[...new Set(period.map(r=>r.currency))].map(c=>money(sum(c).net,c)).join(' / ')||'—';
 function renderLedger(){
 const rs=all(),month=$('month').value,c=$('currency').value;
- const range=monthRange(),single=range.start===range.end,period=rs.filter(r=>r.date.slice(0,7)>=range.start&&r.date.slice(0,7)<=range.end),periodTotals=new Map;const sum=currency=>{if(!periodTotals.has(currency))periodTotals.set(currency,totals(period,currency));return periodTotals.get(currency);};const t=sum(c);document.querySelectorAll('[data-period-label]').forEach(el=>el.textContent=(single?'本月':'期间')+el.dataset.periodLabel);for(const k of ['income','expense','net','investment']){const currencies=c==='ALL'?[...new Set(period.map(r=>r.currency))].sort((a,b)=>(a==='CNY'?-1:b==='CNY'?1:a.localeCompare(b))):[c];$(k).innerHTML=currencies.length?currencies.map(currency=>`<span class="currency-metric-line"><span>${escape(money(k==='net'?sum(currency).income-sum(currency).expense:sum(currency)[k],currency))}</span>${c==='ALL'?`<small>${currency}</small>`:''}</span>`).join(''):'—';$(k).classList.toggle('all-currency-sum',c==='ALL');}$('labCashFlow').textContent=c==='ALL'?currCash(period,sum):money(t.net,c);layoutLedgerMetrics();
+ const range=monthRange(),single=range.start===range.end,period=rs.filter(r=>r.date.slice(0,7)>=range.start&&r.date.slice(0,7)<=range.end),periodTotals=new Map;const sum=currency=>{if(!periodTotals.has(currency))periodTotals.set(currency,totals(period,currency));return periodTotals.get(currency);};const t=sum(c);document.querySelectorAll('[data-period-label]').forEach(el=>el.textContent=(single?'本月':'期间')+el.dataset.periodLabel);for(const k of ['income','expense','net','investment']){const currencies=c==='ALL'?[...new Set(period.map(r=>r.currency))].sort((a,b)=>(a==='CNY'?-1:b==='CNY'?1:a.localeCompare(b))):[c];$(k).innerHTML=currencies.length?currencies.map(currency=>`<span class="currency-metric-line"><span class="period-metric-value">${amountTextChunks(money(k==='net'?sum(currency).income-sum(currency).expense:sum(currency)[k],currency)).map(chunk=>`<bdi class="investment-amount-chunk">${escape(chunk)}</bdi>`).join('<wbr>')}</span>${c==='ALL'?`<wbr><small>${currency}</small>`:''}</span>`).join(''):'—';$(k).classList.toggle('all-currency-sum',c==='ALL');}$('labCashFlow').textContent=c==='ALL'?currCash(period,sum):money(t.net,c);layoutLedgerMetrics();
  renderFilterOptions();const list=filtered();const visibleIds=new Set(list.map(r=>r.id));bulkSelection=new Set([...bulkSelection].filter(id=>visibleIds.has(id)));renderBulkToolbar();$('count').textContent=`${list.length.toLocaleString()} 笔${t.legacyNet?' · 历史净流出 '+money(t.legacyNet,c):''}`;$('listTitle').textContent=single?monthName(range.start)+'流水':monthName(range.start)+'—'+monthName(range.end)+'流水';
  const meta=currentLedger().meta,pendingIds=new Set(state.pending.map(op=>op.record.id));
  const dayCounts=new Map,monthCounts=new Map,dayMoney=new Map;for(const r of list){dayCounts.set(r.date,(dayCounts.get(r.date)||0)+1);if(['支出','收入','其它'].includes(r.kind)){const ds=dayMoney.get(r.date)||{};const line=ds[r.currency]||{inc:0,out:0};if(r.kind==='支出')line.out+=Math.round(r.amount*100);else line.inc-=Math.round(r.amount*100);ds[r.currency]=line;dayMoney.set(r.date,ds);}const month=r.date.slice(0,7);monthCounts.set(month,(monthCounts.get(month)||0)+1);}let html='',day='',groupMonth='';for(const r of list.slice(0,pageSize)){
