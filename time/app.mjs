@@ -60,8 +60,33 @@ function showTodayCheckout(){
   }
 }
 for (const id of ['start', 'type', 'breakMinutes']) $(id).addEventListener('input', showTodayCheckout);
-function forecast(){try{const s=stats(state.db,$('month').value),p=plan(s.balance,+$('future').value,$('arrival').value);$('forecast').textContent=`每天需 ${hours(p.required)}，${p.next?'第 '+(p.next+1)+' 天 ':''}${p.end} 可下班。`;}catch(e){$('forecast').textContent=e.message;}}
-function render(){const month=$('month').value,s=stats(state.db,month);$('metrics').innerHTML=[['累计工时',hours(s.total),`截至 ${today()}`],['应出勤日日均',hours(s.average),`${s.count} 天 · ${s.missing} 天记录不完整`],['较 10h 基准',`${s.balance>=0?'+':'−'}${hours(Math.abs(s.balance))}`,s.balance>=0?'可用于以后早下班':'仍需补足的工时'],['全月目标',hours(s.monthTarget),`未来 ${s.remaining} 个应出勤日`]].map(([a,b,c])=>`<div class="metric"><small>${a}</small><strong>${b}</strong><span>${c}</span></div>`).join('');$('rows').innerHTML=dates(month).map(d=>{const r=state.db.days[d],w=isWork(d,r),n=duration(r);return `<tr data-date="${d}"><td>${d.slice(5)}${d===today()?' · 今天':''}</td><td>${['周日','周一','周二','周三','周四','周五','周六'][new Date(d+'T00:00:00Z').getUTCDay()]}</td><td>${({'excluded':'不计入','full':'全天请假','half-am':'上午半天','half-pm':'下午半天'})[r?.leave]||(w?'应出勤':'休息')}</td><td>${esc(r?.start)||'—'}</td><td>${esc(r?.end)||'—'}${r?.overnight?' 次日':''}</td><td>${r?.start&&r?.end?hours(n):'待登记'}</td><td>${d>today()||isPendingToday(d,r)?'—':hours(n-baseline(d,r))}</td><td>${esc(r?.note)}</td></tr>`;}).join('');forecast();showTodayCheckout();$('syncTime').textContent=`${Object.keys(state.pending).length} 天待同步。${state.lastSync?'上次同步：'+new Date(state.lastSync).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'尚未同步云端'}`;}
+for(const id of ['start','end','type','breakMinutes','note','overnight'])$(id).addEventListener('input',()=>paintRecordStatus());
+function historicalMissing(month,cutoff=today()){
+ return dates(month).filter(d=>d<cutoff&&isWork(d,state.db.days[d])&&!(state.db.days[d]?.start&&state.db.days[d]?.end));
+}
+function forecast(){
+ const cutoff=today(),month=cutoff.slice(0,7),missing=historicalMissing(month,cutoff);
+ const evidence=$('forecastEvidence');
+ evidence.textContent='按 '+month.slice(0,4)+' 年 '+Number(month.slice(5))+' 月结余计算（北京时间）。'+(missing.length?'历史 '+missing.length+' 个应出勤日记录不完整，暂按 0 工时计；预测可能偏高，请先补登。':'没有发现本月历史应出勤日漏登。');
+ evidence.dataset.incomplete=String(missing.length>0);
+ try{
+  const s=stats(state.db,month,cutoff),p=plan(s.balance,+$('future').value,$('arrival').value);
+  $('forecast').textContent=`每天需 ${hours(p.required)}，${p.next?'第 '+(p.next+1)+' 天 ':''}${p.end} 可下班。`;
+ }catch(e){$('forecast').textContent=e.message;}
+}
+function render(){
+ const month=$('month').value,cutoff=today(),s=stats(state.db,month,cutoff),missing=historicalMissing(month,cutoff),missingSet=new Set(missing);
+ $('metrics').innerHTML=[['累计工时',hours(s.total),`截至 ${cutoff}`],['应出勤日日均',hours(s.average),`${s.count} 天 · ${s.missing} 天记录不完整`],['较 10h 基准',`${s.balance>=0?'+':'−'}${hours(Math.abs(s.balance))}`,s.balance>=0?'可用于以后早下班':'仍需补足的工时'],['全月目标',hours(s.monthTarget),`未来 ${s.remaining} 个应出勤日`]].map(([a,b,c])=>`<div class="metric"><small>${a}</small><strong>${b}</strong><span>${c}</span></div>`).join('');
+ const notice=$('missingDays');
+ notice.hidden=!missing.length;
+ notice.textContent=missing.length?`历史应出勤日漏登 ${missing.length} 天：${missing.map(d=>d.slice(5)).join('、')}。暂按 0 工时计入，请点击明细对应日期补登。`:'';
+ $('rows').innerHTML=dates(month).map(d=>{
+  const r=state.db.days[d],w=isWork(d,r),n=duration(r),incomplete=missingSet.has(d);
+  return `<tr data-date="${d}"${incomplete?' class="missing-day" tabindex="0"':''}><td>${d.slice(5)}${d===cutoff?' · 今天':''}</td><td>${['周日','周一','周二','周三','周四','周五','周六'][new Date(d+'T00:00:00Z').getUTCDay()]}</td><td>${({'excluded':'不计入','full':'全天请假','half-am':'上午半天','half-pm':'下午半天'})[r?.leave]||(w?'应出勤':'休息')}</td><td>${esc(r?.start)||'—'}</td><td>${esc(r?.end)||'—'}${r?.overnight?' 次日':''}</td><td>${incomplete?'<span class="missing-mark">漏登 · 0 h</span>':r?.start&&r?.end?hours(n):d===cutoff&&isPendingToday(d,r,cutoff)?'今日待登记':d>cutoff?'未到日期':'—'}</td><td>${d>cutoff||isPendingToday(d,r,cutoff)?'—':hours(n-baseline(d,r))}</td><td>${esc(r?.note)}</td></tr>`;
+ }).join('');
+ forecast();showTodayCheckout();
+ $('syncTime').textContent=`${Object.keys(state.pending).length} 天待同步。${state.lastSync?'上次同步：'+new Date(state.lastSync).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'尚未同步云端'}`;
+}
 function formFields(){return JSON.stringify(['type','start','end','breakMinutes','note'].map(k=>$(k).value).concat($('overnight').checked));}
 function load(){formDate=$('date').value;formVersion=version(state.db,formDate);const r=state.db.days[formDate]||{type:'auto',start:'',end:'',overnight:false,breakMinutes:0,note:''};for(const k of ['type','start','end','breakMinutes','note'])$(k).value=r[k];$('overnight').checked=r.overnight;formSnapshot=formFields();showTodayCheckout();}
 // A cloud/local-tab update can refresh an untouched form, but must never replace
@@ -72,18 +97,22 @@ function refreshFormIfClean(){
 function setDay(fresh,d,r){
  fresh.pending[d]??={base:fresh.base[d]||null};fresh.db.days[d]=r;
 }
-function fields(r){
- if(!r)return '没有记录';
- return [r.start||'—',r.end||'—'].join('–')+(r.overnight?'（次日）':'')+'；'+
-  ({auto:'按默认',work:'应出勤',off:'休息/休假'})[r.type]+(r.leave?' / '+({'excluded':'不计入','full':'全天请假','half-am':'上午半天','half-pm':'下午半天'})[r.leave]:'')+
-  '；休息 '+r.breakMinutes+' 分钟'+(r.note?'；备注 '+r.note:'');
+function comparison(localRow,remoteRow,headers=["当前记录","另一版草稿"]){
+ const values=r=>r?[
+  '有记录',
+  ({auto:'按默认',work:'应出勤',off:'休息/休假'})[r.type]+(r.leave?' / '+({'excluded':'不计入','full':'全天请假','half-am':'上午半天','half-pm':'下午半天'})[r.leave]:''),
+  r.start||'—',r.end||'—',r.overnight?'是':'否',String(r.breakMinutes)+' 分钟',r.note||'—',
+ ]:['没有记录','—','—','—','—','—','—'];
+ const a=values(localRow),b=values(remoteRow),titles=['记录状态','出勤类型 / 请假','到岗','离岗','次日离岗','扣除休息','备注'];
+ const rows=titles.map((label,i)=>`<tr${a[i]!==b[i]?' class="conflict-changed"':''}><th scope="row">${esc(label)}${a[i]!==b[i]?'<span class="difference-label">不同</span>':''}</th><td>${esc(a[i])}</td><td>${esc(b[i])}</td></tr>`).join('');
+ return `<table class="conflict-table"><thead><tr><th scope="col">项目</th><th scope="col">${esc(headers[0])}</th><th scope="col">${esc(headers[1])}</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function paintLocalDrafts(){
  const drafts=Object.values(state.localDrafts||{});
  localReviewVersions.clear();
  $('localDrafts').innerHTML=drafts.map(({date:d,row:r})=>{
   const v=version(state.db,d);localReviewVersions.set(r.version,v);
-  return `<article><h2>${esc(d)} 同日草稿待选</h2><p>当前记录：${esc(fields(state.db.days[d]))}</p><p>另一版草稿：${esc(fields(r))}</p><button data-draft="${esc(r.version)}" data-choice="draft">采用这版草稿</button> <button data-draft="${esc(r.version)}" data-choice="current">保留当前记录</button></article>`;
+  return `<article><h2>${esc(d)} 同日草稿待选</h2>${comparison(state.db.days[d],r)}<button data-draft="${esc(r.version)}" data-choice="draft">采用这版草稿</button> <button data-draft="${esc(r.version)}" data-choice="current">保留当前记录</button></article>`;
  }).join('');
 }
 async function save(){
@@ -128,7 +157,24 @@ function setPaused(value){pause=value;if(value)localStorage.setItem(pauseKey,val
 // Previous versions persisted every failed request as a pause, even temporary outages.
 // Retry once on upgrade; only genuine permission/configuration/data problems persist.
 if(pause==='error')setPaused('');
+function paintRecordStatus(){
+ const d=$('date').value,row=state.db.days[d],hasDraft=Object.values(state.localDrafts||{}).some(entry=>entry.date===d);
+ let label,tone;
+ if(formDate===d&&formFields()!==formSnapshot){label='当前编辑尚未保存';tone='pending';}
+ else if(hasDraft||unresolved.has(d)){label='有记录冲突待处理 · 请打开数据明细';tone='pending';}
+ else if(!row){label='该日期尚未登记';tone='idle';}
+ else if(state.pending[d]){
+  label=!token?'已保存本机 · 未连接云端':!navigator.onLine?'已保存本机 · 联网后同步':pause?'已保存本机 · 同步已暂停':hasError?'已保存本机 · 同步失败，等待重试':active?'已保存本机 · 正在同步':'已保存本机 · 等待同步';
+  tone='pending';
+ }else if(state.base[d]===version(state.db,d)){
+  label='本机已保存 · 上次云端已确认';tone='synced';
+ }else{label='已保存本机 · 云端尚未确认';tone='pending';}
+ const output=$('recordSaveState');
+ if(output.textContent!==label)output.textContent=label;
+ output.dataset.tone=tone;
+}
 function paintSync(){
+ paintRecordStatus();
  const count=Object.keys(state.pending).length;
  const status=!token?'未连接，仅保存在本机':!navigator.onLine?'离线，修改保留在本机':active?phase:
   unresolved.size||pause==='conflict'?'有同日冲突待处理':pause==='user'?'自动同步已暂停':pause==='blocked'?'同步需要检查权限或数据，自动同步已暂停':hasError?'同步失败，将自动重试':count?'已存本机，等待同步':phase;
@@ -160,7 +206,7 @@ async function api(run,path,options={}){
 }
 function printConflicts(remote,dates){
  conflictRemote=structuredClone(remote.days);conflictVersions=Object.fromEntries(dates.map(d=>[d,{row:version(state.db,d),base:state.pending[d]?.base}]));unresolved=new Set(dates);setPaused('conflict');
- $('conflicts').innerHTML=dates.map(d=>`<article><h2>${d} 双端修改冲突</h2><p>本机 ${esc(state.db.days[d]?.start)}–${esc(state.db.days[d]?.end)} / 云端 ${esc(remote.days[d]?.start)}–${esc(remote.days[d]?.end)}。请选择要保留的记录。</p><button data-conflict="${d}" data-choice="local">保留本机这一天</button> <button data-conflict="${d}" data-choice="remote">采用云端这一天</button></article>`).join('');
+ $('conflicts').innerHTML=dates.map(d=>`<article><h2>${d} 双端修改冲突</h2><p>比较本机与云端版本，标记“不同”的字段。请选择要保留的记录。</p>${comparison(state.db.days[d],remote.days[d],["本机","云端"])}<button data-conflict="${d}" data-choice="local">保留本机这一天</button> <button data-conflict="${d}" data-choice="remote">采用云端这一天</button></article>`).join('');
  message('同一天在两端都改过。本机记录仍保留，尚未覆盖云端。');
 }
 async function sync({manual=false}={}){
@@ -236,7 +282,7 @@ async function sync({manual=false}={}){
   if(queued){queued=false;if(!pause&&token)void sync();}
  }
 }
-$('record').onsubmit=async e=>{e.preventDefault();try{await save();}catch(e){message('本机未保存：'+e.message);}};
+$('record').onsubmit=async e=>{e.preventDefault();try{await save();}catch(e){message('本机未保存：'+e.message);paintRecordStatus();}};
 $('settings').onsubmit=e=>{e.preventDefault();const repo=$('repo').value.trim(),old=localStorage.getItem('wl-repo')||'He1senbergg/TimeLedger-Data';if(repo!==old){message('当前设备的数据已绑定 '+old+'，请使用另一浏览器配置其他仓库，避免交叉合并');return;}token=$('token').value.trim();if(!token){message('请填写 GitHub 令牌');return;}localStorage.setItem('wl-repo',repo);localStorage.removeItem('wl-token');sessionStorage.removeItem('wl-token');($('remember').checked?localStorage:sessionStorage).setItem('wl-token',token);void sync({manual:true});};
 $('disconnect').onclick=()=>{token='';stopWaiting({disconnect:true});unresolved.clear();$('conflicts').replaceChildren();setPaused('');phase='等待同步';localStorage.removeItem('wl-token');sessionStorage.removeItem('wl-token');$('token').value='';message('已断开连接，本地数据仍保留');paintSync();};
 $('conflicts').onclick=async e=>{
@@ -259,9 +305,11 @@ $('conflicts').onclick=async e=>{
  }catch(err){message('选择尚未保存：'+err.message);}
 };
 $('export').onclick=()=>{const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(state.db,null,2)],{type:'application/json'}));a.href=url;a.download='workhours-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-for(const id of ['clockIn','clockOut'])$(id).onclick=async()=>{if($('date').value!==today()){message('快捷打卡仅用于今天，请先将日期改为今天');return;}$(id==='clockIn'?'start':'end').value=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());try{await save();}catch(e){message('本机未保存：'+e.message);}};
-$('rows').onclick=e=>{const tr=e.target.closest('tr[data-date]');if(tr){$('date').value=tr.dataset.date;load();if($('dataDialog').open)$('dataDialog').close();$('record').scrollIntoView({behavior:'smooth',block:'center'});}};
-$('date').onchange=load;$('month').onchange=render;$('future').oninput=forecast;$('arrival').oninput=forecast;
+for(const id of ['clockIn','clockOut'])$(id).onclick=async()=>{if($('date').value!==today()){message('快捷打卡仅用于今天，请先将日期改为今天');return;}$(id==='clockIn'?'start':'end').value=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());try{await save();}catch(e){message('本机未保存：'+e.message);paintRecordStatus();}};
+function openRow(tr){if(tr){$('date').value=tr.dataset.date;load();paintRecordStatus();if($('dataDialog').open)$('dataDialog').close();$('record').scrollIntoView({behavior:'smooth',block:'center'});}}
+$('rows').onclick=e=>openRow(e.target.closest('tr[data-date]'));
+$('rows').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest('tr.missing-day');if(tr){e.preventDefault();openRow(tr);}}};
+$('date').onchange=()=>{load();paintRecordStatus();};$('month').onchange=render;$('future').oninput=forecast;$('arrival').oninput=forecast;
 $('batchOpen').onclick=()=>{
   try{state=readState();batchBase=Object.fromEntries(Object.entries(state.db.days).map(([d,r])=>[d,r.version]));}catch(e){message(e.message);return;}
   $('batchDays').innerHTML=dates($('month').value).map(d=>`<label class="check"><input type="checkbox" value="${d}">${d.slice(8)} 日</label>`).join('');

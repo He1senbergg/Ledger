@@ -105,4 +105,46 @@ test('其他标签页更新时只刷新干净的表单',async()=>{
  s.el('end').value='20:00';saved.db.days[date]=row('r3','09:30');s.local.setItem('wl-state',JSON.stringify(saved));
  s.events.get('storage')({key:'wl-state',newValue:JSON.stringify(saved)});assert.equal(s.el('start').value,'08:45');assert.equal(s.el('end').value,'20:00');
 });
+test('登记处显示本机保存、待同步和已确认的状态',async()=>{
+ const s=await setup({online:false});
+ assert.equal(s.el('recordSaveState').textContent,'该日期尚未登记');
+ s.el('start').value='09:00';s.el('end').value='19:00';
+ await s.el('record').onsubmit({preventDefault(){}});
+ assert.equal(s.el('recordSaveState').textContent,'已保存本机 · 联网后同步');
+ s.nav.onLine=true;s.events.get('online')();await eventually(s.synced);
+ assert.equal(s.el('recordSaveState').textContent,'本机已保存 · 上次云端已确认');
+ assert.equal(s.el('recordSaveState').dataset.tone,'synced');
+ const offline=await setup({token:false});
+ offline.el('start').value='09:00';offline.el('end').value='19:00';
+ await offline.el('record').onsubmit({preventDefault(){}});
+ assert.equal(offline.el('recordSaveState').textContent,'已保存本机 · 未连接云端');
+});
+test('冲突完整展示到离岗、类型、跨日、休息、备注，并区分删除',async()=>{
+ const localRow={...row('local','20:00','06:00'),type:'work',overnight:true,breakMinutes:45,note:'本机 <标签>'};
+ const remoteRow={...row('cloud','09:00','12:00'),type:'work',leave:'half-am',note:'云端'};
+ const s=await setup({localRow,remoteRow,initialPending:{base:'base'}});
+ await eventually(()=>s.local.getItem('wl-sync-pause')==='conflict');
+ const view=s.el('conflicts').innerHTML;
+ for(const content of ['记录状态','出勤类型 / 请假','上午半天','到岗','离岗','次日离岗','扣除休息','45 分钟','备注','本机 &lt;标签&gt;','云端','conflict-changed','不同'])assert.ok(view.includes(content),content);
+ assert.ok(s.el('recordSaveState').textContent.includes('冲突待处理'));
+ const deleted=await setup({localRow,initialPending:{base:'base'}});
+ await eventually(()=>deleted.local.getItem('wl-sync-pause')==='conflict');
+ assert.match(deleted.el('conflicts').innerHTML,/没有记录/);
+});
+test('历史漏登、今天待登记与未来日期分开；旧月筛选不改变本月预测',async()=>{
+ const s=await setup({token:false});
+ const month=date.slice(0,7),evidence=s.el('forecastEvidence').textContent,forecast=s.el('forecast').textContent;
+ const pastMonth=new Date(Date.UTC(+month.slice(0,4),+month.slice(5)-3,1)).toISOString().slice(0,7);
+ s.el('month').value=pastMonth;s.el('month').onchange();
+ assert.ok(s.el('rows').innerHTML.includes('missing-day'));
+ assert.match(s.el('missingDays').textContent,/历史应出勤日漏登/);
+ assert.equal(s.el('forecastEvidence').textContent,evidence);
+ assert.equal(s.el('forecast').textContent,forecast);
+ assert.ok(evidence.includes(Number(month.slice(5))+' 月结余'));
+ const futureMonth=new Date(Date.UTC(+month.slice(0,4),+month.slice(5)+1,1)).toISOString().slice(0,7);
+ s.el('month').value=futureMonth;s.el('month').onchange();
+ assert.equal(s.el('missingDays').hidden,true);
+ assert.match(s.el('rows').innerHTML,/未到日期/);
+ assert.doesNotMatch(s.el('rows').innerHTML,/missing-day/);
+});
 test.after(()=>{globalThis.setTimeout=realTimeout;globalThis.clearTimeout=realClearTimeout;});
