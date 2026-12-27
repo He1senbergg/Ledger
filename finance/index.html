@@ -170,7 +170,7 @@
    navigator.serviceWorker.register('./sw.js', {updateViaCache: 'none'}).catch(() => {});
  }
 </script>
-<script type="module" src="./app.mjs?v=53"></script>
+<script type="module" src="./app.mjs?v=54"></script>
 <dialog id="labWorkDialog"><div class="dialog-head"><h2>账本工具</h2><button class="icon-button" id="labWorkClose" type="button" aria-label="关闭账本工具">×</button></div><div id="labToolsMount"></div></dialog>
 <dialog id="labTransferDialog"><div class="dialog-head"><h2>账户转账</h2><button class="icon-button" id="labTransferClose" type="button" aria-label="关闭转账明细">×</button></div><div id="labTransferRows"></div><p class="muted small">两边流水和可选手续费一起删，不会只删其中一笔。</p><button class="danger" type="button" id="labTransferDelete">删除整组</button></dialog>
 <script defer src="./ledger-tools.js"></script>

@@ -52,7 +52,9 @@ function layoutLedgerMetrics(){
   const cardWidth=(grid.clientWidth-(columns-1)*gap)/columns;
   const padding=Math.max(12,Math.min(23,(cardWidth-labelWidth-4)/2));
   grid.querySelectorAll('article').forEach(card=>card.style.paddingInline=padding+'px');
-  for(const line of grid.querySelectorAll('.currency-metric-line')){
+  const lines=grid.querySelectorAll('.currency-metric-line');
+  let commonFit=Infinity;
+  for(const line of lines){
    const style=getComputedStyle(line);
    const min=parseFloat(style.getPropertyValue('--period-min'))||12;
    const max=parseFloat(style.getPropertyValue('--period-max'))||27;
@@ -69,9 +71,12 @@ function layoutLedgerMetrics(){
     line.style.setProperty('--period-fit',size+'px');
     return probe.getBoundingClientRect().width<=line.clientWidth;
    });
-   line.style.setProperty('--period-fit',fit+'px');
+   commonFit=Math.min(commonFit,fit);
    probe.remove();
   }
+  // All four cards and every currency share the largest size that fits the
+  // most demanding line. At the 12px floor only long values may wrap.
+  for(const line of lines)line.style.setProperty('--period-fit',commonFit+'px');
  });
 }
 
