@@ -18,7 +18,7 @@ sidebarToggle.addEventListener("click", () => {
   sidebarToggle.title = collapsed ? "展开菜单" : "收起菜单";
   sidebarToggle.setAttribute("aria-label", sidebarToggle.title);
 });
-const topicLabels = { all: "全部周报", ...topics, saved: "收藏" };
+const topicLabels = { all: "全部周报", ...topics, saved: "收藏", unread: "未读周报" };
 function showCurrentTopic() {
   const tracker = location.hash === "#biren";
   $("page-title").textContent = tracker ? "壁仞追踪" : topicLabels[topic];
@@ -186,7 +186,7 @@ async function checkUpdates(fromCache = false) {
     await route(prepared);
     if (session === candidate) {
       if (!prepared) persist(candidate);
-      window.scrollTo(0, scrollY);
+      if (!prepared && !active) window.scrollTo(0, scrollY);
       syncStatus(candidate, "已更新");
     }
   } catch (error) {
@@ -200,13 +200,30 @@ function stats() {
   $("stats").textContent = library.length + " 篇报告 · " + unread + " 篇未读 · 2 个订阅主题";
 }
 
+let listView=null, restorePending=false, readingFrame=0;
+const listPositions=new Map();
+try{history.scrollRestoration='manual';}catch{}
+function rememberList(){if(listView===null)return;listPositions.set(listView,window.scrollY);
+  if(!$('search').value)try{sessionStorage.setItem('weeklyledger.archive-scroll.'+topic,String(window.scrollY));}catch{}
+}
+function listOffset(){if(listPositions.has(listView))return listPositions.get(listView);if($('search').value)return 0;
+  try{return Math.max(0,Number(sessionStorage.getItem('weeklyledger.archive-scroll.'+topic))||0);}catch{return 0;}
+}
+const listKey=()=>topic+'|'+$('search').value;
+const isUnread=item=>!reading[item.id]?.read;
 function listReports(selected) {
   stats();
+  for(const button of document.querySelectorAll('[data-topic]')){
+    const name=button.dataset.topic;
+    if(!['ai-infra','agent'].includes(name))continue;
+    button.textContent=topics[name]+' · '+library.filter(item=>item.topic===name&&isUnread(item)).length+' 未读';
+  }
   archive.replaceChildren();
   const query = $("search").value.trim().toLowerCase();
   let year;
   for (const item of library) {
-    if (topic === "saved" ? !reading[item.id]?.saved : topic !== "all" && topic !== item.topic) continue;
+    if(topic==="unread"&&!isUnread(item))continue;
+    if (topic === "unread" ? false : topic === "saved" ? !reading[item.id]?.saved : topic !== "all" && topic !== item.topic) continue;
     if (![item.title, item.id, ...(item.tags ?? [])].join(" ").toLowerCase().includes(query)) continue;
     const nextYear = item.date.slice(0, 4);
     if (nextYear !== year) {
@@ -325,31 +342,66 @@ function renderReport(item, markdown, data) {
       save(item.id, { [key]: !reading[item.id]?.[key] });
       update();
       listReports(item.id);
+      refreshFooter();
     });
     update();
     actions.append(button);
   }
   const { output } = renderMarkdown(markdown);
+  const first=output.firstElementChild;
+  // Retain the old deep link on the visible title, without renumbering later headings.
+  if(first?.tagName==='H2'&&first.textContent===item.title){title.id=first.id;first.remove();}
   report.replaceChildren(meta, title, actions, output);
   diagram(data.flow);
   for (const value of data.charts ?? []) chart(value);
   if (data.simulator === "gpu-sharing") simulator();
   appendSources(data.sources);
+  const footer=element('div');footer.className='actions reading-footer';
+  const mark=element('button'), next=element('a','下一篇未读');
+  function nextUnread(){
+    const after=library.slice(library.indexOf(item)+1), before=library.slice(0,library.indexOf(item));
+    return [...after,...before].find(x=>x.topic===item.topic&&isUnread(x)) || [...after,...before].find(isUnread);
+  }
+  function refreshFooter(){mark.textContent=isUnread(item)?'标为已读':'已读';mark.disabled=!isUnread(item);
+    const target=nextUnread();next.hidden=!target;if(target)next.href='#report/'+target.id;}
+  mark.onclick=()=>{save(item.id,{read:true});actions.querySelectorAll('button')[1].textContent='标为未读';actions.querySelectorAll('button')[1].setAttribute('aria-pressed','true');listReports(item.id);refreshFooter();};
+  footer.append(mark,next);report.append(footer);refreshFooter();
   const toc = $("toc");
   toc.replaceChildren();
   for (const [index, heading] of [...report.querySelectorAll("h2,h3,h4")].entries()) {
     heading.id ||= "extra-" + index;
     const link = element("a", heading.textContent);
     link.href = "#report/" + item.id + "/" + heading.id;
-    toc.append(link);
+    link.dataset.heading=heading.id; toc.append(link);
   }
   updateProgress(savedProgress(item));
   $("reading").hidden = false;
+  $("mobile-toc").hidden=!toc.children.length;
 }
 
-function jump(section) {
-  if (section) document.getElementById(section)?.scrollIntoView();
-  else window.scrollTo(0, 0);
+function jump(section, resume=false){
+  const item=active,state=item&&reading[item.id];
+  restorePending=true;
+  const anchor=section ? document.getElementById(section) : resume&&state?.contentRevision===item?.contentRevision&&state.position?.heading ? document.getElementById(state.position.heading) : null;
+  let y=anchor?window.scrollY+anchor.getBoundingClientRect().top-80:0;
+  if(!section&&resume&&item&&state?.contentRevision===item.contentRevision&&state.position){
+    if(anchor)y+=Number.isFinite(state.position.offset)?state.position.offset:0;
+    else if(!state.position.heading&&Number.isFinite(state.position.offset))y=Math.max(0,window.scrollY+report.getBoundingClientRect().top+state.position.offset);
+  }
+  window.scrollTo(0,Math.max(0,y));
+  requestAnimationFrame(()=>{restorePending=false;trackReading(false);});
+}
+function trackReading(store=true){
+  if(!active||restorePending)return;
+  const b=report.getBoundingClientRect(),current=[...report.querySelectorAll('h2[id],h3[id],h4[id]')].filter(h=>h.getBoundingClientRect().top<=81).at(-1);
+  for(const a of $('toc').children){if(a.dataset.heading===current?.id)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');}
+  const value=Math.round(100*Math.max(0,Math.min(1,(innerHeight-b.top)/Math.max(1,b.height))));
+  if(store&&b.top<innerHeight){
+    const base=current?current.getBoundingClientRect().top-80:b.top;
+    save(active.id,{contentRevision:active.contentRevision,progress:Math.max(value,savedProgress(active)),
+      position:{heading:current?.id||null,offset:Math.round(-base)}});
+  }
+  updateProgress(savedProgress(active));
 }
 
 async function readReport(id, signal, s) {
@@ -381,9 +433,13 @@ async function route(prepared) {
   routeRequest?.abort();
   routeRequest = new AbortController();
   const signal = routeRequest.signal;
+  if(listView!==null){rememberList();listView=null;}
   active = undefined;
+  $("mobile-toc").hidden=true;
+  $("reading").classList.remove("toc-show");
+  $("mobile-toc").setAttribute("aria-expanded","false");
   $("reading").hidden = true;
-  const category = /^topic\/(all|ai-infra|agent|saved)$/.exec(hash)?.[1];
+  const category = /^topic\/(all|ai-infra|agent|saved|unread)$/.exec(hash)?.[1];
   if (!hash || category) topic = category || "all";
   const isList = !hash || Boolean(category);
   $("archive-area").hidden = !isList;
@@ -392,7 +448,8 @@ async function route(prepared) {
   showCurrentTopic();
   if (isList) {
     report.replaceChildren();
-    jump();
+    listView=listKey();
+    window.scrollTo(0,listOffset());
     return;
   }
   if (hash === "biren") {
@@ -426,7 +483,7 @@ async function route(prepared) {
     if (signal.aborted || session !== s) return;
     renderReport(item, page.markdown, page.data);
     rememberPage(s, item.id, page);
-    jump(match[2]);
+    jump(match[2],true);
   } catch (error) {
     if (!signal.aborted && session === s && !revoke(s, error)) report.replaceChildren(element("p", error.message));
   }
@@ -454,14 +511,9 @@ $("search").addEventListener("input", () => {
   if (library && !$("archive-area").hidden) listReports();
 });
 window.addEventListener("hashchange", () => route());
-window.addEventListener("scroll", () => {
-  if (!active) return;
-  const bounds = report.getBoundingClientRect();
-  if (bounds.top >= innerHeight) return;
-  const value = Math.round(100 * Math.max(0, Math.min(1, (innerHeight - bounds.top) / bounds.height)));
-  updateProgress(value);
-  if (value > savedProgress(active)) save(active.id, { progress: value, contentRevision: active.contentRevision });
-}, { passive: true });
+$("mobile-toc").onclick=()=>{const open=$("reading").classList.toggle("toc-show");$("mobile-toc").setAttribute("aria-expanded",open);};
+$("toc").addEventListener("click",()=>{$("reading").classList.remove("toc-show");$("mobile-toc").setAttribute("aria-expanded","false");});
+window.addEventListener("scroll",()=>{if(!readingFrame)readingFrame=requestAnimationFrame(()=>{readingFrame=0;rememberList();trackReading();});},{passive:true});
 
 function disconnect(message = "连接私有数据仓后即可阅读周报。") {
   session?.controller.abort();
@@ -476,6 +528,7 @@ function disconnect(message = "连接私有数据仓后即可阅读周报。") {
   archive.replaceChildren();
   report.replaceChildren();
   $("toc").replaceChildren();
+  $("mobile-toc").hidden=true;listPositions.clear();listView=null;
   $("library").hidden = $("stats").hidden = $("topics").hidden = $("archive-area").hidden = true;
   $("status").hidden = false;
   $("status").textContent = message;

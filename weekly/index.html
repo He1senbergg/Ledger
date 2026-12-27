@@ -7,8 +7,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>WeeklyLedger</title>
 <link rel="icon" type="image/svg+xml" href="icon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=typography-3">
-<script type="module" src="app.mjs?v=sidebar-3"></script>
+<link rel="stylesheet" href="style.css?v=reading-5-dark">
+<script type="module" src="app.mjs?v=reading-4"></script>
 </head>
 <body>
 <header class="top" id="sidebar">
@@ -17,7 +17,7 @@
   <div id="sidebarMenu">
     <div class="nav-scroll">
       <nav class="filters" id="topics" aria-label="报告分类" hidden>
-        <button data-topic="all" type="button">全部</button><button data-topic="ai-infra" type="button">AI Infra</button><button data-topic="agent" type="button">Agent Harness</button><button data-topic="saved" type="button">收藏</button><a id="tracker-link" href="#biren">壁仞追踪</a>
+        <button data-topic="all" type="button">全部</button><button data-topic="ai-infra" type="button">AI Infra</button><button data-topic="agent" type="button">Agent Harness</button><button data-topic="saved" type="button">收藏</button><button data-topic="unread" type="button">未读</button><a id="tracker-link" href="#biren">壁仞追踪</a>
       </nav>
       <div class="session"><button id="connect" type="button">GitHub 连接</button><button id="sidebar-disconnect" type="button" hidden>断开连接</button><a class="ledger-home" href="../">← Ledger 主页</a></div>
     </div>
@@ -38,7 +38,7 @@
         <h2>历史归档</h2><nav id="archive" aria-label="历史归档"></nav>
       </section>
       <article id="report" aria-label="周报正文"></article>
-      <aside id="reading" hidden><details open><summary>本期目录</summary><nav id="toc" aria-label="本期目录"></nav></details><label id="progress-label" for="progress">阅读进度</label><progress id="progress" max="100" value="0"></progress></aside>
+      <button id="mobile-toc" type="button" aria-controls="reading" aria-expanded="false" hidden>本期目录</button><aside id="reading" hidden><details open><summary>本期目录</summary><nav id="toc" aria-label="本期目录"></nav></details><label id="progress-label" for="progress">阅读进度</label><progress id="progress" max="100" value="0"></progress></aside>
     </div>
   </section>
 </main>

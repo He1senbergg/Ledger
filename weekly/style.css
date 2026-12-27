@@ -204,3 +204,42 @@ button,input{font-size:14px}
 /* Match FinanceLedger's menu row height while retaining the purple theme and 8px gap. */
 .filters :is(button,a){line-height:normal;min-height:0;padding-block:12px}
 @media(max-width:760px){.filters :is(button,a){padding-block:9px}}
+
+#mobile-toc{display:none}
+#toc [aria-current="location"]{background:var(--accent);color:white;border-radius:6px}
+.reading-footer{border-top:1px solid var(--line);margin-top:24px;padding-top:16px;flex-wrap:wrap}
+.reading-footer a{align-self:center;color:var(--accent)}
+@media(max-width:760px){
+ #mobile-toc:not([hidden]){display:block;position:fixed;right:14px;bottom:max(15px,env(safe-area-inset-bottom));z-index:11;color:white;background:var(--accent);border:1px solid var(--line);box-shadow:0 2px 10px #24143755}
+ #reading:not([hidden]){position:fixed;inset:auto 12px 64px;z-index:10;max-height:58dvh;margin:0;background:var(--paper);border:1px solid var(--line);box-shadow:0 4px 16px #24143755}
+ #reading:not(.toc-show){display:none}
+ #reading.toc-show{display:block}
+}
+
+/* WeeklyLedger's own purple palette; native dark controls match the reader. */
+@media(prefers-color-scheme:dark) {
+ :root{
+  color-scheme:dark;color:#f0e5f6;background:#17121e;
+  --muted:#c0adc9;--line:#4a3a55;--accent:#d1a9ee;--paper:#241b2d;
+  --sidebar-bg:#211829;--weekly-selected:#65417e;--weekly-hover:#382741;
+ }
+ button,input[type=search],input[type=password],select{background:var(--paper);color:inherit;border-color:var(--line)}
+ button:disabled{color:var(--muted);opacity:.7}
+ button[aria-pressed=true],.filters button[aria-pressed=true],.filters a[aria-current],#search-form .primary,#toc [aria-current="location"],#mobile-toc:not([hidden]){
+  background:var(--weekly-selected);color:#fff;border-color:#9673b0
+ }
+ #archive a[aria-current],pre{background:var(--weekly-hover)}
+ th{background:#302238;color:#f0e5f6}
+ td,blockquote{border-color:var(--line)}
+ .chart figcaption,.chart label,.flow{color:inherit}
+ .chart meter::-webkit-meter-bar{background:#3a2a46;border-color:var(--line)}
+ .chart meter::-webkit-meter-optimum-value{background:var(--accent)}
+ .chart meter::-moz-meter-bar{background:var(--accent)}
+ dialog{background:var(--paper)}
+ dialog::backdrop{background:#09060ccc}
+ #sidebarToggle:hover{background:var(--weekly-selected);border-color:#9673b0;color:white}
+ ::selection{background:var(--weekly-selected);color:white}
+}
+@media(prefers-color-scheme:dark) and (min-width:761px) and (hover:hover) and (pointer:fine){
+ .filters button:not([aria-pressed=true]):hover,.filters a:not([aria-current]):hover{background:var(--weekly-hover)}
+}
