@@ -11,6 +11,7 @@ finance/fx.mjs
 finance/history.mjs
 finance/icon.svg
 finance/index.html
+finance/investment-carousel.mjs
 finance/investment-engine.mjs
 finance/investment-events.mjs
 finance/investment-ui.mjs
@@ -20,12 +21,14 @@ finance/ledger-tools.css
 finance/ledger-tools.js
 finance/manifest.webmanifest
 finance/manual-valuation.mjs
+finance/mobile-pickers.mjs
 finance/nav-direct.mjs
 finance/overview-fx-history.mjs
 finance/overview-fx.mjs
 finance/overview-v6.mjs
 finance/products.mjs
 finance/projects.mjs
+finance/refunds.mjs
 finance/statistics-ui.mjs
 finance/statistics.mjs
 finance/style.css

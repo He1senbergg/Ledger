@@ -40,6 +40,7 @@ public class Ledger extends Activity {
     }
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        AppRotation.restore(this);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root=column(); root.setBackgroundColor(0xfff6f7f5);
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -89,8 +90,16 @@ public class Ledger extends Activity {
             tile.setOnClickListener(v->open(n));tile.setFocusable(true);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(10);list.addView(tile,lp);
         }
-        list.addView(action(owner.isEmpty()?"设置 GitHub 仓库所有者":"GitHub · "+owner,0xff126457,v->configure()));
-
+        // Keep the lock and account footer aligned across editions without invisible touch targets.
+        LinearLayout settings=new LinearLayout(this);
+        settings.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        settings.addView(new RotationLockView(this),new LinearLayout.LayoutParams(dp(68),dp(68)));
+        list.addView(settings,new LinearLayout.LayoutParams(-1,dp(96)));
+        TextView configureOwner=action(owner.isEmpty()?"设置 GitHub 仓库所有者":"GitHub · "+owner,0xff126457,v->configure());
+        configureOwner.setBackground(null);
+        LinearLayout.LayoutParams account=new LinearLayout.LayoutParams(-2,-2);
+        account.topMargin=dp(48);
+        list.addView(configureOwner,account);
         list.addView(text("各账本分别授权。更换仓库所有者会切换本地数据空间。",13,0xff516965,false));
     }
     private String source="";
@@ -370,6 +379,15 @@ public class Ledger extends Activity {
         }
     }
     private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    @Override public void dump(String prefix,FileDescriptor fd,PrintWriter out,String[] args){
+        if(args!=null&&args.length==1&&"ledger-status".equals(args[0])){
+            WebAssets latest=currentSite();
+            out.println("ledger-flow: version="+(latest==null?"builtin":latest.revision.substring(0,7))+
+                " checking="+checking+" scope="+(refreshScope<0?"all":KEYS[refreshScope])+" paused="+timersPaused);
+            return;
+        }
+        super.dump(prefix,fd,out,args);
+    }
     private boolean timersPaused;
     private static int startedLedgers;
     @Override protected void onStop(){
@@ -396,6 +414,12 @@ public class Ledger extends Activity {
         web.destroy();
         web=null;header=null;
     }
-    @Override public void onBackPressed(){if(web!=null){if(web.canGoBack())web.goBack();else home();}else super.onBackPressed();}
+    @Override public void onBackPressed(){
+        if(web==null){super.onBackPressed();return;}
+        // These read-only sites add a history entry for every section and article.
+        String key=KEYS[page];
+        if("life".equals(key)||"weekly".equals(key)||!web.canGoBack())home();
+        else web.goBack();
+    }
     @Override protected void onDestroy(){release();super.onDestroy();}
 }

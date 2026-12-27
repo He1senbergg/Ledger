@@ -59,6 +59,35 @@ async function checkLearnModes(p,base){
  assert.deepEqual(writes,[]);
  console.log('Learn: connected, read-only, reload, cancel, return and zero writes OK');
 }
+async function checkReadingHeader(p,name,width){
+ const bar=p.locator('header.top#sidebar');
+ if(!await bar.count())return; // Older cached pages still use the flat toolbar.
+ const wide=width>760;
+ const pos=await bar.evaluate(async (host,wide)=>{
+  const slot=host.querySelector('.ledger-slot');
+  const brand=host.querySelector('.brand').getBoundingClientRect();
+  const bar=host.getBoundingClientRect(),r=slot.getBoundingClientRect();
+  const right=bar.right-parseFloat(getComputedStyle(host).paddingRight);
+  const x=wide?(bar.left+bar.right)/2:(brand.right+right)/2;
+  const aligned=wide?r.top>=brand.bottom-1:Math.abs(r.top+r.height/2-(brand.top+brand.height/2))<1;
+  const menu=host.querySelector('#sidebarMenu').getBoundingClientRect();
+  window.scrollTo(0,200);
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const y=slot.getBoundingClientRect().top+scrollY,scrolled=scrollY;
+  window.scrollTo(0,0);
+  return {x:r.left+r.width/2,expected:x,aligned,menuBelow:menu.top>=r.bottom-1,
+    top:r.top,after:y,scrolled};
+ },wide);
+ assert.ok(Math.abs(pos.x-pos.expected)<1&&pos.aligned&&pos.menuBelow,name+' '+width+' misplaced '+JSON.stringify(pos));
+ assert.ok(pos.scrolled>=180&&Math.abs(pos.top-pos.after)<1,name+' arrow must scroll with the header');
+ if(width===852){
+  const toggle=bar.locator('#sidebarToggle');
+  await toggle.click();
+  await p.waitForFunction(()=>window.layout==='hide',null,{timeout:2000});
+  await toggle.click();
+  await p.waitForFunction(w=>window.layout?.startsWith(w+','),width,{timeout:2000});
+ }
+}
 async function checkHeader(p,name) {
  await p.evaluate(()=>{
   const channel=new MessageChannel();
@@ -83,13 +112,17 @@ async function checkHeader(p,name) {
     });
    });
    return {count:slots.length, msg:window.layout, x:Math.round(r.left),y:Math.round(r.top),
-     size:[r.width,r.height],overlaps,clipped:siblings.filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className)};
+     size:[r.width,r.height],overlaps,clipped:siblings.filter(n=>
+       // The side toggle extends its tap target and the mobile menu scrolls horizontally.
+       n.id!=='sidebarToggle'&&!(n.id==='sidebarMenu'&&getComputedStyle(n).overflowX==='auto')&&
+       n.scrollWidth>n.clientWidth+1).map(n=>n.className)};
   });
   const [,x,y]=metrics.msg.split(',').map(Number);
   assert.deepEqual(metrics.clipped,[],name+' '+width+' header overflow');
   assert.equal(metrics.count,1);
   assert.deepEqual(metrics.size,[44,44]);
   assert.ok(!metrics.overlaps&&Math.abs(x-metrics.x)<=1&&Math.abs(y-metrics.y)<=1&&x+44<=width&&y<=120);
+  if(name==='life'||name==='weekly')await checkReadingHeader(p,name,width);
   if(name==='learn'){
    const readOnly=new URL(p.url()).searchParams.get('readonly')==='1';
    const label=await p.locator('#sync-label').evaluate(n=>getComputedStyle(n).fontSize==='0px'
@@ -217,8 +250,13 @@ try{
   console.log('Clock shortcuts: earliest start, latest end, 05:00, year rollover, offline retry and private-only sync OK');
  }
  if(name==='finance'){
-  await p.evaluate(()=>{document.querySelector('#token').value='fixture';document.querySelector('#settingsForm').requestSubmit()});
-  await p.waitForTimeout(800);
+  assert.equal(await p.evaluate(()=>window.ledgerSaving()),false);
+  assert.equal(await p.evaluate(()=>{
+   document.querySelector('#token').value='fixture';
+   document.querySelector('#settingsForm').requestSubmit();
+   return window.ledgerSaving();
+  }),true);
+  await p.waitForFunction(()=>!window.ledgerSaving(),null,{timeout:5000});
   await p.waitForFunction(()=>document.querySelector('#nasPath').value.includes('••••'),null,{timeout:5000});
   assert.equal(await p.locator('#nasPath').inputValue(),'X:\\test-••••\\ledger');
   await p.evaluate(()=>document.querySelector('#disconnect').click());

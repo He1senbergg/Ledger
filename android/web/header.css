@@ -1,11 +1,11 @@
 .ledger-slot { display:block; width:44px; height:44px; flex:none; align-self:center; justify-self:center }
 .ledger-heading { display:flex; align-items:center; justify-content:space-between; gap:4px }
 #sidebar .ledger-heading .brand { min-width:0 }
-#sidebar .ledger-slot { margin-inline:auto }
+#sidebar:where(.ledger-finance) .ledger-slot { margin-inline:auto }
 #sidebar .ledger-heading .brand > :last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 @media(max-width:760px) {
-  body #sidebar { position:sticky; top:0; bottom:auto; z-index:5; padding-block:4px 7px }
-  #sidebar nav { margin-top:5px }
+  body #sidebar:where(.ledger-finance) { position:sticky; top:0; bottom:auto; z-index:5; padding-block:4px 7px }
+  #sidebar:where(.ledger-finance) nav { margin-top:5px }
   #sidebar .ledger-heading .brand { font-size:clamp(14px,4.4vw,18px); gap:7px }
   #sidebar .ledger-heading .brand-icon { flex:none }
 }
@@ -13,11 +13,20 @@
   #sidebar .ledger-heading { flex-wrap:wrap; justify-content:space-evenly }
   #sidebar .ledger-heading .brand { width:100% }
   .sidebar-collapsed #sidebar .ledger-heading { display:none }
-  #sidebar nav { margin-top:12px }
+  #sidebar:where(.ledger-finance) nav { margin-top:12px }
 }
 header.top.ledger-life { grid-template-columns:max-content minmax(44px,1fr) max-content; column-gap:4px }
-.ledger-life .session { flex-direction:column; align-items:flex-end }
+.ledger-life > .session { flex-direction:column; align-items:flex-end }
 .ledger-life .ledger-slot { align-self:start }
+/* Sidebar pages share #sidebar with Finance, but their native button scrolls with the page. */
+@media(max-width:760px) {
+  #sidebar.top:is(.ledger-life,.ledger-weekly) {
+    position:relative; inset:auto; display:grid; align-items:center;
+    grid-template-columns:minmax(0,max-content) minmax(44px,1fr); gap:5px 0;
+  }
+  #sidebar.top:is(.ledger-life,.ledger-weekly) > .ledger-slot { place-self:center }
+  #sidebar.top:is(.ledger-life,.ledger-weekly) > #sidebarMenu { grid-column:1/-1; min-width:0 }
+}
 .ledger-time > a { margin:0 !important }
 .ledger-time { display:grid; grid-template-columns:max-content 1fr 7rem; align-items:center; row-gap:6px }
 .ledger-time .time-header-row { grid-column:1/-1 }
@@ -33,7 +42,7 @@ header.top.ledger-life { grid-template-columns:max-content minmax(44px,1fr) max-
   .ledger-life .brand { font-size:1.08rem; gap:.3rem }
 }
 @media(max-width:340px) {
-  .ledger-life .session { font-size:.78rem }
+  .ledger-life > .session { font-size:.78rem }
   .ledger-life .brand img { width:30px; height:30px }
   .ledger-learn .brand img { width:26px; height:26px }
   .ledger-learn h1 { font-size:1rem }
