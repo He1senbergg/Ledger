@@ -7,7 +7,7 @@ import {createInvestmentEventIndex,eventAction,eventAsset,eventAssetColor,action
 import {portfolio,portfolioBefore,profitHistory,plotProfitHistory,seriesNames,marketNames,marketColors,platformOf,positionKey,round} from './investment-engine.mjs';
 // Keep the sign/currency prefix attached to the first digit; allow later
 // characters to flow left to right at the same boundaries in both summaries.
-export function amountTextChunks(value){return String(value).match(/^[^\d]*\d|./gu)||[];}
+export function amountTextChunks(value){return String(value).match(/^[^\d]*\d,?|\d,?|./gu)||[];}
 // Keep confirmed endpoints linked without adding hover points, values or axis ticks in gaps.
 export function profitSeriesLines(points,key,x,y,hasCn){
  const color=marketColors[key],overlap=key==='lowVol'&&hasCn;
@@ -82,7 +82,7 @@ export function investmentCategoryTypes(market){
   .map(asset=>({name:productNames[asset.product]||marketNames[market],platforms:asset.platforms.map(platformName)}));
 }
 export function createInvestmentUI(ctx){
- const $=id=>document.getElementById(id),{escape:e}=ctx;const money=(...args)=>ctx.money(...args).replace(/,/g,'');let records=[],asOf='',result=null,selection=null,scrollLatest=true,curveKey='',points=[],busy=false,selectedAsOf=null,lastDefaultEnd='';
+ const $=id=>document.getElementById(id),{escape:e,money}=ctx;let records=[],asOf='',result=null,selection=null,scrollLatest=true,curveKey='',points=[],busy=false,selectedAsOf=null,lastDefaultEnd='';
  const toggle=$('investmentCardsToggle'),cards=$('investmentCards'),summary=toggle.parentElement;
  const categoryCarousel=createInvestmentCarousel(cards,summary,$('investmentCardDots'));
  let wideDefault=null;

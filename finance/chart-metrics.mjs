@@ -1,9 +1,23 @@
 // All amount axes share one display rule; quantities and ledger data are unchanged.
-// Force 万 rather than locale-dependent 亿/K and keep digits ungrouped.
+// Group integer digits by 万 (four digits from the decimal point), leaving
+// currency symbols, signs, fraction precision and non-amount numbers intact.
+export function groupAmountInteger(digits){
+ return digits.replace(/\B(?=(\d{4})+(?!\d))/g,',');
+}
+function groupedFormat(formatter,value){
+ return formatter.formatToParts(value).map(part=>part.type==='integer'?groupAmountInteger(part.value):part.value).join('');
+}
+const moneyFormats=new Map();
+export function formatMoney(value,currency='CNY',currencyDisplay='symbol',fractionDigits=2){
+ const key=currency+'|'+currencyDisplay+'|'+fractionDigits;
+ if(!moneyFormats.has(key))moneyFormats.set(key,new Intl.NumberFormat('zh-CN',{style:'currency',currency,currencyDisplay,useGrouping:false,...(fractionDigits===null?{}:{minimumFractionDigits:fractionDigits,maximumFractionDigits:fractionDigits})}));
+ return groupedFormat(moneyFormats.get(key),value);
+}
+// Preserve the established 万 axis abbreviation above 100000.
 const fullAxisNumber=new Intl.NumberFormat('zh-CN',{useGrouping:false,maximumFractionDigits:3});
 const compactAxisNumber=new Intl.NumberFormat('zh-CN',{useGrouping:false,maximumFractionDigits:1});
 export function formatAmountAxis(value){
- return Math.abs(value)>=100000?compactAxisNumber.format(value/10000)+'万':fullAxisNumber.format(value===0?0:value);
+ return Math.abs(value)>=100000?groupedFormat(compactAxisNumber,value/10000)+'万':groupedFormat(fullAxisNumber,value===0?0:value);
 }
 export function formatPercentAxis(value){
  return fullAxisNumber.format(value===0?0:value)+'%';

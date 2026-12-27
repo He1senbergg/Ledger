@@ -1,5 +1,5 @@
 import {reachMonth} from './finance.mjs';
-import {formatAmountAxis} from './chart-metrics.mjs';
+import {formatAmountAxis,groupAmountInteger} from './chart-metrics.mjs';
 
 const HOLDING_DEFAULTS = new Set(['restricted', 'targetCash', 'targetBond']);
 
@@ -42,7 +42,7 @@ export function createWealthUI(root, saveSettings) {
   let chartScale;
   const error = root.querySelector('[role=alert]');
   const results = Object.fromEntries([...root.querySelectorAll('[data-result]')].map(node => [node.dataset.result, node]));
-  const yuan = value => '¥' + Math.round(value).toLocaleString('zh-CN');
+  const yuan = value => '¥' + groupAmountInteger(Math.round(value).toLocaleString('zh-CN',{useGrouping:false}));
   const percent = value => (value * 100).toFixed(2) + '%';
   const duration = month => {
     if (month === 0) return '配置起点';
@@ -145,7 +145,7 @@ export function createWealthUI(root, saveSettings) {
     const compound = actual.points.findIndex(point => point.saving > 0 && point.output >= point.saving);
     results.compound.textContent = compound < 0 ? notReached : dateAt(compound);
     results.compoundAssets.textContent = compound < 0 ? '' : '当月本金 ' + yuan(actual.points[compound].assets);
-    results.comparison.textContent = '名义打平 ' + period(nominalCrossing) + ' · 实际打平 ' + period(actual.crossing) + '  ·  月支出少 ¥1,000，所需本金减少 ' +
+    results.comparison.textContent = '名义打平 ' + period(nominalCrossing) + ' · 实际打平 ' + period(actual.crossing) + '  ·  月支出少 ¥1000，所需本金减少 ' +
       (spending > 1000 && Number.isFinite(target) ? yuan(target - threshold(spending - 1000, realRate)) : '—');
     const output = currentOutput;
     results.coverage.textContent = spending ? percent(output / spending) : '—';

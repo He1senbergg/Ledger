@@ -3,7 +3,7 @@ import {backupLabel,readBackupLabel} from './backup-config.mjs';
 import {publishNAV,NAV,sha as validNavSha} from './nav-direct.mjs';
 import {createOverviewV6} from './overview-v6.mjs';
 import {profitScale,amountTextChunks} from './investment-ui.mjs';
-import {formatAmountAxis} from './chart-metrics.mjs';
+import {formatAmountAxis,formatMoney as money} from './chart-metrics.mjs';
 import {overviewFxRecords,overviewFxReference,refreshOverviewFx} from './overview-fx.mjs';
 import {readManualNAV,applyWeBankManual,applyFailedCodeManual} from './manual-valuation.mjs';
 import {applyAutoValuation,readAutoValuation,newestAutoValuation,autoReportAsOf,readRowValuations,valuationStatus} from './auto-valuation.mjs';
@@ -28,8 +28,7 @@ function escape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,5000);}
 function notice(s){$('banner').textContent=s;$('banner').hidden=!s;}
 function uid(){return crypto.randomUUID();}
-const moneyFormats=new Map(), weekdayFormat=new Intl.DateTimeFormat('zh-CN',{weekday:'long'});
-function money(n,c='CNY',currencyDisplay='symbol'){const key=c+'|'+currencyDisplay;if(!moneyFormats.has(key))moneyFormats.set(key,new Intl.NumberFormat('zh-CN',{style:'currency',currency:c,currencyDisplay,minimumFractionDigits:2,maximumFractionDigits:2}));return moneyFormats.get(key).format(n);}
+const weekdayFormat=new Intl.DateTimeFormat('zh-CN',{weekday:'long'});
 let metricLayoutFrame;
 function layoutLedgerMetrics(){
  cancelAnimationFrame(metricLayoutFrame);
@@ -907,6 +906,7 @@ function setupLedgerTools(){
  const dialog=$('labWorkDialog');
  function buildTools(){
   return window.FinanceLedgerTools.mount($('labToolsMount'),{
+   formatMoney:(value,currency)=>money(value,currency,'symbol',null),
    getAccounts:()=>ledgerToolAccounts(),
    getTransferAccounts:()=>ledgerToolAccounts({transfer:true}),
    getReconcileAccounts:()=>ledgerToolAccounts({reconcile:true}),

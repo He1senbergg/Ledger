@@ -140,7 +140,7 @@
     <details>
       <summary>月支出、新增储蓄和五年停止增长是什么关系？</summary>
       <p>月支出 = 月日常开销 + 年度旅行和设备预算 ÷ 12。打平模型的首月新增储蓄 = 月税后工资 + 月公积金收入 + 税后年终奖 ÷ 12 − 月支出。两种测算都计入这三项收入。</p>
-      <p>如果首月存 10,000 元，实际年增长填 3%，勾选后第五年达到约 11,593 元/月，以后继续按该金额存。不勾选则继续增长，到第十年约为 13,439 元/月。增长率为 0% 时，每月储蓄额固定。</p>
+      <p>如果首月存 1,0000 元，实际年增长填 3%，勾选后第五年达到约 1,1593 元/月，以后继续按该金额存。不勾选则继续增长，到第十年约为 1,3439 元/月。增长率为 0% 时，每月储蓄额固定。</p>
     </details>
     <details>
       <summary>打平本金和日期，跟原来的资产里程碑有什么区别？</summary>
@@ -170,7 +170,7 @@
    navigator.serviceWorker.register('./sw.js', {updateViaCache: 'none'}).catch(() => {});
  }
 </script>
-<script type="module" src="./app.mjs?v=54"></script>
+<script type="module" src="./app.mjs?v=55"></script>
 <dialog id="labWorkDialog"><div class="dialog-head"><h2>账本工具</h2><button class="icon-button" id="labWorkClose" type="button" aria-label="关闭账本工具">×</button></div><div id="labToolsMount"></div></dialog>
 <dialog id="labTransferDialog"><div class="dialog-head"><h2>账户转账</h2><button class="icon-button" id="labTransferClose" type="button" aria-label="关闭转账明细">×</button></div><div id="labTransferRows"></div><p class="muted small">两边流水和可选手续费一起删，不会只删其中一笔。</p><button class="danger" type="button" id="labTransferDelete">删除整组</button></dialog>
 <script defer src="./ledger-tools.js"></script>

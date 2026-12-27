@@ -2,7 +2,7 @@
 (function(root){
 'use strict';
 const cents = input => {
-  const v = String(input ?? '').trim().replace(/^[¥￥]\s*/,'').replace(/^([+-]?\d{1,3}(?:,\d{3})+)(\.\d{1,2})?$/,(_,a,b)=>a.replace(/,/g,'')+(b||''));
+  const v = String(input ?? '').trim().replace(/^[¥￥]\s*/,'').replace(/^([+-]?(?:\d{1,3}(?:,\d{3})+|\d{1,4}(?:,\d{4})+))(\.\d{1,2})?$/,(_,a,b)=>a.replace(/,/g,'')+(b||''));
   if(!/^[+-]?\d+(?:\.\d{1,2})?$/.test(v)) return null;
   const [whole,part=''] = v.replace(/^[+-]/,'').split('.');
   const result = (Number(whole)*100 + Number(part.padEnd(2,'0'))) * (v[0]==='-'?-1:1);
@@ -118,7 +118,7 @@ function mount(node, adapter){
   if(!node || !adapter) throw new TypeError('Container and adapter required');
   node.classList.add('flab-tools');
   const esc = x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-  const fmt=(value,currency='CNY')=>new Intl.NumberFormat('zh-CN',{style:'currency',currency}).format(value);
+  const fmt=adapter.formatMoney||((value,currency='CNY')=>new Intl.NumberFormat('zh-CN',{style:'currency',currency,useGrouping:false}).formatToParts(value).map(p=>p.type==='integer'?p.value.replace(/\B(?=(\d{4})+(?!\d))/g,','):p.value).join(''));
   const options=(accounts=adapter.getAccounts())=>'<option value="">请选择</option>'+accounts.map(a=>'<option value="'+esc(a.id)+'">'+esc(nameOf(a))+' · '+esc(acctCurrency(a))+'</option>').join('');
   const getTransferAccounts=()=>adapter.getTransferAccounts?.()??adapter.getAccounts();
   const day = today();

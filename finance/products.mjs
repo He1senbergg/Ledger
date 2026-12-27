@@ -1,3 +1,4 @@
+import {groupAmountInteger} from './chart-metrics.mjs';
 export const productNames = {lowVol:'红利低波', sp500:'标普500', nasdaq100:'纳斯达克100'};
 export const platformName = name => name === '微众' ? '微众银行' : name;
 export const exchange = '场内';
@@ -56,5 +57,5 @@ export function checkPrincipal(products,portfolio) {
   const us = portfolio.cards.find(c=>c.asset==='us');
   const sum = products.reduce((n,p)=>n+cents(p.principal||0),0);
   if (us.cost===null || sum!==cents(us.cost))
-    throw Error('美股本金合计 '+(sum/100).toFixed(2)+' 元，与账本剩余本金 '+(us.cost??'未知')+' 元不符，请核对后再保存。');
+    throw Error('美股本金合计 '+(sum/100).toFixed(2).replace(/^\d+/,groupAmountInteger)+' 元，与账本剩余本金 '+String(us.cost??'未知').replace(/^\d+/,groupAmountInteger)+' 元不符，请核对后再保存。');
 }
