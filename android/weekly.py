@@ -22,15 +22,33 @@ def tool(name):
     return TOOLS / (name + ('.bat' if name == 'apksigner' else '.exe') if os.name == 'nt' else name)
 
 
+def check_components(tree, code):
+    expected = {'.TimePunch': 'false', '.Ledger': 'true'}
+    if code >= 30:
+        expected['.IconStudio'] = 'false'
+        expected['.AlbumPicker'] = 'false'
+    components = []
+    for kind, attrs in re.findall(r'E: (activity(?:-alias)?|receiver|service|provider)\b([^\n]*(?:\n\s*A:[^\n]*)*)', tree):
+        name = re.search(r'android:name\([^)]*\)="([^"]+)"', attrs)
+        exported = re.search(r'android:exported\([^)]*\)=(true|false)', attrs)
+        if kind != 'activity' or not name or not exported:
+            raise ValueError('Unexpected public Android component')
+        components.append((name[1], exported[1]))
+    if sorted(components) != sorted(expected.items()):
+        raise ValueError('Review public Android components before releasing')
+
+
 def public_package(apk):
     tree = subprocess.check_output([tool('aapt2'), 'dump', 'xmltree', apk, '--file', 'AndroidManifest.xml'], encoding='utf8')
-    components = re.findall(r'E: (activity(?:-alias)?|receiver|service|provider)\b', tree)
-    if components != ['activity', 'activity'] or '.Ledger"' not in tree or '.TimePunch"' not in tree:
-        raise ValueError('Review public Android components before releasing')
     info = subprocess.check_output([tool('aapt2'), 'dump', 'badging', apk], encoding='utf8')
     match = re.match(r"package: name='cn\.ledger\.mobile' versionCode='(\d+)' versionName='(\d+\.\d+\.\d+)'", info)
-    if not match or re.findall(r"^uses-permission[^:]*: name='([^']+)'", info, re.M) != ['android.permission.INTERNET']:
+    expected = ['android.permission.INTERNET']
+    if match and int(match[1]) >= 30:
+        expected.extend(['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.READ_MEDIA_IMAGES',
+                         'android.permission.READ_MEDIA_VISUAL_USER_SELECTED'])
+    if not match or sorted(re.findall(r"^uses-permission[^:]*: name='([^']+)'", info, re.M)) != sorted(expected):
         raise ValueError('Unexpected public application ID or permissions')
+    check_components(tree, int(match[1]))
     return match[2], int(match[1])
 
 

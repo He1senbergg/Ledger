@@ -3,10 +3,22 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from weekly import bump, changes, fingerprints
+from weekly import bump, changes, fingerprints, check_components
 
 
 class WeeklyTest(unittest.TestCase):
+    def test_icon_activity_is_internal_only(self):
+        def activity(name, exported='false'):
+            return f'E: activity\n  A: android:name(0x1)=".{name}"\n  A: android:exported(0x2)={exported}\n'
+        old = activity('TimePunch') + activity('Ledger', 'true')
+        check_components(old, 29)
+        new = activity('AlbumPicker') + activity('IconStudio') + old
+        check_components(new, 30)
+        for bad in [old, activity('AlbumPicker') + activity('IconStudio', 'true') + old, new + 'E: receiver\n',
+                    new + activity('IconStudio'), new.replace('IconStudio', 'Other')]:
+            with self.assertRaises(ValueError):
+                check_components(bad, 30)
+
     def test_noop_and_changed(self):
         old = {'finance/index.html': 'old', 'life/app.js': 'same'}
         self.assertEqual(changes(old, old.copy()), [])

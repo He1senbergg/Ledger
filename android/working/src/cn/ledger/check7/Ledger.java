@@ -98,9 +98,26 @@ public class Ledger extends Activity {
         list.addView(settings,new LinearLayout.LayoutParams(-1,dp(96)));
         TextView configureOwner=action(owner.isEmpty()?"设置 GitHub 仓库所有者":"GitHub · "+owner,0xff126457,v->configure());
         configureOwner.setBackground(null);
-        LinearLayout.LayoutParams account=new LinearLayout.LayoutParams(-2,-2);
-        account.topMargin=dp(48);
-        list.addView(configureOwner,account);
+        LinearLayout footer=new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout account=column();
+        account.setPadding(0,dp(48),0,0);
+        account.addView(configureOwner,new LinearLayout.LayoutParams(-2,-2));
+        footer.addView(account,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton icons=new ImageButton(this){
+            @Override public void onWindowFocusChanged(boolean focused){
+                super.onWindowFocusChanged(focused);
+                if(focused)LocalIcons.preview(this,LocalIcons.current(getContext()));
+            }
+        };
+        icons.setPadding(0,0,0,0);
+        icons.setContentDescription("应用图标");
+        icons.setTooltipText("自定义桌面图标");
+        icons.setOnClickListener(v->startActivity(new Intent(this,IconStudio.class)));
+        footer.addView(icons,dp(68),dp(68));
+        list.addView(footer);
+        icons.setBackground(null);
+        LocalIcons.preview(icons,LocalIcons.current(this));
     }
     private String source="";
     private int generation;

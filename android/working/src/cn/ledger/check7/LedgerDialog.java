@@ -75,6 +75,11 @@ final class LedgerDialog extends Dialog {
         body.addView(v,p);
     }
     void explain(String value){add(text(value,14,MUTED,false),10);}
+    void content(View view){add(view,14);}
+    void option(String title,boolean danger,Runnable action){
+        add(button(title,danger?0xfffcefeb:0xffedf4f0,danger?0xffa43d33:INK,
+                ()->{dismiss();action.run();}),10);
+    }
     EditText field(String label,String hint,int inputType){
         TextView caption=text(label,14,INK,true);
         add(caption,18);
