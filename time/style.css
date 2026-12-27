@@ -136,3 +136,74 @@ dialog{width:min(560px,94vw);max-height:90vh;border:1px solid #cbdadd;border-rad
 .time-brand small{display:block;margin-top:3px;color:#5b7077;font:400 11px/1.5 system-ui,"Microsoft YaHei",sans-serif;letter-spacing:1px}
 @media(min-width:761px) and (max-width:1100px){.time-brand{gap:8px}.time-brand img{width:32px;height:32px}.time-brand strong{font-size:17px}}
 @media(max-width:760px){.time-brand{gap:8px}.time-brand img{width:32px;height:32px}.time-brand strong{font-size:18px}}
+
+/* The same calendar and option design as FinanceLedger, in TimeLedger colors. */
+dialog.time-picker{
+ width:min(390px,calc(100% - 24px));max-height:calc(100dvh - 26px);padding:20px;
+ border:1px solid #cbdadd;border-radius:16px;background:#fff;color:#172f35;
+ box-shadow:0 12px 50px #17323826;overflow:auto;overscroll-behavior:contain
+}
+dialog.time-picker::backdrop{background:#17323880;backdrop-filter:none}
+.time-picker .fp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 16px}
+.time-picker h2{font-size:18px;margin:0;font-weight:650;line-height:1.35}
+.time-picker .fp-subtitle{color:#5b7077;font-size:13px;margin:7px 0 0;font-variant-numeric:tabular-nums}
+.time-picker .fp-close{background:transparent;color:#5b7077;font-size:24px;padding:0;width:30px;height:30px;line-height:1;margin:0}
+.time-picker .fp-nav{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;align-items:center;gap:8px;margin-bottom:12px}
+.time-picker .fp-nav-btn{background:#edf7f4;color:#167b69;height:36px;font-size:26px;line-height:1;padding:0;display:grid;place-items:center}
+.time-picker .fp-period{border:0;background:transparent;color:#172f35;font:inherit;font-weight:650;min-width:0;text-align:center;padding:8px 0}
+.time-picker .fp-weekdays,.time-picker .fp-day-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.time-picker .fp-weekdays{color:#5b7077;font-size:12px;margin-bottom:8px}
+.time-picker .fp-cell{font-size:14px;background:#fff;color:#172f35;min-height:37px;min-width:0;padding:5px 0;border:1px solid transparent;border-radius:9px;font-weight:500;line-height:1.2}
+.time-picker .fp-month-grid,.time-picker .fp-year-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.time-picker .fp-month-grid .fp-cell,.time-picker .fp-year-grid .fp-cell{min-height:48px;background:#f4f9f8;border-color:#dce6e8}
+.time-picker .fp-cell.fp-today{border-color:#167b69;color:#167b69;font-weight:650}
+.time-picker .fp-cell[aria-pressed="true"]{background:#167b69;border-color:#167b69;color:white;font-weight:650}
+.time-picker button:disabled{opacity:.35;cursor:default}
+.time-picker .fp-footer{display:flex;justify-content:flex-end;align-items:center;gap:8px;border-top:1px solid #cbdadd;padding-top:14px;margin-top:16px}
+.time-picker .fp-text{background:transparent;color:#167b69;padding:10px 6px;font-size:13px}
+.time-picker .fp-footer>.fp-text:first-child{margin-inline-end:auto}
+.time-picker .fp-primary,.time-picker .fp-secondary{height:40px;padding:0 13px;font-size:14px}
+.time-picker .fp-secondary{background:#fff;border:1px solid #cbdadd;color:#4b6269}
+.time-picker .fp-primary{background:#167b69;color:#fff;border:1px solid #167b69}
+.time-picker .fp-options{max-height:min(56dvh,440px);overflow:auto;overscroll-behavior:contain;display:grid;gap:4px}
+.time-picker .fp-option{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:#fff;color:#172f35;border:1px solid transparent;border-radius:9px;min-height:44px;padding:10px 12px;font-weight:500;font-size:14px;overflow-wrap:anywhere}
+.time-picker .fp-option[aria-pressed="true"]{background:#edf7f4;color:#167b69;font-weight:650;border-color:#cbdadd}
+.time-picker .fp-option-check{font-weight:700;min-width:14px;text-align:center;color:#167b69}
+.time-picker .fp-option-group{color:#5b7077;font-size:12px;padding:8px 12px 2px}
+/* The selected state already has its own background/checkmark. Native
+   programmatic focus must not add a second, clipped outer ring on touch.
+   Keyboard focus stays visible, entirely inside each control's border. */
+.time-picker button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.time-picker[data-input-mode="pointer"] button:focus-visible{outline:none}
+.time-picker .fp-options{grid-template-columns:minmax(0,1fr)}
+.time-picker .fp-option,.time-picker .fp-option-text{min-width:0}
+
+@media(max-width:350px){dialog.time-picker{padding:16px}.time-picker .fp-footer{gap:4px}.time-picker .fp-primary,.time-picker .fp-secondary{padding-inline:10px}.time-picker .fp-day-grid{gap:2px}}
+
+dialog.time-picker{
+ --modal-picker-pad:20px;padding-block-start:0;scroll-padding-block-start:90px;
+}
+@media(max-width:350px){dialog.time-picker{--modal-picker-pad:16px;padding-block-start:0}}
+.time-picker .fp-head{
+ position:sticky;inset-block-start:0;z-index:10;background:#fff;
+ margin:0 calc(-1 * var(--modal-picker-pad));
+ padding:var(--modal-picker-pad) var(--modal-picker-pad) 16px;
+}
+
+/* A modal owns scrolling until the last nested modal closes.
+   Retain the existing desktop scrollbar gutter to avoid a width jump. */
+html.time-modal-locked{overflow:hidden;overscroll-behavior:none}
+html.time-modal-locked.time-modal-gutter{scrollbar-gutter:stable}
+html.time-modal-locked body{overscroll-behavior:none}
+dialog:modal{overscroll-behavior:contain}
+
+
+.time-picker{font-family:inherit}
+.time-picker .fp-time-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.time-picker .fp-time-column{display:grid;gap:6px;min-width:0}
+.time-picker .fp-time-label{text-align:center;color:#5b7077;font-size:13px;font-weight:500}
+.time-picker .fp-time-list{position:relative;display:grid;gap:3px;max-height:min(230px,40dvh);overflow:auto;overscroll-behavior:contain;border:1px solid #dce6e8;border-radius:10px;padding:4px;scrollbar-width:thin}
+.time-picker .fp-time-list .fp-cell{width:100%;font-variant-numeric:tabular-nums}
+.batch-actions{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.batch-actions>button{width:auto;margin:0}
+input[type="checkbox"]{accent-color:#167b69}

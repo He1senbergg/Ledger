@@ -310,3 +310,363 @@ document.addEventListener('visibilitychange',wake);
 window.addEventListener('pageshow',event=>{if(event.persisted)wake();});
 setInterval(wake,60000);setInterval(()=>{if(active)paintSync();},1000);
 load();render();paintLocalDrafts();paintSync();message('记录保存在此设备；连接 GitHub 后可跨设备同步');wake();
+
+// Picker and dialog navigation are kept with the existing app asset so older
+// Android versions can refresh these UI changes using their fixed asset list.
+if(typeof document?.createElement==='function'){
+// A history entry for each modal, never for a panel or an ordinary page visit.
+// Native dialogs still handle Escape and retain their usual focus restoration.
+(() => {
+  const key = 'timeDialogDepth';
+  const depthOf = state => Number.isSafeInteger(state?.[key]) && state[key] > 0 ? state[key] : 0;
+  let depth = depthOf(history.state);
+  let returningTo = null;
+  let modals = [];
+
+  let backgroundPosition = null;
+  const root = document.documentElement;
+
+  function lockBackground() {
+    if (modals.length && !backgroundPosition) {
+      backgroundPosition = { x: scrollX, y: scrollY };
+      root.classList.toggle('time-modal-gutter', innerWidth > root.clientWidth);
+      root.classList.add('time-modal-locked');
+    } else if (!modals.length && backgroundPosition) {
+      const {x, y} = backgroundPosition;
+      backgroundPosition = null;
+      root.classList.remove('time-modal-locked', 'time-modal-gutter');
+      if (scrollX !== x || scrollY !== y) scrollTo({left: x, top: y, behavior: 'instant'});
+    }
+  }
+
+  function alignHistory() {
+    lockBackground();
+    if (returningTo !== null) return;
+    if (depth > modals.length) {
+      returningTo = modals.length;
+      history.go(returningTo - depth);
+      return;
+    }
+    while (depth < modals.length) {
+      try {
+        history.pushState({...history.state, [key]: depth + 1}, '');
+        depth++;
+      } catch {
+        // If the browser disallows history changes, native dialog controls still work.
+        break;
+      }
+    }
+  }
+
+  function update(records) {
+    for (const {target, oldValue} of records) {
+      if (oldValue !== null || !target.matches('dialog:modal')) continue;
+      modals = modals.filter(dialog => dialog !== target);
+      modals.push(target);
+    }
+    modals = modals.filter(dialog => dialog.matches('dialog:modal') && dialog.isConnected);
+  }
+
+  const observer = new MutationObserver(records => {
+    update(records);
+    alignHistory();
+  });
+  observer.observe(document.body, {subtree: true, attributes: true, attributeFilter: ['open'], attributeOldValue: true});
+
+  addEventListener('popstate', event => {
+    update(observer.takeRecords());
+    const expected = returningTo;
+    returningTo = null;
+    depth = depthOf(event.state);
+    if (expected === null || depth < expected) {
+      // A user Back closes the topmost layer. A programmatic Back from ×,
+      // Escape or Save must not close an extra dialog.
+      while (modals.length > depth) modals.pop().close();
+    }
+    // Forward into an old modal entry must never recreate a form or a draft.
+    alignHistory();
+  });
+
+  // A reload while a modal was open recreates the page but not the modal.
+  alignHistory();
+})();
+
+// Keep native form fields and values, but use the same custom picker UI
+// across touch, desktop and landscape viewports.
+const pad=n=>String(n).padStart(2,'0');
+const monthKey=(y,m)=>String(y).padStart(4,'0')+'-'+pad(m);
+const daysInMonth=(y,m)=>[31,(y%4===0&&(y%100!==0||y%400===0))?29:28,31,30,31,30,31,31,30,31,30,31][m-1];
+function calendarDays(y,m){
+ const d=new Date(0);d.setUTCFullYear(y,m-1,1);
+ return [...Array((d.getUTCDay()+6)%7).fill(null),...Array.from({length:daysInMonth(y,m)},(_,i)=>monthKey(y,m)+'-'+pad(i+1))];
+}
+function shiftMonth(y,m,delta){
+ const n=Math.max(12,Math.min(9999*12+11,y*12+m-1+delta));
+ return [Math.floor(n/12),n%12+1];
+}
+const permitted=(value,min,max)=>(!min||value>=min)&&(!max||value<=max);
+const monthPermitted=(value,min,max)=>permitted(value,min?.slice(0,7),max?.slice(0,7));
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());
+const selector='select:not([multiple]),input[type="date"],input[type="month"],input[type="time"]';
+const enabled=control=>control&&!control.disabled&&!control.readOnly&&!control.matches(':disabled')&&!(control instanceof HTMLSelectElement&&control.size>1);
+const fieldName=control=>{
+ const label=control.labels?.[0]?.cloneNode(true);
+ label?.querySelectorAll('input,select,textarea,button,small,[role="status"]').forEach(n=>n.remove());
+ return control.getAttribute('aria-label')||label?.textContent.trim()||control.title||({date:'选择日期',month:'选择月份',time:'选择时间','select-one':'选择选项'}[control.type]);
+};
+const make=(tag,cls='',txt='')=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt)el.textContent=txt;return el;};
+const button=(txt,cls,action)=>{const el=make('button',cls,txt);el.type='button';el.addEventListener('click',action);return el;};
+function installTimePickers(){
+ const dialog=make('dialog','time-picker');
+ dialog.id='timePickerDialog';
+ dialog.setAttribute('aria-labelledby','timePickerTitle');
+ document.body.append(dialog);
+ for(const field of document.querySelectorAll(selector)){
+  field.setAttribute('aria-haspopup','dialog');field.setAttribute('aria-controls',dialog.id);
+ }
+ let control=null,touch=null,ignoreTouchClick=false,mode='',draft='',year=0,month=0,yearBase=0;
+ let body,footer,subtitle,title,confirm;
+ function close(){if(dialog.open)dialog.close();}
+ function commit(value,index=null){
+  const target=control;
+  if(!enabled(target)||!target.isConnected){close();return;}
+  const old=target.value,oldIndex=target.selectedIndex;
+  if(index===null)target.value=value;else target.selectedIndex=index;
+  close();
+  if(old!==target.value||(index!==null&&oldIndex!==target.selectedIndex)){
+   target.dispatchEvent(new Event('input',{bubbles:true}));
+   target.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+ }
+ function updateSelection(){
+  subtitle.textContent=draft?draft.replaceAll('-',' / '):'尚未选择';
+  if(confirm){
+   const probe=control.cloneNode(false);probe.value=draft;
+   confirm.disabled=!draft||probe.value!==draft||!probe.validity.valid;
+  }
+ }
+ function dates(){
+  body.replaceChildren();
+  const nav=make('div','fp-nav');
+  const current=monthKey(year,month);
+  const titleButton=button(year+'年 '+month+'月','fp-period',()=>{mode='months';renderDate();});
+  const yearButton=button(year+'年','fp-period',()=>{yearBase=Math.floor(year/12)*12;mode='years';renderDate();});
+  const previous=shiftMonth(year,month,-1),next=shiftMonth(year,month,1);
+  function navButton(direction,action,allowed){
+   const b=button(direction==='prev'?'‹':'›','fp-nav-btn',action);b.setAttribute('aria-label',direction==='prev'?'上一页日期':'下一页日期');b.disabled=!allowed;return b;
+  }
+  if(mode==='years'){
+   const base=Math.max(1,yearBase),end=Math.min(9999,base+11);
+   const minYear=Number(control.min?.slice(0,4))||1,maxYear=Number(control.max?.slice(0,4))||9999;
+   nav.append(navButton('prev',()=>{yearBase=Math.max(1,base-12);renderDate();},base>minYear),
+    make('strong','fp-period',base+'–'+end+'年'),navButton('next',()=>{yearBase=Math.min(9999,base+12);renderDate();},end<maxYear));
+   body.append(nav);
+   const grid=make('div','fp-year-grid');
+   for(let y=base;y<=end;y++){
+    const b=button(y+'年','fp-cell',()=>{year=y;mode='months';renderDate();});b.disabled=y<minYear||y>maxYear;
+    b.setAttribute('aria-pressed',String(y===year));grid.append(b);
+   }body.append(grid);return;
+  }
+  if(mode==='months'){
+   const minYear=Number(control.min?.slice(0,4))||1,maxYear=Number(control.max?.slice(0,4))||9999;
+   nav.append(navButton('prev',()=>{year--;renderDate();},year>minYear),yearButton,navButton('next',()=>{year++;renderDate();},year<maxYear));
+   body.append(nav);
+   const grid=make('div','fp-month-grid');
+   for(let m=1;m<=12;m++){
+    const key=monthKey(year,m),b=button(m+'月','fp-cell',()=>{
+     month=m;
+     if(control.type==='month')draft=key;else mode='days';
+     updateSelection();renderDate();
+    });
+    b.disabled=!monthPermitted(key,control.min,control.max);
+    b.setAttribute('aria-label',year+'年'+m+'月');
+    b.setAttribute('aria-pressed',String(draft?.slice(0,7)===key));
+    if(today().slice(0,7)===key)b.classList.add('fp-today');
+    grid.append(b);
+   }body.append(grid);return;
+  }
+  nav.append(navButton('prev',()=>{[year,month]=previous;renderDate();},monthKey(...previous)!==current&&monthPermitted(monthKey(...previous),control.min,control.max)),titleButton,
+   navButton('next',()=>{[year,month]=next;renderDate();},monthKey(...next)!==current&&monthPermitted(monthKey(...next),control.min,control.max)));
+  body.append(nav);
+  const weekdays=make('div','fp-weekdays');
+  for(const name of ['一','二','三','四','五','六','日'])weekdays.append(make('span','',name));
+  const grid=make('div','fp-day-grid');const now=today();
+  for(const key of calendarDays(year,month)){
+   if(!key){grid.append(make('span'));continue;}
+   const b=button(String(Number(key.slice(-2))),'fp-cell',()=>{draft=key;updateSelection();renderDate();});
+   b.setAttribute('aria-label',key);b.setAttribute('aria-pressed',String(key===draft));
+   if(now===key)b.classList.add('fp-today');
+   b.disabled=!permitted(key,control.min,control.max);grid.append(b);
+  }body.append(weekdays,grid);
+ }
+ function renderDate(){
+  const focused=document.activeElement;
+  const shouldFocus=dialog.open&&dialog.dataset.inputMode==='keyboard'&&body.contains(focused);
+  const oldLabel=focused?.getAttribute('aria-label');
+  const previousMode=focused?.classList.contains('fp-period');
+  dates();updateSelection();
+  if(shouldFocus){
+   const replacement=[...body.querySelectorAll('button:not(:disabled)')].find(b=>oldLabel&&b.getAttribute('aria-label')===oldLabel)
+    ||body.querySelector('[aria-pressed="true"]:not(:disabled)')
+    ||(previousMode?body.querySelector('.fp-period'):null)||body.querySelector('button:not(:disabled)');
+   replacement?.focus({preventScroll:true});
+  }
+ }
+ function renderTime(){
+  body.replaceChildren();
+  const grid=make('div','fp-time-grid');
+  const current=draft.split(':').map(Number);
+  for(const [part,label,count] of [[0,'小时',24],[1,'分钟',60]]){
+   const column=make('div','fp-time-column');
+   column.append(make('strong','fp-time-label',label));
+   const list=make('div','fp-time-list');
+   list.setAttribute('role','group');list.setAttribute('aria-label',label);
+   function choose(n,focus=false){
+    current[part]=n;
+    draft=pad(current[0])+':'+pad(current[1]);updateSelection();
+    for(const [i,b] of [...list.children].entries()){
+     b.setAttribute('aria-pressed',String(i===n));b.tabIndex=i===n?0:-1;
+    }
+    const selected=list.children[n];
+    if(focus)selected.focus({preventScroll:true});
+    list.scrollTop=selected.offsetTop-(list.clientHeight-selected.offsetHeight)/2;
+   }
+   for(let n=0;n<count;n++){
+    const b=button(pad(n),'fp-cell',()=>choose(n));
+    b.setAttribute('aria-label',pad(n)+label);b.setAttribute('aria-pressed',String(n===current[part]));
+    b.tabIndex=n===current[part]?0:-1;
+    b.addEventListener('keydown',e=>{
+     if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+     e.preventDefault();
+     choose(e.key==='Home'?0:e.key==='End'?count-1:Math.max(0,Math.min(count-1,n+(e.key==='ArrowUp'?-1:1))),true);
+    });
+    list.append(b);
+   }
+   column.append(list);grid.append(column);
+  }
+  body.append(grid);updateSelection();
+ }
+ function centerTime(){
+  for(const list of body.querySelectorAll('.fp-time-list')){
+   const selected=list.querySelector('[aria-pressed="true"]');
+   if(selected)list.scrollTop=selected.offsetTop-(list.clientHeight-selected.offsetHeight)/2;
+  }
+ }
+ function selectOptions(){
+  const list=make('div','fp-options');
+  const options=[...control.options];
+  for(const opt of options){
+   const parent=opt.parentElement;
+   if(parent.tagName==='OPTGROUP'&&parent.firstElementChild===opt)list.append(make('div','fp-option-group',parent.label));
+   const b=button('','fp-option',()=>commit(opt.value,opt.index));
+   const selected=opt.index===control.selectedIndex;
+   b.disabled=opt.disabled||(parent.tagName==='OPTGROUP'&&parent.disabled);
+   b.setAttribute('aria-pressed',String(selected));
+   b.append(make('span','fp-option-text',opt.label||'（空）'),make('span','fp-option-check',selected?'✓':''));
+   list.append(b);
+  }
+  body.append(list);
+ }
+ function open(target,inputMode='pointer'){
+  if(!enabled(target)||dialog.open)return;
+  dialog.dataset.inputMode=inputMode;
+  control=target;dialog.replaceChildren();
+  const head=make('div','fp-head'),headText=make('div');
+  title=make('h2','',fieldName(control));title.id='timePickerTitle';
+  subtitle=make('p','fp-subtitle');
+  headText.append(title,subtitle);
+  const x=button('×','fp-close',close);x.setAttribute('aria-label','取消选择');
+  head.append(headText,x);
+  body=make('div','fp-body');footer=make('div','fp-footer');
+  dialog.append(head,body,footer);
+  confirm=null;
+  if(control.tagName==='SELECT'){
+   dialog.dataset.kind='options';subtitle.textContent='当前：'+(control.selectedOptions[0]?.label||'未选择');
+   selectOptions();footer.append(button('取消','fp-secondary',close));
+  }else if(control.type==='time'){
+   dialog.dataset.kind='time';
+   const now=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+   draft=control.value||now();
+   const clear=button('清除','fp-text',()=>commit(''));clear.disabled=control.required;
+   const nowBtn=button('现在','fp-text',()=>{draft=now();renderTime();centerTime();});
+   confirm=button('确定','fp-primary',()=>commit(draft));footer.append(clear,nowBtn,button('取消','fp-secondary',close),confirm);
+   renderTime();
+  }else{
+   dialog.dataset.kind='calendar';draft=control.value;
+   const now=control.type==='month'?today().slice(0,7):today();
+   const base=draft||[control.min,control.max].find(v=>v&&!permitted(now,control.min,control.max)&&((v===control.min&&now<v)||(v===control.max&&now>v)))||now;
+   [year,month]=base.split('-').map(Number);mode=control.type==='month'?'months':'days';
+   const clear=button('清除','fp-text',()=>commit(''));clear.disabled=control.required;
+   const nowBtn=button(control.type==='month'?'本月':'今天','fp-text',()=>{draft=now;[year,month]=now.split('-').map(Number);mode=control.type==='month'?'months':'days';renderDate();});
+   nowBtn.disabled=!permitted(now,control.min,control.max);
+   confirm=button('确定','fp-primary',()=>commit(draft));footer.append(clear,nowBtn,button('取消','fp-secondary',close),confirm);
+   renderDate();
+  }
+  dialog.showModal();
+  const initial=dialog.querySelector('[aria-pressed="true"]')||x;
+  initial.focus({preventScroll:true});
+  if(dialog.dataset.kind==='options')initial.scrollIntoView({block:'nearest'});
+  if(dialog.dataset.kind==='time')centerTime();
+ }
+ // Native controls remain the real fields. Open on click (mouse, keyboard
+ // and assistive technology), or a completed touch tap. Never open on
+ // pointerup: the following compatibility click can hit an option in the
+ // newly shown dialog at the same screen position.
+ document.addEventListener('pointerdown',ev=>{
+  if(ev.pointerType!=='touch')ignoreTouchClick=false;
+  const target=ev.target.closest?.(selector);
+  if(!enabled(target)||dialog.open||!ev.isPrimary||ev.button!==0)return;
+  ev.preventDefault(); // suppress native mouse-down picker activation
+ },true);
+ document.addEventListener('touchstart',ev=>{
+  ignoreTouchClick=false;
+  const target=ev.target.closest?.(selector),finger=ev.changedTouches[0];
+  touch=!dialog.open&&enabled(target)&&ev.touches.length===1&&finger?
+   {target,id:finger.identifier,x:finger.clientX,y:finger.clientY,moved:false}:null;
+ },{capture:true,passive:true});
+ document.addEventListener('touchmove',ev=>{
+  if(!touch)return;
+  const finger=[...ev.changedTouches].find(t=>t.identifier===touch.id);
+  if(ev.touches.length!==1||finger&&Math.hypot(finger.clientX-touch.x,finger.clientY-touch.y)>10)touch.moved=true;
+ },{capture:true,passive:true});
+ document.addEventListener('touchcancel',()=>{touch=null;},{capture:true,passive:true});
+ document.addEventListener('touchend',ev=>{
+  if(!touch)return;
+  const finger=[...ev.changedTouches].find(t=>t.identifier===touch.id);
+  if(!finger)return;
+  const {target,moved,x,y}=touch;touch=null;
+  if(moved||Math.hypot(finger.clientX-x,finger.clientY-y)>10||!ev.cancelable||
+     dialog.open||!enabled(target)||!target.isConnected)return;
+  // Cancel the touch's default native popup and synthetic click. Suppress
+  // any late compatibility click from this same gesture, not a new tap.
+  ev.preventDefault();
+  ignoreTouchClick=true;
+  open(target);
+ },{capture:true,passive:false});
+ document.addEventListener('click',ev=>{
+  if(ignoreTouchClick&&ev.detail!==0){
+   ignoreTouchClick=false;
+   ev.preventDefault();ev.stopImmediatePropagation();return;
+  }
+  const target=ev.target.closest?.(selector);
+  if(!enabled(target))return;
+  ev.preventDefault();
+  if(!dialog.open)open(target,ev.detail===0?'keyboard':'pointer');
+ },true);
+ document.addEventListener('keydown',ev=>{
+  const target=ev.target.closest?.(selector);
+  if(!enabled(target)||dialog.open||!['Enter',' ','ArrowDown'].includes(ev.key))return;
+  ev.preventDefault();open(target,'keyboard');
+ },true);
+ // Keep programmatic initial focus for screen readers and scroll positioning,
+ // but draw a focus indicator only for keyboard navigation.
+ dialog.addEventListener('pointerdown',()=>{dialog.dataset.inputMode='pointer';},true);
+ dialog.addEventListener('keydown',()=>{dialog.dataset.inputMode='keyboard';},true);
+ dialog.addEventListener('click',ev=>{
+  if(ev.target===dialog){const r=dialog.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)close();}
+ });
+ dialog.addEventListener('close',()=>{if(dialog.open)return;const old=control;control=null;touch=null;if(old?.isConnected)old.focus({preventScroll:true});});
+}
+installTimePickers();
+
+}
