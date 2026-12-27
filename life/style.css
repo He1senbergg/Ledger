@@ -205,3 +205,27 @@ h3{font-size:15px}
 /* Use FinanceLedger's navigation row height, not the longer reading line-height. */
 #nav button{line-height:normal;min-height:0;padding-block:12px}
 @media(max-width:760px){#nav button{padding-block:9px}}
+
+/* The month selector uses the same modal language as the Ledger family. */
+.review-month-picker{display:inline-block;margin-bottom:6px;max-width:100%}
+.review-month-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:12px;padding:.48rem .7rem;max-width:100%;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
+.review-month-arrow{width:7px;height:7px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg);flex:none}
+.review-month-trigger:disabled{opacity:.55;cursor:default}
+dialog.life-picker{width:min(390px,calc(100% - 24px));max-height:calc(100dvh - 26px);padding:0 20px 20px;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink);box-shadow:0 12px 50px #1e403926;overflow:auto;overscroll-behavior:contain;scroll-padding-top:90px}
+dialog.life-picker::backdrop{background:#24332f55}
+.life-picker .lp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:1;background:var(--paper);margin:0 -20px;padding:20px 20px 16px}
+.life-picker h2{font-size:18px;margin:0;font-weight:650;line-height:1.35}
+.life-picker .lp-subtitle{color:var(--muted);font-size:13px;margin:7px 0 0;font-variant-numeric:tabular-nums}
+.life-picker .lp-close{background:transparent;color:var(--muted);font-size:24px;padding:0;width:30px;height:30px;border:0;line-height:1;margin:0}
+.life-picker .lp-options{max-height:min(56dvh,440px);overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.life-picker .lp-option{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:var(--paper);color:var(--ink);border:1px solid transparent;border-radius:9px;min-height:44px;min-width:0;padding:10px 12px;font-weight:500;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.life-picker .lp-option[aria-pressed="true"]{background:var(--tint);color:var(--accent);font-weight:650;border-color:var(--line)}
+.life-picker .lp-check{font-weight:700;min-width:14px;text-align:center;color:var(--accent)}
+.life-picker .lp-footer{display:flex;justify-content:flex-end;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
+.life-picker .lp-cancel{min-height:40px;padding:0 13px}
+.life-picker button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.life-picker[data-input-mode="pointer"] button:focus-visible{outline:none}
+.life-picker button{-webkit-tap-highlight-color:transparent}
+@media (hover:none),(pointer:coarse){.life-picker .lp-option:not([aria-pressed="true"]):hover{background:var(--paper)}.review-month-trigger:hover{background:var(--paper)}}
+html:has(dialog.life-picker[open]){overflow:hidden;overscroll-behavior:none;scrollbar-gutter:stable}
+@media(max-width:350px){dialog.life-picker{padding-inline:16px}.life-picker .lp-head{margin-inline:-16px;padding-inline:16px}}

@@ -418,20 +418,120 @@ function exactHeadingSection(text, heading) {
  const next = headings.find(h=>h.index>selected.index && h.level<=selected.level);
  return {line:selected.index+1,body:lines.slice(selected.index+1,next?.index).join('\n').trim()};
 }
-async function reviews(s, key) {
- if (key==='hexagrams') {
-  const result = panel('卦记');
-  result.prepend(reviewSwitch('hexagrams'));
-  try {
-   const entries = await hexagramReviews(s);
-   for (const entry of entries) result.append(item(entry.title,internal('reviews','hexagrams:'+entry.id),hexagramMeta(entry),entry.question && entry.question !== entry.title ? '所问：'+entry.question : ''));
-   if (!entries.length) result.append(element('p','暂无卦记。','muted'));
-  } catch (error) {
-   if (error.status===401) throw error;
-   result.append(element('p','无法读取卦记：'+error.message,'muted'));
-  }
-  return result;
+// Keep the review navigation and heading mounted while only the list loads.
+const reviewListTitles = {'':'按日期回看',featured:'精选复盘',hexagrams:'卦记'};
+function reviewListShell(key) {
+ let result = $('content').querySelector(':scope > .review-list-panel');
+ if (!result) {
+  result = panel(reviewListTitles[key]);
+  result.classList.add('review-list-panel');
+  result.prepend(reviewSwitch());
+  result.append(element('div','','review-list-body'));
+  $('content').replaceChildren(result);
  }
+ const target = internal('reviews',key);
+ for (const tab of result.querySelectorAll('.review-switch a')) {
+  if (tab.getAttribute('href')===target) tab.setAttribute('aria-current','page');
+  else tab.removeAttribute('aria-current');
+ }
+ result.querySelector('h2').textContent=reviewListTitles[key];
+ return result.querySelector('.review-list-body');
+}
+function monthPicker(months, onChange) {
+ const wrap = element('div','','review-month-picker');
+ const trigger = element('button','','review-month-trigger');
+ trigger.type='button';trigger.setAttribute('aria-haspopup','dialog');
+ trigger.setAttribute('aria-expanded','false');
+ trigger.setAttribute('aria-controls','review-month-dialog');
+ const value = element('span',months[0] || '暂无月份');
+ const arrow = element('span','','review-month-arrow');arrow.setAttribute('aria-hidden','true');
+ trigger.append(value,arrow);wrap.append(trigger);
+ trigger.disabled=!months.length;
+ let selected=months[0] || '';
+ const updateTrigger=()=>{value.textContent=selected || '暂无月份';trigger.setAttribute('aria-label','选择月份：'+value.textContent);};
+ updateTrigger();
+ const dialog = element('dialog','','life-picker');dialog.id='review-month-dialog';
+ dialog.setAttribute('aria-labelledby','review-month-title');
+ wrap.append(dialog);
+ const button = (text,cls,action)=>{
+  const b=element('button',text,cls);b.type='button';b.addEventListener('click',action);return b;
+ };
+ const close=()=>{if(dialog.open)dialog.close();};
+ function open(inputMode) {
+  if(dialog.open || trigger.disabled)return;
+  dialog.dataset.inputMode=inputMode;
+  const head=element('div','','lp-head'),heading=element('div');
+  const title=element('h2','选择月份');title.id='review-month-title';
+  heading.append(title,element('p','当前：'+selected,'lp-subtitle'));
+  const x=button('×','lp-close',close);x.setAttribute('aria-label','取消选择');head.append(heading,x);
+  const list=element('div','','lp-options');
+  for(const month of months){
+   const current=month===selected;
+   const option=button('','lp-option',()=>{
+    const changed=selected!==month;
+    selected=month;updateTrigger();close();
+    if(changed)onChange(selected);
+   });
+   option.setAttribute('aria-pressed',String(current));
+   const check=element('span',current?'✓':'','lp-check');check.setAttribute('aria-hidden','true');
+   option.append(element('span',month),check);list.append(option);
+  }
+  const footer=element('div','','lp-footer');footer.append(button('取消','lp-cancel',close));
+  dialog.replaceChildren(head,list,footer);dialog.showModal();
+  trigger.setAttribute('aria-expanded','true');
+  const initial=list.querySelector('[aria-pressed="true"]')||list.firstElementChild||x;
+  initial.focus({preventScroll:true});initial.scrollIntoView({block:'nearest'});
+ }
+ trigger.addEventListener('click',event=>open(event.detail===0?'keyboard':'pointer'));
+ trigger.addEventListener('keydown',event=>{
+  if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open('keyboard');}
+ });
+ dialog.addEventListener('pointerdown',()=>{dialog.dataset.inputMode='pointer';},true);
+ dialog.addEventListener('keydown',event=>{
+  dialog.dataset.inputMode='keyboard';
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+  const options=[...dialog.querySelectorAll('.lp-option')];
+  if(!options.length)return;
+  const current=options.indexOf(document.activeElement);
+  const index=event.key==='Home'?0:event.key==='End'?options.length-1:
+   event.key==='ArrowDown'?Math.min(options.length-1,current+1):Math.max(0,current-1);
+  event.preventDefault();options[index].focus({preventScroll:true});options[index].scrollIntoView({block:'nearest'});
+ },true);
+ dialog.addEventListener('click',event=>{
+  if(event.target===dialog){const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)close();}
+ });
+ dialog.addEventListener('close',()=>{trigger.setAttribute('aria-expanded','false');if(trigger.isConnected)trigger.focus({preventScroll:true});});
+ return wrap;
+}
+async function renderReviewList(s,key,current) {
+ const body=reviewListShell(key);
+ const isCurrent=()=>current===generation&&session===s&&body.isConnected;
+ if(!key){
+  const months=[...new Set(s.reviews.map(path=>reviewDate(path).slice(0,7)))];
+  const list=element('div');
+  const update=month=>{
+   list.replaceChildren(...s.reviews.filter(path=>reviewDate(path).startsWith(month))
+    .map(path=>item(reviewLabel(path,reviewDate(path)),internal('reviews',path))));
+   if(!s.reviews.length)list.append(element('p','暂无复盘。','muted'));
+  };
+  update(months[0]||'');body.replaceChildren(monthPicker(months,update),list);return;
+ }
+ const hexagrams=key==='hexagrams';
+ body.replaceChildren(element('p','正在读取'+(hexagrams?'卦记':'精选')+'…','muted'));
+ try {
+  const entries=hexagrams?await hexagramReviews(s):await featuredReviews(s);
+  if(!isCurrent())return;
+  const rows=entries.map(entry=>hexagrams?
+   item(entry.title,internal('reviews','hexagrams:'+entry.id),hexagramMeta(entry),entry.question&&entry.question!==entry.title?'所问：'+entry.question:''):
+   item(entry.title,internal('reviews','featured:'+entry.path),entry.date+' · '+entry.label));
+  body.replaceChildren(...(rows.length?rows:[element('p',hexagrams?'暂无卦记。':'暂无精选。','muted')]));
+ } catch(error) {
+  if(!isCurrent())return;
+  if(error.status===401)throw error;
+  body.replaceChildren(element('p','无法读取'+(hexagrams?'卦记':'精选')+'：'+error.message,'muted'));
+ }
+}
+async function reviews(s, key) {
  if (key.startsWith('hexagrams:')) {
   const entry = (await hexagramReviews(s)).find(x=>x.id===key.slice('hexagrams:'.length));
   if (!entry) throw Error('找不到这条卦记。');
@@ -440,19 +540,6 @@ async function reviews(s, key) {
   const article = source(part ? entry.heading : firstTitle(text,entry.title),part?.body ?? text,entry.path,part?.line ?? 0,hexagramMeta(entry));
   article.prepend(link('返回卦记',internal('reviews','hexagrams')));
   return article;
- }
- if (key==='featured') {
-  const result = panel('精选复盘');
-  result.prepend(reviewSwitch('featured'));
-  try {
-   const entries = await featuredReviews(s);
-   for (const entry of entries) result.append(item(entry.title,internal('reviews','featured:'+entry.path),entry.date+' · '+entry.label));
-   if (!entries.length) result.append(element('p','暂无精选。','muted'));
-  } catch (error) {
-   if (error.status===401) throw error;
-   result.append(element('p','无法读取精选：'+error.message,'muted'));
-  }
-  return result;
  }
  if (key.startsWith('featured:')) {
   const selected = (await featuredReviews(s)).find(entry=>entry.path===key.slice('featured:'.length));
@@ -471,21 +558,7 @@ async function reviews(s, key) {
   stack.append(source(firstTitle(text,date),text,key,0,reviewMeta(key)));
   return stack;
  }
- const result = panel('按日期回看');
- result.prepend(reviewSwitch());
- const picker = element('select');
- picker.setAttribute('aria-label','选择月份');
- for (const month of new Set(s.reviews.map(path=>reviewDate(path).slice(0,7)))) {
-  const option = element('option',month);option.value=month;picker.append(option);
- }
- const list = element('div');
- const update = () => {
-  list.replaceChildren(...s.reviews.filter(path=>reviewDate(path).startsWith(picker.value))
-   .map(path=>item(reviewLabel(path,reviewDate(path)),internal('reviews',path))));
-  if (!s.reviews.length) list.append(element('p','暂无复盘。','muted'));
- };
- picker.addEventListener('change',update);update();result.append(picker,list);
- return result;
+ throw Error('复盘路径无效。');
 }
 async function decisions(s,key) {
  const records = decisionRecords(await read(s,decisionsPath));
@@ -685,10 +758,7 @@ async function render(query = '', keepContent = false) {
  activeQuery = query;
  const current = ++generation;
  const previousPreviews = keepContent ? [...previewURLs] : [];
- if (!keepContent) {
-  clearPreviews();
-  status(query ? '正在搜索私有档案…' : '正在读取档案…');
- }
+ if (!keepContent) clearPreviews();
  try {
   const [view,keyEncoded] = (location.hash.slice(1) || 'home').split('/');
   const key = decodeURIComponent(keyEncoded || '');
@@ -697,6 +767,12 @@ async function render(query = '', keepContent = false) {
    target.file===key || (target.folder && (key===target.folder || key.startsWith(target.folder+'/'))));
   const activeView = relatedShortcut ? relatedShortcut[0] : view==='file' ? 'archive' : view;
   updateNavigation(activeView,query);
+  if (!query && view==='reviews' && Object.hasOwn(reviewListTitles,key)) {
+   await renderReviewList(s,key,current);
+   if(current===generation&&session===s)for(const url of previousPreviews){URL.revokeObjectURL(url);previewURLs.delete(url);}
+   return;
+  }
+  if(!keepContent)status(query?'正在搜索私有档案…':'正在读取档案…');
   const result = query ? await search(s,query) :
    view==='reviews' ? await reviews(s,key) :
    view==='decisions' ? await decisions(s,key) :
