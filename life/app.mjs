@@ -696,10 +696,7 @@ async function render(query = '', keepContent = false) {
   const relatedShortcut = ['archive','file'].includes(view) && Object.entries(shortcuts).find(([,target])=>
    target.file===key || (target.folder && (key===target.folder || key.startsWith(target.folder+'/'))));
   const activeView = relatedShortcut ? relatedShortcut[0] : view==='file' ? 'archive' : view;
-  for (const button of $('nav').querySelectorAll('button')) {
-   if (!query && button.dataset.view===activeView) button.setAttribute('aria-current','page');
-   else button.removeAttribute('aria-current');
-  }
+  updateNavigation(activeView,query);
   const result = query ? await search(s,query) :
    view==='reviews' ? await reviews(s,key) :
    view==='decisions' ? await decisions(s,key) :
@@ -774,6 +771,7 @@ function disconnect() {
  session?.abort.abort();
  session=null;
  $('workspace').hidden=true;
+ $('nav').hidden=true;
  $('connect').hidden=false;
  $('disconnect').hidden=true;
  $('content').replaceChildren();
@@ -811,6 +809,7 @@ async function latestIndex(s) {
 function showWorkspace() {
  $('connect').hidden=true;
  $('workspace').hidden=false;
+ $('nav').hidden=false;
  $('disconnect').hidden=false;
 }
 function scheduleArchivePrefetch(s) {
@@ -898,6 +897,32 @@ async function connect(token, automatic = false) {
  }
  finally { button.disabled=false; $('sync-retry').disabled=false; }
 }
+// Only the desktop sidebar collapses; the narrow navigation remains visible.
+const sidebarToggle = $('sidebarToggle');
+sidebarToggle.addEventListener('click',()=>{
+ const collapsed=document.body.classList.toggle('sidebar-collapsed');
+ sidebarToggle.setAttribute('aria-expanded',String(!collapsed));
+ sidebarToggle.title=collapsed?'展开菜单':'收起菜单';
+ sidebarToggle.setAttribute('aria-label',sidebarToggle.title);
+});
+const narrowNavigation=matchMedia('(max-width:760px)');
+function revealActiveTab(active) {
+ if (!active||!narrowNavigation.matches) return;
+ const menu=$('sidebarMenu'), outer=menu.getBoundingClientRect(), inner=active.getBoundingClientRect();
+ if (inner.left<outer.left) menu.scrollLeft+=inner.left-outer.left;
+ else if (inner.right>outer.right) menu.scrollLeft+=inner.right-outer.right;
+}
+function updateNavigation(view,query) {
+ let active;
+ for (const button of $('nav').querySelectorAll('button')) {
+  if (button.dataset.view===view) active=button;
+  if (!query && button.dataset.view===view) button.setAttribute('aria-current','page');
+  else button.removeAttribute('aria-current');
+ }
+ $('page-title').textContent=query?'搜索结果':active?.textContent||'首页';
+ if(!query) revealActiveTab(active);
+}
+narrowNavigation.addEventListener('change',()=>revealActiveTab($('nav').querySelector('[aria-current="page"]')));
 $('auth').addEventListener('submit',event=>{
  event.preventDefault();
  connect($('token').value.trim());

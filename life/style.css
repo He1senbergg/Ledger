@@ -66,3 +66,94 @@ h3{font-size:1.125rem}
 .review-switch a{display:inline-flex;align-items:center;min-height:44px;padding:.35rem .8rem;border:1px solid var(--line);border-radius:.55rem;text-decoration:none}
 .review-switch a:hover{background:var(--tint)}
 .review-switch a[aria-current]{background:var(--accent);border-color:var(--accent);color:white}
+
+/* A LifeLedger-coloured version of the FinanceLedger responsive navigation.
+   The account/session controls and content retain their existing handlers. */
+:root{--sidebar-width:230px;--sidebar-bg:#e9ede5}
+.top{display:flex;flex-direction:column;align-items:stretch;gap:0;position:fixed;inset:0 auto 0 0;width:var(--sidebar-width);padding:34px 24px 24px;background:var(--sidebar-bg);border:0;border-right:1px solid var(--line);z-index:5}
+.top .brand{gap:11px;white-space:nowrap;font-size:1.26rem}
+.top .brand img{width:39px;height:44px;flex:none}
+.top .brand small{display:block;color:var(--muted);font:400 .7rem/1.5 system-ui,sans-serif;letter-spacing:1px;margin-top:3px}
+#sidebarMenu{display:flex;flex-direction:column;flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;margin:0 -8px -6px;padding:0 8px 6px;scrollbar-width:thin}
+#nav{display:grid;gap:8px;margin:50px 0 16px}
+#nav button{padding:10px 16px;text-align:left;background:transparent;color:var(--muted);border:1px solid transparent;border-radius:9px;font-weight:500;min-height:44px}
+#nav button:hover{background:#dce4d9}
+#nav button[aria-current]{background:var(--accent);color:white;border-color:var(--accent);box-shadow:0 5px 14px #1e403911}
+.session{align-items:flex-start;justify-content:flex-start;margin-top:auto;flex-direction:column;gap:12px}
+.session button{padding:.35rem .65rem;font-size:.8rem;background:var(--paper)}
+.ledger-home{font-size:.8rem;color:var(--muted);white-space:nowrap}
+#sidebarToggle{display:none}
+main{width:auto;max-width:1600px;margin:0 0 0 var(--sidebar-width);padding:24px 48px 56px}
+#workspace{min-width:0;container-type:inline-size}
+.refresh-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;border:0;padding:0;margin:0 0 14px}
+.refresh-toolbar:has(>button[hidden]){display:grid}
+.refresh-toolbar h1{font-size:clamp(1.7rem,2.2vw,2rem);line-height:1.2;margin:0;font-weight:650;letter-spacing:-.03em}
+.refresh-toolbar button{min-height:42px}
+.refresh-toolbar p{grid-column:1/-1;color:var(--muted);font-size:.8rem;line-height:1.45;overflow-wrap:anywhere}
+.refresh-toolbar p:empty{display:none}
+#search{max-width:42rem;margin-bottom:1.3rem}
+#search button{min-height:40px}
+@container(max-width:720px){.layout{grid-template-columns:1fr}}
+@media(min-width:761px){
+ #sidebarToggle{
+  position:absolute;left:100%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;
+  width:34px;height:34px;padding:0;border:1px solid #c4d2c7;border-radius:50%;
+  background:var(--paper);color:var(--accent);box-shadow:0 2px 8px #1e40391a
+ }
+ #sidebarToggle::before{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateX(2px) rotate(45deg)}
+ #sidebarToggle::after{content:"";position:absolute;inset:-5px;border-radius:50%}
+ #sidebarToggle:hover{color:white;background:var(--accent);border-color:var(--accent)}
+ .sidebar-collapsed #sidebar{width:0;padding:0;border:0}
+ .sidebar-collapsed #sidebar .brand,.sidebar-collapsed #sidebarMenu{display:none}
+ .sidebar-collapsed #sidebarToggle{transform:translateY(-50%);width:32px;height:44px;border-radius:0 16px 16px 0;border-left:none}
+ .sidebar-collapsed #sidebarToggle::before{transform:translateX(-1px) rotate(225deg)}
+ .sidebar-collapsed main{max-width:none;margin-left:0;padding-left:44px}
+}
+@media(min-width:1500px){main{padding-inline:65px}.sidebar-collapsed main{padding-left:65px}}
+@media(min-width:761px) and (max-width:1100px){
+ :root{--sidebar-width:190px}
+ .top{padding:28px 18px 22px}
+ .top .brand{gap:8px;font-size:1.08rem}
+ .top .brand img{width:32px;height:38px}
+ main{padding:24px 25px 48px}
+}
+@media(min-width:761px) and (max-height:550px){.top{padding-block:14px}#nav{margin-top:18px}}
+@media(max-width:760px){
+ :root{--sidebar-width:0px}
+ body #sidebar{position:sticky;inset:0 0 auto;width:100%;padding:7px 12px 0;border:0;border-bottom:1px solid var(--line);gap:8px;display:flex}
+ .top .brand{font-size:1.12rem;gap:8px}
+ .top .brand img{width:31px;height:34px}
+ .top .brand small{display:none}
+ #sidebarMenu{width:100%;margin:0;padding:0 0 6px;flex:none;flex-direction:row;align-items:center;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;gap:12px;scrollbar-width:thin}
+ #nav{display:flex;flex:none;gap:4px;margin:0}
+ #nav button{white-space:nowrap;text-align:center;padding:8px 12px;min-height:36px;font-size:.84rem}
+ .session{flex:none;margin:0;flex-direction:row;align-items:center;gap:12px;font-size:.8rem}
+ .session button{white-space:nowrap;min-height:36px}
+ .ledger-home{padding:6px 2px}
+ main{max-width:none;margin:0;padding:10px 12px 40px}
+ .refresh-toolbar{margin-bottom:10px;gap:5px 8px}
+ .refresh-toolbar h1{font-size:1.4rem}
+ .refresh-toolbar button{min-height:36px;font-size:.8rem;padding:.35rem .65rem}
+ .refresh-toolbar p{font-size:.75rem}
+ #search{margin-bottom:1rem}
+ #search input{font-size:16px}
+ html{scroll-padding-top:7rem}
+}
+@media(prefers-reduced-motion:reduce){#sidebarMenu{scroll-behavior:auto}}
+
+/* Existing Android shells add a refresh slot immediately after .brand and
+   track a scrolling (not pinned) life header. Keep the slot in the first
+   header row and preserve their coordinate convention without a native update. */
+@media(max-width:760px){
+ body header.top.ledger-life{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 44px;padding:5px 12px 0;gap:5px 8px}
+ body header.top.ledger-life #sidebarMenu{grid-column:1/-1}
+ body header.top.ledger-life .ledger-slot{align-self:center;justify-self:end}
+}
+@media(min-width:761px){
+ body:has(header.top.ledger-life){display:grid;grid-template-columns:var(--sidebar-width) minmax(0,1fr);align-items:start}
+ body header.top.ledger-life{position:relative;inset:auto;min-height:100vh;display:flex;grid-template-columns:none}
+ body header.top.ledger-life .ledger-slot{align-self:center;margin-top:6px}
+ body:has(header.top.ledger-life) main{margin:0;min-width:0}
+ body.sidebar-collapsed:has(header.top.ledger-life){grid-template-columns:0 minmax(0,1fr)}
+ body.sidebar-collapsed header.top.ledger-life .ledger-slot{display:none}
+}
