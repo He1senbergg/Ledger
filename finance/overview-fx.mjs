@@ -44,6 +44,12 @@ export function historicalBalanceRates(balances,date,reference=referenceRates){
 // same-day/memo groups are never inferred as a selectable lot.
 export function fxPurchaseLots(records){
  const groups=new Map(),lots=new Map(),usedRows=new Set(),live=records.filter(r=>!r.deleted);
+ const byId=new Map(live.map(r=>[r.id,r])),claims=new Map(),reserved=new Set();
+ // Imported exchange rows may have different descriptions. An explicitly
+ // verified link to the original CNY debit(s) takes precedence. Do not
+ // use a debit claimed by two different credits or guess a replacement.
+ const explicit=live.filter(r=>Array.isArray(r.fxPurchaseDebitIds)&&r.fxPurchaseDebitIds.length);
+ for(const r of explicit){reserved.add(r.id);for(const id of r.fxPurchaseDebitIds){reserved.add(id);claims.set(id,(claims.get(id)||0)+1);}}
  function add(foreign,credits){
   const n=Math.round(-foreign.amount*100),cost=credits.reduce((sum,x)=>sum+Math.round(x.amount*100),0);
   if(n<=0||cost<=0||!Number.isSafeInteger(n)||!Number.isSafeInteger(cost))return;
@@ -52,7 +58,13 @@ export function fxPurchaseLots(records){
   for(const id of sourceIds)usedRows.add(id);
   lots.set(foreign.id,{...foreign,description:credits[0].description,foreign:n,cost,rate:cost/n,sourceIds});
  }
- for(const r of live){if(!r.description||!(r.category==='购汇'||/^(购汇|换汇)/.test(r.description.trim())))continue;
+ for(const r of explicit.sort((a,b)=>a.id.localeCompare(b.id))){
+  const ids=r.fxPurchaseDebitIds,cs=ids.map(id=>byId.get(id));
+  if(r.currency==='CNY'||r.amount>=0||r.investment||r.provident||new Set(ids).size!==ids.length||
+   cs.some((c,i)=>!c||claims.get(ids[i])!==1||c.currency!=='CNY'||c.amount<=0||c.date!==r.date||c.investment||c.provident))continue;
+  add(r,cs);
+ }
+ for(const r of live){if(reserved.has(r.id)||!r.description||!(r.category==='购汇'||/^(购汇|换汇)/.test(r.description.trim())))continue;
   const k=JSON.stringify([r.date,r.category,r.description]),rs=groups.get(k)||[];rs.push(r);groups.set(k,rs);}
  for(const rows of groups.values()){
   const f=rows.filter(r=>r.currency!=='CNY'&&r.amount<0),c=rows.filter(r=>r.currency==='CNY'&&r.amount>0);
@@ -63,7 +75,7 @@ export function fxPurchaseLots(records){
  // Competing debit/credit candidates are rejected rather than guessed.
  const codes={'美元':'USD','美金':'USD','USD':'USD','日元':'JPY','JPY':'JPY','英镑':'GBP','GBP':'GBP','港币':'HKD','港元':'HKD','HKD':'HKD','欧元':'EUR','EUR':'EUR'};
  const candidates=new Map();
- for(const r of live){if(usedRows.has(r.id)||r.currency!=='CNY'||r.amount<=0)continue;
+ for(const r of live){if(reserved.has(r.id)||usedRows.has(r.id)||r.currency!=='CNY'||r.amount<=0)continue;
   const m=r.description?.trim().match(/^(?:购汇|换汇)\s*(\d+(?:\.\d+)?)\s*(美元|美金|USD|日元|JPY|英镑|GBP|港币|港元|HKD|欧元|EUR)(?:$|\s|转|到)/i);
   if(!m)continue;const currency=codes[m[2].toUpperCase()]||codes[m[2]],amount=Math.round(Number(m[1])*100);
   if(!amount||!currency)continue;
@@ -72,19 +84,23 @@ export function fxPurchaseLots(records){
  }
  for(const {date,category,currency,amount,debits} of candidates.values()){
   if(debits.length!==1)continue;
-  const credits=live.filter(r=>!usedRows.has(r.id)&&r.date===date&&r.category===category&&r.currency===currency&&Math.round(-r.amount*100)===amount);
+  const credits=live.filter(r=>!reserved.has(r.id)&&!usedRows.has(r.id)&&r.date===date&&r.category===category&&r.currency===currency&&Math.round(-r.amount*100)===amount);
   if(credits.length===1)add(credits[0],debits);
  }
  return lots;
 }
-const expenseEligible=r=>isOriginalExpense(r)&&r.currency!=='CNY';
+// The old app's schema rejects fxPurchaseIds on historical-net rows.
+// Keep the original kind and a separate backward-compatible link field.
+export const fxPurchaseTargetIds=r=>r?.kind==='历史净额'?(r.legacyFxPurchaseIds||[]):(r?.fxPurchaseIds||[]);
+export const fxPurchaseLaterAllowed=r=>r?.kind==='历史净额'?!!r.legacyFxPurchaseIncludeLater:!!r?.fxPurchaseIncludeLater;
+export const fxExpenseEligible=r=>!!r&&r.currency!=='CNY'&&(isOriginalExpense(r)||(!r.deleted&&!r.transferGroup&&!r.provident&&!r.investment&&r.kind==='历史净额'&&!!r.source&&Number.isFinite(r.amount)&&Math.round(r.amount*100)>0));
 const newestFirst=(a,b)=>compareLedgerRows(a,b)||a.id.localeCompare(b.id);
 export function fxPurchaseAllocations(records){
  const lots=fxPurchaseLots(records),used=new Map(),links=new Map(),invalid=new Map(),counts=new Map();
- for(const r of records.filter(r=>!r.deleted&&r.fxPurchaseIds?.length).sort((a,b)=>a.date.localeCompare(b.date)||compareLedgerRows(b,a)||a.id.localeCompare(b.id))){
+ for(const r of records.filter(r=>!r.deleted&&fxPurchaseTargetIds(r).length).sort((a,b)=>a.date.localeCompare(b.date)||compareLedgerRows(b,a)||a.id.localeCompare(b.id))){
   const targets=[],bad=[];
-  for(const id of r.fxPurchaseIds){const p=lots.get(id);
-   if(!expenseEligible(r)||!p||p.currency!==r.currency||(p.date>r.date&&!r.fxPurchaseIncludeLater)){bad.push(id);continue;}
+  for(const id of fxPurchaseTargetIds(r)){const p=lots.get(id);
+   if(!fxExpenseEligible(r)||!p||p.currency!==r.currency||(p.date>r.date&&!fxPurchaseLaterAllowed(r))){bad.push(id);continue;}
    targets.push(p);counts.set(id,(counts.get(id)||0)+1);}
   if(bad.length)invalid.set(r.id,bad);
   let outstanding=Math.max(0,Math.round(r.amount*100)),cost=0;const allocations=[];
@@ -101,7 +117,8 @@ export function fxPurchaseAllocations(records){
 }
 export function validateFxPurchaseChange(records,record){
  const before=fxPurchaseAllocations(records),after=fxPurchaseAllocations(records.filter(r=>r.id!==record.id).concat(record));
- if(!record.deleted&&record.fxPurchaseIds?.length&&after.invalid.has(record.id))throw Error('购汇关联已失效、币种或日期不符；请重新选择或取消关联。');
+ if(!record.deleted&&record.fxPurchaseDebitIds?.length&&!after.lots.has(record.id))throw Error('原购汇收付款配对失效，请核对日期、币种和金额。');
+ if(!record.deleted&&fxPurchaseTargetIds(record).length&&after.invalid.has(record.id))throw Error('购汇关联已失效、币种或日期不符；请重新选择或取消关联。');
  for(const [id,bad] of after.invalid)if(id!==record.id&&bad.some(x=>!before.invalid.get(id)?.includes(x)))throw Error('本次修改会使已有购汇关联失效，请先调整对应的支出关联。');
  return record;
 }
@@ -127,7 +144,7 @@ export function overviewFxRecords(records,meta={},reference=referenceRates){
   const rates=paired.get(dayKey(r.currency,r.date))||[];
   const choices=[...new Set((manual.get(r.id)||[]).map(x=>x[r.currency]).filter(valid))];
   const publicRate=historicalRate(r.currency,r.date,reference);
-  const allocation=expenseEligible(r)?linked.links.get(r.id):null;
+  const allocation=fxExpenseEligible(r)?linked.links.get(r.id):null;
   const remainder=allocation?allocation.unallocated/100:r.amount;
   let rate,source;
   if(allocation&&remainder===0){rate=0;source='linked';}

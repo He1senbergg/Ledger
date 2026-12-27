@@ -10,6 +10,10 @@ export function validateRecord(r){
  for(const k of ['kind','category','description','account'])if(typeof r[k]!=='string'||r[k].length>10000)throw Error('字段无效：'+k);
  if(r.fxPurchaseIds!==undefined&&(!Array.isArray(r.fxPurchaseIds)||!r.fxPurchaseIds.length||r.fxPurchaseIds.length>1000||new Set(r.fxPurchaseIds).size!==r.fxPurchaseIds.length||r.fxPurchaseIds.some(id=>typeof id!=='string'||!id||id===r.id||id.length>10000)||r.currency==='CNY'||r.kind!=='支出'||r.amount<=0))throw Error('购汇关联无效');
  if(r.fxPurchaseIncludeLater!==undefined&&(typeof r.fxPurchaseIncludeLater!=='boolean'||!r.fxPurchaseIds?.length))throw Error('购汇日期选项无效');
+ const validIds=ids=>Array.isArray(ids)&&ids.length>0&&ids.length<=1000&&new Set(ids).size===ids.length&&ids.every(id=>typeof id==='string'&&id&&id!==r.id&&id.length<=10000);
+ if(r.legacyFxPurchaseIds!==undefined&&(!validIds(r.legacyFxPurchaseIds)||r.kind!=='历史净额'||!r.source||r.currency==='CNY'||r.amount<=0||r.fxPurchaseIds!==undefined))throw Error('历史购汇关联无效');
+ if(r.legacyFxPurchaseIncludeLater!==undefined&&(typeof r.legacyFxPurchaseIncludeLater!=='boolean'||!r.legacyFxPurchaseIds?.length))throw Error('历史购汇日期选项无效');
+ if(r.fxPurchaseDebitIds!==undefined&&(!validIds(r.fxPurchaseDebitIds)||r.currency==='CNY'||r.amount>=0||r.investment||r.provident))throw Error('购汇收付款配对无效');
  if(r.refundOf!==undefined&&(typeof r.refundOf!=='string'||!r.refundOf||r.refundOf===r.id||r.refundOf.length>10000))throw Error('退款关联无效');
  if(r.refundOfIds!==undefined&&(!Array.isArray(r.refundOfIds)||!r.refundOfIds.length||r.refundOfIds.length>1000||r.refundOf!==undefined||new Set(r.refundOfIds).size!==r.refundOfIds.length||r.refundOfIds.some(id=>typeof id!=='string'||!id||id===r.id||id.length>10000)))throw Error('退款关联无效');
  if(r.refundEquivalent!==undefined&&(!r.refundOf||!r.refundEquivalent||!['CNY','USD','JPY','GBP','HKD','EUR'].includes(r.refundEquivalent.currency)||r.refundEquivalent.currency===r.currency||!Number.isFinite(r.refundEquivalent.amount)||r.refundEquivalent.amount<.01||r.refundEquivalent.amount>1e12))throw Error('跨币种退款折算金额无效');
