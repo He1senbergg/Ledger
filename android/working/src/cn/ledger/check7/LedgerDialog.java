@@ -1,0 +1,121 @@
+package cn.ledger.check7;
+
+import android.app.Dialog;
+import android.content.Context;
+import android.content.res.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.widget.*;
+
+/** Compact Ledger form. Content can scroll in landscape or above the keyboard. */
+final class LedgerDialog extends Dialog {
+    private static final int INK=0xff153e35,GREEN=0xff126457,MUTED=0xff526860;
+    private final LinearLayout body;
+    private final ScrollView scroll;
+
+    LedgerDialog(Context context,String title,ImageView preview){
+        super(context,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        Context ctx=getContext();
+        setTitle(title);
+        body=new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(22),dp(22),dp(22),dp(20));
+        LinearLayout header=new LinearLayout(ctx);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        if(preview!=null){
+            preview.setBackground(round(0xfff1f5f3,12));
+            preview.setClipToOutline(true);
+            header.addView(preview,dp(46),dp(46));
+        }
+        TextView heading=text(title,21,INK,true);
+        heading.setPaddingRelative(preview==null?0:dp(12),0,0,0);
+        heading.setAccessibilityHeading(true);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        body.addView(header);
+        scroll=new ScrollView(ctx){
+            @Override protected void onConfigurationChanged(Configuration config){
+                super.onConfigurationChanged(config);
+                post(LedgerDialog.this::resize);
+            }
+        };
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(body);
+        setContentView(scroll);
+        setCanceledOnTouchOutside(true);
+        Window w=getWindow();
+        w.setBackgroundDrawable(round(Color.WHITE,24));
+        w.getDecorView().setForceDarkAllowed(false);
+        w.setDimAmount(.34f);
+        w.setElevation(dp(12));
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                |WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        resize();
+    }
+    private void resize(){
+        int width=getContext().getResources().getDisplayMetrics().widthPixels;
+        getWindow().setLayout(Math.min(dp(420),width-dp(32)),WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+    private int dp(int n){return Math.round(n*getContext().getResources().getDisplayMetrics().density);}
+    private GradientDrawable round(int color,int radius){
+        GradientDrawable d=new GradientDrawable();
+        d.setColor(color);d.setCornerRadius(dp(radius));return d;
+    }
+    private TextView text(String value,int sp,int color,boolean bold){
+        TextView t=new TextView(getContext());
+        t.setText(value);t.setTextColor(color);t.setTextSize(sp);
+        if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLineSpacing(dp(3),1);
+        return t;
+    }
+    private void add(View v,int top){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+        p.topMargin=dp(top);
+        body.addView(v,p);
+    }
+    void explain(String value){add(text(value,14,MUTED,false),10);}
+    EditText field(String label,String hint,int inputType){
+        TextView caption=text(label,14,INK,true);
+        add(caption,18);
+        EditText edit=new EditText(getContext());
+        edit.setId(View.generateViewId());
+        caption.setLabelFor(edit.getId());
+        edit.setSingleLine();edit.setInputType(inputType);
+        edit.setHint(hint);edit.setHintTextColor(0xff697e77);
+        edit.setTextColor(INK);edit.setTextSize(16);
+        edit.setMinHeight(dp(50));edit.setPadding(dp(14),dp(10),dp(14),dp(10));
+        edit.setBackgroundTintList(null);
+        StateListDrawable outline=new StateListDrawable();
+        for(boolean focus:new boolean[]{true,false}){
+            GradientDrawable fill=round(focus?Color.WHITE:0xfff5f8f6,13);
+            fill.setStroke(dp(1),focus?GREEN:0xffdce6e1);
+            outline.addState(focus?new int[]{android.R.attr.state_focused}:new int[0],fill);
+        }
+        edit.setBackground(outline);
+        edit.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        add(edit,6);
+        return edit;
+    }
+    private Button button(String title,int bg,int color,Runnable onClick){
+        Button b=new Button(getContext());
+        b.setText(title);b.setTextSize(15);b.setTextColor(color);
+        b.setTypeface(Typeface.DEFAULT_BOLD);b.setAllCaps(false);
+        b.setStateListAnimator(null);b.setBackgroundTintList(null);
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(48));
+        b.setPadding(dp(8),dp(10),dp(8),dp(10));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(bg==GREEN?0x30ffffff:0x15126457),
+                round(bg,14),round(Color.WHITE,14)));
+        b.setOnClickListener(v->onClick.run());
+        return b;
+    }
+    void confirm(String title,Runnable submit){
+        LinearLayout row=new LinearLayout(getContext());
+        row.setBaselineAligned(false);
+        row.addView(button("取消",0xffedf4f0,INK,this::cancel),new LinearLayout.LayoutParams(0,-1,1));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1.42f);
+        p.setMarginStart(dp(10));
+        row.addView(button(title,GREEN,Color.WHITE,submit),p);
+        add(row,20);
+    }
+}

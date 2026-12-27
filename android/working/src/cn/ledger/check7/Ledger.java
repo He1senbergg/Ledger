@@ -100,7 +100,6 @@ public class Ledger extends Activity {
         LinearLayout.LayoutParams account=new LinearLayout.LayoutParams(-2,-2);
         account.topMargin=dp(48);
         list.addView(configureOwner,account);
-        list.addView(text("各账本分别授权。更换仓库所有者会切换本地数据空间。",13,0xff516965,false));
     }
     private String source="";
     private int generation;
@@ -276,18 +275,19 @@ public class Ledger extends Activity {
     }
     private void configure(){
         if(checking){message("请等待网页刷新完成");return;}
-        EditText name=new EditText(this);name.setSingleLine();name.setHint("GitHub 用户名或组织名");name.setText(owner);
-        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("连接自己的仓库")
-            .setMessage("只填仓库所有者，令牌在各账本中单独设置。请先同步当前空间的修改。")
-            .setView(name).setPositiveButton("保存",null).setNegativeButton("取消",null).show();
-        dialog.getButton(-1).setOnClickListener(v->{
+        LedgerDialog dialog=new LedgerDialog(this,"连接 GitHub 仓库",null);
+        dialog.explain("这里只填仓库所有者，访问令牌在各账本中分别设置。更换所有者会切换本地数据空间，请先同步当前修改。");
+        EditText name=dialog.field("仓库所有者","GitHub 用户名或组织名",
+                android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        name.setText(owner);
+        dialog.confirm("保存",()->{
             String s=name.getText().toString().trim().toLowerCase(Locale.ROOT);
             if(!s.matches("[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?")||s.contains("--")){
                 name.setError("请填写有效的 GitHub 用户名或组织名");return;
             }
             owner=s;getPreferences(0).edit().putString("owner",s).apply();dialog.dismiss();home();
         });
+        dialog.show();
     }
     private void open(int index){
         selectSource();page=index;refreshAll=refreshStatus=null;root.removeAllViews();
