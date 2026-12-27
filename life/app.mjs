@@ -26,6 +26,8 @@ const shortcuts = {
 };
 const $ = id => document.getElementById(id);
 let session, generation = 0, activeQuery = '';
+let imageViewer, imageBackPending=false, imageSequence=0;
+const imageHistoryKey='lifeImageViewer';
 const previewURLs = new Set();
 const previewTypes = {pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif'};
 
@@ -40,6 +42,9 @@ function link(label, href, external = false) {
  el.href = href;
  if (external) { el.target = '_blank'; el.rel = 'noopener noreferrer'; }
  return el;
+}
+function returnLink(label,href) {
+ const el=link(label,href);el.classList.add('return-link');return el;
 }
 function contentLink(path, line, ref = session.ref) {
  return 'https://github.com/' + repo + '/blob/' + ref + '/' +
@@ -121,6 +126,7 @@ function previewType(path) {
  return Object.hasOwn(previewTypes,extension) ? previewTypes[extension] : '';
 }
 function clearPreviews() {
+ closeImageViewer(false);
  for (const url of previewURLs) URL.revokeObjectURL(url);
  previewURLs.clear();
 }
@@ -141,16 +147,98 @@ function preview(path,label) {
    media.addEventListener('error',()=>container.replaceChildren(element('span','图片无法显示。','muted')));
   }
   media.src=url;
-  container.replaceChildren(media);
   if (pdf) {
+   container.replaceChildren(media);
    const download = link('下载 PDF',url);
    download.download=path.split('/').at(-1);
    container.append(download);
+  } else {
+   const open=element('button','','image-preview-button');open.type='button';
+   open.setAttribute('aria-label','放大图片：'+label);
+   open.append(media);open.addEventListener('click',()=>openImageViewer(url,label,open));
+   container.replaceChildren(open);
   }
  }).catch(error=>{
   if (s===session && current===generation) container.replaceChildren(element('span','预览失败：'+error.message,'muted'));
  });
  return container;
+}
+// A viewer reuses the already-authorized original blob and never fetches a new copy.
+function clearImageHistoryMarker() {
+ if(!history.state?.[imageHistoryKey])return;
+ const state={...history.state};delete state[imageHistoryKey];
+ try{history.replaceState(state,'');}catch{}
+}
+function closeImageViewer(returnHistory=true) {
+ const viewer=imageViewer;if(!viewer)return;
+ imageViewer=undefined;
+ viewer.resize?.disconnect();
+ if(viewer.dialog.open)viewer.dialog.close();
+ viewer.dialog.remove();
+ if(location.hash===viewer.hash)window.scrollTo(viewer.scrollX,viewer.scrollY);
+ if(viewer.opener.isConnected)viewer.opener.focus({preventScroll:true});
+ if(viewer.historyId && history.state?.[imageHistoryKey]===viewer.historyId) {
+  if(returnHistory&&location.hash===viewer.hash){imageBackPending=true;history.back();}
+  else clearImageHistoryMarker();
+ }
+}
+function openImageViewer(url,label,opener) {
+ if(imageViewer||imageBackPending||!previewURLs.has(url))return;
+ const dialog=element('dialog','','life-image-viewer');dialog.setAttribute('aria-label','图片查看器：'+label);
+ const toolbar=element('div','','image-viewer-toolbar'),caption=element('span',label,'image-viewer-caption');
+ const actions=element('div','','image-viewer-actions');
+ function control(text,title,action){const b=element('button',text);b.type='button';b.setAttribute('aria-label',title);b.addEventListener('click',action);return b;}
+ const viewport=element('div','','image-viewer-viewport');viewport.tabIndex=0;viewport.setAttribute('aria-label','图片区域，可拖动平移和缩放');
+ const stage=element('div','','image-viewer-stage'),image=element('img');image.alt=label;image.draggable=false;
+ stage.append(image);viewport.append(stage);
+ let fit=1,zoom=1,ready=false;
+ const scaleLabel=element('span','适应','image-viewer-scale');scaleLabel.setAttribute('aria-live','polite');
+ const minus=control('−','缩小',()=>setZoom(zoom/1.5));
+ const plus=control('+','放大',()=>setZoom(zoom*1.5));
+ const reset=control('适应','适应窗口',()=>setZoom(1));
+ const original=control('原图','原始大小',()=>setZoom(1/fit));
+ const close=control('×','关闭图片',()=>closeImageViewer());
+ actions.append(minus,scaleLabel,plus,reset,original,close);toolbar.append(caption,actions);dialog.append(toolbar,viewport);
+ function fitSize(){return Math.min(viewport.clientWidth/image.naturalWidth,viewport.clientHeight/image.naturalHeight,1)||1;}
+ function setZoom(next,x=viewport.clientWidth/2,y=viewport.clientHeight/2) {
+  if(!ready)return;
+  const old=image.getBoundingClientRect(),box=viewport.getBoundingClientRect();
+  const u=Math.max(0,Math.min(1,(box.left+x-old.left)/Math.max(old.width,1)));
+  const v=Math.max(0,Math.min(1,(box.top+y-old.top)/Math.max(old.height,1)));
+  zoom=Math.max(1,Math.min(Math.max(8,1/fit),next));
+  image.style.width=Math.max(1,image.naturalWidth*fit*zoom)+'px';image.style.height=Math.max(1,image.naturalHeight*fit*zoom)+'px';
+  const now=image.getBoundingClientRect();
+  viewport.scrollLeft+=now.left+now.width*u-(box.left+x);
+  viewport.scrollTop+=now.top+now.height*v-(box.top+y);
+  scaleLabel.textContent=Math.round(fit*zoom*100)+'%';minus.disabled=zoom<=1;plus.disabled=zoom>=Math.max(8,1/fit);
+ }
+ function resize(){if(!ready)return;fit=fitSize();setZoom(zoom);}
+ const viewer={dialog,opener,hash:location.hash,historyId:0,scrollX,scrollY};imageViewer=viewer;
+ image.addEventListener('load',()=>{if(imageViewer!==viewer)return;ready=true;fit=fitSize();setZoom(1);},{once:true});
+ image.addEventListener('error',()=>{if(imageViewer===viewer)stage.replaceChildren(element('p','图片无法显示。','muted'));},{once:true});
+ image.src=url;
+ for(const c of [minus,plus,reset,original])c.disabled=!ready;
+ document.body.append(dialog);dialog.showModal();close.focus({preventScroll:true});
+ if(typeof ResizeObserver==='function'){viewer.resize=new ResizeObserver(resize);viewer.resize.observe(viewport);}
+ if(image.complete&&image.naturalWidth){ready=true;fit=fitSize();setZoom(1);}
+ const enable=()=>{reset.disabled=original.disabled=false;};if(ready)enable();else image.addEventListener('load',enable,{once:true});
+ dialog.addEventListener('cancel',event=>{event.preventDefault();closeImageViewer();});
+ viewport.addEventListener('wheel',event=>{if(!event.ctrlKey)return;event.preventDefault();const box=viewport.getBoundingClientRect();setZoom(zoom*Math.exp(-event.deltaY/250),event.clientX-box.left,event.clientY-box.top);},{passive:false});
+ viewport.addEventListener('dblclick',event=>{const box=viewport.getBoundingClientRect();setZoom(zoom>1?1:2,event.clientX-box.left,event.clientY-box.top);});
+ viewport.addEventListener('keydown',event=>{if(!['+','=','-','0'].includes(event.key))return;event.preventDefault();setZoom(event.key==='0'?1:event.key==='-'?zoom/1.5:zoom*1.5);});
+ const pointers=new Map();
+ const pair=()=>[...pointers.values()].slice(0,2);
+ const center=p=>({x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2});
+ const distance=p=>Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+ viewport.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse'&&event.button!==0)return;pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});viewport.setPointerCapture(event.pointerId);});
+ viewport.addEventListener('pointermove',event=>{
+  const previous=pointers.get(event.pointerId);if(!previous)return;
+  const before=pair();pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  if(pointers.size===1){viewport.scrollLeft-=event.clientX-previous.x;viewport.scrollTop-=event.clientY-previous.y;}
+  else if(before.length===2){const after=pair(),a=center(before),b=center(after),box=viewport.getBoundingClientRect();setZoom(zoom*distance(after)/Math.max(1,distance(before)),a.x-box.left,a.y-box.top);viewport.scrollLeft-=b.x-a.x;viewport.scrollTop-=b.y-a.y;}
+ });
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(event,e=>pointers.delete(e.pointerId));
+ try{const id=++imageSequence;history.pushState({...history.state,[imageHistoryKey]:id},'');viewer.historyId=id;}catch{}
 }
 function resolveImage(destination,path) {
  if (destination.startsWith('//')) return '';
@@ -184,7 +272,7 @@ function recorded(body) {
 }
 function decisionRecords(text) {
  return sections(text).flatMap(part => {
-  const match = part.title.match(/^((D-\d+)(?:-S\d+)?)\b/);
+  const match = part.title.match(/^((D-\d+(?:-\d+)*)(?:-S\d+)?)(?![\w-])/);
   return match ? [{...part, id:match[1], group:match[2], date:recorded(part.body), path:decisionsPath}] : [];
  });
 }
@@ -192,6 +280,24 @@ function journalRecords(text, path, date) {
  return sections(text).filter(part => part.title.includes(date)).map(part => ({
   ...part,date:recorded(part.body) || date, observed:date,path
  }));
+}
+function relatedDecisionIds(text) {
+ return [...new Set([...text.matchAll(/(?:^|[^\w-])(D-\d+(?:-\d+)*(?:-S\d+)?)(?![\w-])/g)].map(match=>match[1]))];
+}
+function appendReviewDecisions(s,container,text) {
+ const ids=relatedDecisionIds(text);if(!ids.length)return;
+ const related=panel('相关决策'),current=generation;container.append(related);
+ related.append(element('p','正在核对相关决策…','muted'));
+ const isCurrent=()=>session===s&&generation===current;
+ (s.entries.has(decisionsPath)?read(s,decisionsPath).then(decisionRecords):Promise.resolve([])).then(records=>{
+  if(!isCurrent())return;
+  related.replaceChildren(element('h2','相关决策'));
+  for(const id of ids){const record=records.find(entry=>entry.id===id);related.append(record?item(record.title,internal('decisions',id),record.date):element('p',id+' · 未找到对应决策','muted'));}
+ }).catch(error=>{
+  if(!isCurrent())return;
+  if(error.status===401){disconnect();$('auth-status').textContent=error.message;return;}
+  related.replaceChildren(element('h2','相关决策'),element('p','暂无法核对相关决策：'+ids.join('、'),'muted'));
+ });
 }
 async function mapLimit(items, callback, limit = 5) {
  const result = new Array(items.length);
@@ -420,6 +526,22 @@ function exactHeadingSection(text, heading) {
 }
 // Keep the review navigation and heading mounted while only the list loads.
 const reviewListTitles = {'':'按日期回看',featured:'精选复盘',hexagrams:'卦记'};
+const reviewStateKey='lifeledger-review-ui-v1';
+function validateReviewState(value){
+ const tab=Object.hasOwn(reviewListTitles,value?.tab)?value.tab:'';
+ const month=/^\d{4}-(0[1-9]|1[0-2])$/.test(value?.month||'')?value.month:'';
+ const scroll=Object.fromEntries(Object.keys(reviewListTitles).map(key=>[key,Number.isFinite(value?.scroll?.[key])?Math.max(0,value.scroll[key]):0]));
+ return {tab,month,scroll};
+}
+let reviewState=validateReviewState(),reviewListKey=null,reviewSaveTimer;
+try{reviewState=validateReviewState(JSON.parse(sessionStorage.getItem(reviewStateKey)));}catch{}
+function saveReviewState(){clearTimeout(reviewSaveTimer);try{sessionStorage.setItem(reviewStateKey,JSON.stringify(reviewState));}catch{}}
+function saveReviewPosition(defer=false){if(reviewListKey!==null&&location.hash===internal('reviews',reviewListKey)){reviewState.scroll[reviewListKey]=scrollY;if(defer){clearTimeout(reviewSaveTimer);reviewSaveTimer=setTimeout(saveReviewState,120);}else saveReviewState();}}
+function rememberReviewList(key,current,s){
+ reviewState.tab=key;saveReviewState();
+ requestAnimationFrame(()=>{if(current!==generation||session!==s)return;window.scrollTo(0,reviewState.scroll[key]);reviewListKey=key;});
+}
+
 function reviewListShell(key) {
  let result = $('content').querySelector(':scope > .review-list-panel');
  if (!result) {
@@ -437,17 +559,17 @@ function reviewListShell(key) {
  result.querySelector('h2').textContent=reviewListTitles[key];
  return result.querySelector('.review-list-body');
 }
-function monthPicker(months, onChange) {
+function monthPicker(months, onChange, initial=months[0]||'') {
  const wrap = element('div','','review-month-picker');
  const trigger = element('button','','review-month-trigger');
  trigger.type='button';trigger.setAttribute('aria-haspopup','dialog');
  trigger.setAttribute('aria-expanded','false');
  trigger.setAttribute('aria-controls','review-month-dialog');
- const value = element('span',months[0] || '暂无月份');
+ const value = element('span',initial || '暂无月份');
  const arrow = element('span','','review-month-arrow');arrow.setAttribute('aria-hidden','true');
  trigger.append(value,arrow);wrap.append(trigger);
  trigger.disabled=!months.length;
- let selected=months[0] || '';
+ let selected=initial;
  const updateTrigger=()=>{value.textContent=selected || '暂无月份';trigger.setAttribute('aria-label','选择月份：'+value.textContent);};
  updateTrigger();
  const dialog = element('dialog','','life-picker');dialog.id='review-month-dialog';
@@ -504,7 +626,7 @@ function monthPicker(months, onChange) {
  return wrap;
 }
 async function renderReviewList(s,key,current) {
- const body=reviewListShell(key);
+ const body=reviewListShell(key);reviewState.tab=key;saveReviewState();
  const isCurrent=()=>current===generation&&session===s&&body.isConnected;
  if(!key){
   const months=[...new Set(s.reviews.map(path=>reviewDate(path).slice(0,7)))];
@@ -514,7 +636,10 @@ async function renderReviewList(s,key,current) {
     .map(path=>item(reviewLabel(path,reviewDate(path)),internal('reviews',path))));
    if(!s.reviews.length)list.append(element('p','暂无复盘。','muted'));
   };
-  update(months[0]||'');body.replaceChildren(monthPicker(months,update),list);return;
+  const selected=months.includes(reviewState.month)?reviewState.month:months[0]||'';
+  if(selected!==reviewState.month){reviewState.month=selected;reviewState.scroll['']=0;}
+  update(selected);body.replaceChildren(monthPicker(months,month=>{reviewState.month=month;reviewState.scroll['']=0;saveReviewState();update(month);window.scrollTo(0,0);},selected),list);
+  rememberReviewList(key,current,s);return;
  }
  const hexagrams=key==='hexagrams';
  body.replaceChildren(element('p','正在读取'+(hexagrams?'卦记':'精选')+'…','muted'));
@@ -525,10 +650,12 @@ async function renderReviewList(s,key,current) {
    item(entry.title,internal('reviews','hexagrams:'+entry.id),hexagramMeta(entry),entry.question&&entry.question!==entry.title?'所问：'+entry.question:''):
    item(entry.title,internal('reviews','featured:'+entry.path),entry.date+' · '+entry.label));
   body.replaceChildren(...(rows.length?rows:[element('p',hexagrams?'暂无卦记。':'暂无精选。','muted')]));
+  rememberReviewList(key,current,s);
  } catch(error) {
   if(!isCurrent())return;
   if(error.status===401)throw error;
   body.replaceChildren(element('p','无法读取'+(hexagrams?'卦记':'精选')+'：'+error.message,'muted'));
+  reviewState.tab=key;saveReviewState();
  }
 }
 async function reviews(s, key) {
@@ -538,7 +665,8 @@ async function reviews(s, key) {
   const text = await read(s,entry.path);
   const part = exactHeadingSection(text,entry.heading);
   const article = source(part ? entry.heading : firstTitle(text,entry.title),part?.body ?? text,entry.path,part?.line ?? 0,hexagramMeta(entry));
-  article.prepend(link('返回卦记',internal('reviews','hexagrams')));
+  article.prepend(returnLink('返回卦记',internal('reviews','hexagrams')));
+  appendReviewDecisions(s,article,part?.body??text);
   return article;
  }
  if (key.startsWith('featured:')) {
@@ -546,7 +674,8 @@ async function reviews(s, key) {
   if (!selected) throw Error('这篇文章不在精选中。');
   const text = await read(s,selected.path);
   const article = source(firstTitle(text,selected.title),text,selected.path,0,selected.date+' · '+selected.label);
-  article.prepend(link('返回精选',internal('reviews','featured')));
+  article.prepend(returnLink('返回精选',internal('reviews','featured')));
+  appendReviewDecisions(s,article,text);
   return article;
  }
  if (key) {
@@ -554,8 +683,9 @@ async function reviews(s, key) {
   const text = await read(s,key);
   const stack = element('section');
   const date = reviewDate(key);
-  stack.append(link('返回复盘列表',internal('reviews')),element('h1',date));
+  stack.append(returnLink('返回复盘列表',internal('reviews')),element('h1',date));
   stack.append(source(firstTitle(text,date),text,key,0,reviewMeta(key)));
+  appendReviewDecisions(s,stack,text);
   return stack;
  }
  throw Error('复盘路径无效。');
@@ -568,7 +698,7 @@ async function decisions(s,key) {
   const parent = key.replace(/-S\d+$/,'');
   const group = groups.get(parent);
   if (!group) throw Error('找不到该决策。');
-  result.append(link('返回决策列表',internal('decisions')));
+  result.append(returnLink('返回决策列表',internal('decisions')));
   if (key!==parent) {
    const entry = group.find(record=>record.id===key);
    if (!entry) throw Error('找不到该细分决策。');
@@ -712,8 +842,8 @@ function archive(s,key) {
   if (key===dietRoot) return dietRecords(s);
   const paths = archivePaths(s,key);
   if (!roots.includes(parts[0]) || !paths.length) throw Error('找不到该档案分类。');
-  const parentLink = link('返回上一级',internal('archive',parts.slice(0,-1).join('/')));
-  if (parts[0]===shortcuts.zhihu.folder) parentLink.classList.add('archive-parent-link');
+  const parentLink = returnLink('返回上一级',internal('archive',parts.slice(0,-1).join('/')));
+  parentLink.classList.add('archive-parent-link');
   result.append(parentLink);
   const entries = new Map();
   for (const path of paths) {
@@ -734,29 +864,80 @@ function archive(s,key) {
  }
  return result;
 }
-async function search(s, query) {
- const result = panel('搜索结果');
- const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
- const paths = [...s.entries.keys()].filter(path=>path.endsWith('.md') && (s.entries.get(path).size || 0) < 600000);
- const matched = text => terms.every(term => text.toLocaleLowerCase().includes(term));
- const hits = await mapLimit(paths, async path => {
-  const text = await read(s,path);
-  if (path===decisionsPath) return decisionRecords(text).filter(entry=>matched(entry.title+'\n'+entry.body)).map(entry=>[entry.title,internal('decisions',entry.id),entry.date,entry.body]);
-  if (journal.test(path)) return journalRecords(text,path,reviewDate(path)).filter(entry=>matched(entry.title+'\n'+entry.body)).map(entry=>[entry.title,internal('reviews',path),entry.date,entry.body]);
-  return matched(path+'\n'+text) ? [[firstTitle(text,path),internal(annualReview.test(path) ? 'reviews' : 'file',path),path,text]] : [];
- });
- const entries = hits.flat();
- result.append(element('p',entries.length ? '找到 ' + entries.length + ' 条记录' : '没有找到匹配记录。','muted'));
- for (const [title,href,meta,body] of entries.slice(0,80)) {
-  const preview = body.split('\n').find(line=>terms.some(term=>line.toLocaleLowerCase().includes(term))) || '';
-  result.append(item(title,href,meta,preview.trim().slice(0,180)));
+const searchPageSize=80;
+function searchTerms(query){return query.toLocaleLowerCase().split(/\s+/).filter(Boolean);}
+function searchMatches(text,terms){const normalized=text.toLocaleLowerCase();return terms.every(term=>normalized.includes(term));}
+function searchPathHit(path,terms){
+ if(!searchMatches(path,terms))return [];
+ const date=reviewDate(path),title=date?reviewLabel(path,date+' · 日复盘'):archiveTitle(path.split('/').at(-1));
+ return [[title,internal(path===decisionsPath?'decisions':date?'reviews':'file',path===decisionsPath?'':path),date||path,'']];
+}
+function searchDocumentHits(path,text,terms){
+ const matched=value=>searchMatches(value,terms);
+ if(path===decisionsPath){
+  const entries=decisionRecords(text).filter(entry=>matched(entry.title+'\n'+entry.body)).map(entry=>[entry.title,internal('decisions',entry.id),entry.date,entry.body]);
+  if(entries.length)return entries;
  }
- if (entries.length > 80) result.append(element('p','显示前 80 条。可缩小搜索范围。','muted'));
- return result;
+ if(journal.test(path)){
+  const date=reviewDate(path),entry=journalRecords(text,path,date).find(part=>matched(part.title+'\n'+part.body));
+  if(entry)return [[entry.title,internal('reviews',path),entry.date,entry.body]];
+ }
+ // Conventional daily # title and arbitrary ## sections are valid daily entries.
+ // Whole-file fallback also finds date/path terms and keywords spanning sections.
+ return matched(path+'\n'+text)?[[firstTitle(text,path),internal(reviewDate(path)?'reviews':'file',path),reviewDate(path)||path,text]]:[];
+}
+async function searchFiles(paths,readPath,onResult,isCurrent,limit=5){
+ let cursor=0;
+ await Promise.all(Array.from({length:Math.min(limit,paths.length)},async()=>{
+  while(isCurrent()&&cursor<paths.length){
+   const path=paths[cursor++];
+   let value,error;try{value=await readPath(path);}catch(failure){error=failure;}
+   if(isCurrent())onResult(path,value,error||null);
+  }
+ }));
+}
+async function search(s,query,current){
+ const result=panel('搜索结果'),terms=searchTerms(query),paths=[...s.entries.keys()].filter(path=>path.endsWith('.md'));
+ const searchable=paths.filter(path=>(s.entries.get(path).size||0)<600000),skipped=paths.length-searchable.length;
+ const hits=new Map(paths.map(path=>[path,searchPathHit(path,terms)]).filter(([,rows])=>rows.length));
+ const summary=element('p','','muted'),list=element('div','','search-result-list'),pager=element('div','','search-pagination');
+ const previous=element('button','上一页'),indicator=element('span','','muted'),next=element('button','下一页');
+ previous.type=next.type='button';pager.append(previous,indicator,next);result.append(summary,list,pager);
+ $('content').replaceChildren(result);
+ const isCurrent=()=>current===generation&&session===s&&result.isConnected;
+ let page=0,done=0,failed=0,denied=false,queued=false,entries=[],renderedRows=[],emptyShown=false;
+ const uniqueHits=()=>{const found=new Map();for(const entry of hits.values())for(const row of entry)if(!found.has(row[1]))found.set(row[1],row);return [...found.values()];};
+ function update(){
+  queued=false;if(!isCurrent())return;
+  entries=uniqueHits();const last=Math.max(0,Math.ceil(entries.length/searchPageSize)-1);page=Math.min(page,last);
+  const pending=done<searchable.length;
+  summary.textContent=(pending?'正在检索正文 '+done+'/'+searchable.length+' · ':'')+'找到 '+entries.length+' 条记录'+(failed?' · '+failed+' 篇正文读取失败':'')+(skipped?' · '+skipped+' 篇大文件仅搜索文件名':'');
+  const visible=entries.slice(page*searchPageSize,(page+1)*searchPageSize),empty=!entries.length&&!pending;
+  if(visible.length!==renderedRows.length||visible.some((row,index)=>row!==renderedRows[index])||empty!==emptyShown){
+   list.replaceChildren(...visible.map(([title,href,meta,body])=>{
+    const preview=body.split('\n').find(line=>terms.some(term=>line.toLocaleLowerCase().includes(term)))||'';return item(title,href,meta,preview.trim().slice(0,180));
+   }));
+   if(empty)list.append(element('p','没有找到匹配记录。','muted'));renderedRows=visible;emptyShown=empty;
+  }
+  pager.hidden=entries.length<=searchPageSize;previous.disabled=page===0;next.disabled=page===last;indicator.textContent=(page+1)+' / '+(last+1)+' 页';
+ }
+ function schedule(){if(!queued){queued=true;requestAnimationFrame(update);}}
+ previous.addEventListener('click',()=>{if(page>0){page--;update();}});next.addEventListener('click',()=>{page++;update();});
+ update();
+ // Filename hits are immediate. Prioritize existing in-memory documents and name hits.
+ searchable.sort((a,b)=>Number(s.documents.has(b))-Number(s.documents.has(a))||Number(hits.has(b))-Number(hits.has(a)));
+ await searchFiles(searchable,path=>read(s,path),(path,value,error)=>{
+  done++;if(error){if(error.status===401){denied=true;disconnect();$('auth-status').textContent=error.message;return;}failed++;}
+  else {const rows=searchDocumentHits(path,value,terms);if(rows.length)hits.set(path,rows);else hits.delete(path);}
+  schedule();
+ },()=>!denied&&isCurrent());
+ if(isCurrent())update();
 }
 async function render(query = '', keepContent = false) {
  const s = session;
  if (!s?.entries) return;
+ saveReviewPosition();reviewListKey=null;
+ closeImageViewer(imageViewer?.hash===location.hash);
  activeQuery = query;
  const current = ++generation;
  const previousPreviews = keepContent ? [...previewURLs] : [];
@@ -769,14 +950,14 @@ async function render(query = '', keepContent = false) {
    target.file===key || (target.folder && (key===target.folder || key.startsWith(target.folder+'/'))));
   const activeView = relatedShortcut ? relatedShortcut[0] : view==='file' ? 'archive' : view;
   updateNavigation(activeView,query);
+  if(query){await search(s,query,current);if(current===generation&&session===s)for(const url of previousPreviews){URL.revokeObjectURL(url);previewURLs.delete(url);}return;}
   if (!query && view==='reviews' && Object.hasOwn(reviewListTitles,key)) {
    await renderReviewList(s,key,current);
    if(current===generation&&session===s)for(const url of previousPreviews){URL.revokeObjectURL(url);previewURLs.delete(url);}
    return;
   }
   if(!keepContent)status(query?'正在搜索私有档案…':'正在读取档案…');
-  const result = query ? await search(s,query) :
-   view==='reviews' ? await reviews(s,key) :
+  const result = view==='reviews' ? await reviews(s,key) :
    view==='decisions' ? await decisions(s,key) :
    view==='medical' || (view==='archive' && key===healthRoot) ? await healthRecords(s,key) :
    shortcut?.folder ? archive(s,shortcut.folder) :
@@ -804,8 +985,8 @@ async function archiveDocument(s,path) {
  const isDiet = parts[0]===dietRoot;
  const isHealth=parts[0]===healthRoot;
  const healthCategory=isHealth ? (await healthCategories(s)).get(path)||defaultHealthCategory(path) : '';
- const back = isHealth ? link('返回健康',internal('medical',healthCategory==='体检'?'exams':'visits')) : isDiet ? link('返回饮食记录',internal('diet')) :
-  link('返回档案',internal('archive',parts.slice(0,-1).join('/')));
+ const back = isHealth ? returnLink('返回健康',internal('medical',healthCategory==='体检'?'exams':'visits')) : isDiet ? returnLink('返回饮食记录',internal('diet')) :
+  returnLink('返回档案',internal('archive',parts.slice(0,-1).join('/')));
  if (previewType(path)) {
   if (!s.entries.has(path)) throw Error('当前版本中找不到此文件。');
   const article = panel(archiveTitle(parts.at(-1)));
@@ -840,6 +1021,7 @@ function saveToken(token) {
  return true;
 }
 function disconnect() {
+ reviewListKey=null;clearTimeout(reviewSaveTimer);reviewState=validateReviewState();try{sessionStorage.removeItem(reviewStateKey);}catch{}
  const persistent = persistentToken();
  void deleteCache(session?.token);
  if (persistent!==session?.token) void deleteCache(persistent);
@@ -975,15 +1157,7 @@ async function connect(token, automatic = false) {
  }
  finally { button.disabled=false; $('sync-retry').disabled=false; }
 }
-// Only the desktop sidebar collapses; the narrow navigation remains visible.
-const sidebarToggle = $('sidebarToggle');
-sidebarToggle.addEventListener('click',()=>{
- const collapsed=document.body.classList.toggle('sidebar-collapsed');
- sidebarToggle.setAttribute('aria-expanded',String(!collapsed));
- sidebarToggle.title=collapsed?'展开菜单':'收起菜单';
- sidebarToggle.setAttribute('aria-label',sidebarToggle.title);
-});
-const narrowNavigation=matchMedia('(max-width:760px)');
+const narrowNavigation=typeof matchMedia==='function'?matchMedia('(max-width:760px)'):null;
 function revealActiveTab(active) {
  if (!active||!narrowNavigation.matches) return;
  const menu=$('sidebarMenu'), outer=menu.getBoundingClientRect(), inner=active.getBoundingClientRect();
@@ -1000,6 +1174,18 @@ function updateNavigation(view,query) {
  $('page-title').textContent=query?'搜索结果':active?.textContent||'首页';
  if(!query) revealActiveTab(active);
 }
+function init() {
+ // Only the desktop sidebar collapses; the narrow navigation remains visible.
+ const sidebarToggle=$('sidebarToggle');sidebarToggle.addEventListener('click',()=>{
+  const collapsed=document.body.classList.toggle('sidebar-collapsed');
+  sidebarToggle.setAttribute('aria-expanded',String(!collapsed));
+  sidebarToggle.title=collapsed?'展开菜单':'收起菜单';sidebarToggle.setAttribute('aria-label',sidebarToggle.title);
+ });
+ clearImageHistoryMarker();
+ addEventListener('popstate',()=>{imageBackPending=false;if(imageViewer&&history.state?.[imageHistoryKey]!==imageViewer.historyId)closeImageViewer(false);else if(!imageViewer)clearImageHistoryMarker();});
+ addEventListener('scroll',()=>saveReviewPosition(true),{passive:true});
+ addEventListener('pagehide',()=>{saveReviewPosition();saveReviewState();});
+ $('content').addEventListener('click',event=>{if(event.target.closest('a'))saveReviewPosition();});
 narrowNavigation.addEventListener('change',()=>revealActiveTab($('nav').querySelector('[aria-current="page"]')));
 $('auth').addEventListener('submit',event=>{
  event.preventDefault();
@@ -1010,7 +1196,7 @@ $('nav').addEventListener('click',event=>{
  const view=event.target.closest('[data-view]')?.dataset.view;
  if (!view) return;
  $('query').value='';
- const target=internal(view);
+ const target=internal(view,view==='reviews'?reviewState.tab:'');
  if (location.hash===target) render(); else location.hash=target;
 });
 $('search').addEventListener('submit',event=>{event.preventDefault(); const query=$('query').value.trim(); if(query)render(query);});
@@ -1019,3 +1205,7 @@ addEventListener('hashchange',()=>render());
 const existingToken = savedToken();
 if (existingToken) connect(existingToken,true);
 else $('connect').hidden=false;
+
+}
+if(typeof document!=='undefined')init();
+export {searchTerms,searchPathHit,searchDocumentHits,searchFiles,relatedDecisionIds,validateReviewState};

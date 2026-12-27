@@ -207,8 +207,8 @@ h3{font-size:15px}
 @media(max-width:760px){#nav button{padding-block:9px}}
 
 /* The month selector uses the same modal language as the Ledger family. */
-.review-month-picker{display:inline-block;margin-bottom:6px;max-width:100%}
-.archive-parent-link{display:inline-block;margin-bottom:6px}
+.review-month-picker,.return-link{display:inline-block;margin-bottom:6px}
+.review-month-picker{max-width:100%}
 .review-month-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:12px;padding:.48rem .7rem;max-width:100%;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
 .review-month-arrow{width:7px;height:7px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg);flex:none}
 .review-month-trigger:disabled{opacity:.55;cursor:default}
@@ -230,3 +230,37 @@ dialog.life-picker::backdrop{background:#24332f55}
 @media (hover:none),(pointer:coarse){.life-picker .lp-option:not([aria-pressed="true"]):hover{background:var(--paper)}.review-month-trigger:hover{background:var(--paper)}}
 html:has(dialog.life-picker[open]){overflow:hidden;overscroll-behavior:none;scrollbar-gutter:stable}
 @media(max-width:350px){dialog.life-picker{padding-inline:16px}.life-picker .lp-head{margin-inline:-16px;padding-inline:16px}}
+
+.search-pagination{display:flex;align-items:center;justify-content:center;gap:.8rem;margin-top:1rem}
+.search-pagination button:disabled{opacity:.5;cursor:default}
+.image-preview-button{display:block;width:fit-content;max-width:100%;padding:0;border:0;background:transparent;overflow:hidden;border-radius:.35rem;cursor:zoom-in}
+.image-preview-button:hover{background:transparent}
+dialog.life-image-viewer[open]{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr);margin:0;padding:0;width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;background:#111713;color:#eef6ef;overflow:hidden}
+dialog.life-image-viewer::backdrop{background:#111713}
+.image-viewer-toolbar{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.65rem max(.7rem,env(safe-area-inset-right)) .65rem max(.7rem,env(safe-area-inset-left));background:#18231e;border-bottom:1px solid #485b50;min-width:0}
+.image-viewer-caption{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.image-viewer-actions{display:flex;align-items:center;gap:.4rem;flex:none}
+.image-viewer-actions button{background:#233b30;color:#eef6ef;border-color:#485b50;min-height:36px;padding:.3rem .6rem;white-space:nowrap}
+.image-viewer-actions button:hover{background:#334e3e}
+.image-viewer-actions button:disabled{opacity:.5;cursor:default}
+.image-viewer-actions button:focus-visible{outline:2px solid #9ed5b5;outline-offset:-3px}
+.image-viewer-scale{min-width:3rem;text-align:center;font-variant-numeric:tabular-nums;font-size:12px;color:#c2d5c8}
+.image-viewer-viewport{width:100%;height:100%;overflow:auto;overscroll-behavior:contain;touch-action:none;cursor:grab;user-select:none;outline-offset:-2px}
+.image-viewer-viewport:active{cursor:grabbing}
+.image-viewer-stage{display:grid;place-items:center;min-width:100%;min-height:100%;width:max-content;height:max-content}
+.image-viewer-stage img{display:block;max-width:none;max-height:none;object-fit:contain;pointer-events:none}
+html:has(dialog.life-image-viewer[open]){overflow:hidden;overscroll-behavior:none;scrollbar-gutter:stable}
+@media(max-width:500px){.image-viewer-toolbar{flex-wrap:wrap}.image-viewer-caption{flex:1 1 100%;font-size:12px}.image-viewer-actions{max-width:100%;gap:.3rem}.image-viewer-actions button{padding-inline:.5rem}}
+
+/* The existing green identity remains visible in dark mode, with contrasting
+   active text, links, input borders and modal focus indicators. */
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark;--ink:#e7efe8;--muted:#a9c0b0;--accent:#9ed5b5;--paper:#202e27;--line:#52665a;--tint:#2e4135;--sidebar-bg:#1b2922;background:#16231c}
+ .primary,#nav button[aria-current],.review-switch a[aria-current],#sidebarToggle:hover{background:#34624c;color:#f5fff7;border-color:#6b9b7f}
+ .primary:hover{background:#3e7257}
+ #sidebarToggle{border-color:var(--line);box-shadow:0 2px 8px #0005}
+ .life-picker .lp-option[aria-pressed=true]{background:#30523e;color:#b9e8ca;border-color:#64866d}
+ dialog.life-picker{box-shadow:0 12px 50px #0006}
+ dialog.life-picker::backdrop{background:#08120cbc}
+ @media(min-width:761px) and (hover:hover) and (pointer:fine){#nav button:not([aria-current]):hover{background:#283c30}}
+}
