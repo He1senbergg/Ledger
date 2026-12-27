@@ -57,7 +57,7 @@ test('multiple partial receipts can link to the same original; overage remains r
  assert.equal(validateRefundChange(raw,{...refund,date:'2026-10-01'}).date,'2026-10-01');
  const detached={...refund};delete detached.refundOf;
  assert.equal(validateRefundChange(raw,detached),detached);
- assert.equal(refundCandidates(raw,refund,{query:'演示',selected:'a'}).rows[0].id,'a');
+ assert.ok(refundCandidates(raw,refund,{query:'演示',selected:'a'}).rows.some(r=>r.id==='a'));
  const candidate=refundCandidates(raw,rec('new','2026-12-25',-30000,'其它'));
  assert.equal(candidate.rows.find(r=>r.id==='a').id,'a');
  assert.equal(candidate.linkedCounts.get('a'),1);
@@ -187,4 +187,14 @@ test('explicit cross-currency share uses original currency principal and exact r
  assert.throws(()=>validateRefundChange([a],{...r,refundEquivalent:undefined}),/币种/);
  assert.throws(()=>validateLedger({schema:1,records:[{...r,refundEquivalent:{currency:'CNY',amount:50}}]}),/跨币种/);
  assert.throws(()=>validateRefundChange([a],{...r,refundEquivalent:{currency:'EUR',amount:50}}),/币种/);
+});
+
+test('candidate list follows ledger date and original row order, including selected rows and future expenses',()=>{
+ const make=(id,date,amount,row)=>rec(id,date,amount,'支出',{source:{row}});
+ const old=make('old','2026-02-12',300,50),first=make('first','2026-02-13',99,51),second=make('second','2026-02-13',1,52),later=make('later','2026-02-16',2,53),near=make('near','2026-02-15',3,54);
+ const receipt=rec('receipt','2026-02-14',-75,'其它');
+ const rows=[old,second,first,later,near,receipt];
+ assert.deepEqual(refundCandidates(rows,receipt,{includeLater:true}).rows.map(r=>r.id),['later','near','second','first','old']);
+ assert.deepEqual(refundCandidates(rows,receipt,{selected:['old','later'],limit:2}).rows.map(r=>r.id),['later','second','old']);
+ assert.deepEqual(refundCandidates(rows,receipt,{includeLater:true,limit:2,selected:['old']}).rows.map(r=>r.id),['near','second','old']);
 });
