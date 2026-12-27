@@ -1,6 +1,9 @@
 // Mobile category cards: the selected page is always a whole card.
-export function swipePage(index,delta,width,count){
- const step=width>0&&Math.abs(delta)>=width/2?(delta<0?1:-1):0;
+export function swipePage(index,delta,width,count,peak=delta){
+ // A short deliberate drag is sufficient; returning halfway toward its
+ // starting point cancels it. Compare against gesture travel, not card width.
+ const minTravel=Math.max(10,Math.min(18,width*.04));
+ const step=width>0&&Math.abs(peak)>=minTravel&&Math.sign(delta)===Math.sign(peak)&&Math.abs(delta)>Math.abs(peak)/2?(peak<0?1:-1):0;
  return Math.max(0,Math.min(count-1,index+step));
 }
 
@@ -28,7 +31,7 @@ export function createInvestmentCarousel(cards,summary,dots){
    dot.className=i===page?'active':'';
    return dot;
   }));
-  dots.setAttribute('aria-label',`${slides[page]?.querySelector('h3')?.textContent||''}（${page+1}/${slides.length}）`);
+  dots.setAttribute('aria-label',`${slides[page]?.querySelector('.investment-card-title')?.textContent||''}（${page+1}/${slides.length}）`);
  }
  function stopDrag(){
   gesture=null;
@@ -76,7 +79,7 @@ export function createInvestmentCarousel(cards,summary,dots){
  cards.addEventListener('pointerdown',ev=>{
   if(!active||!ev.isPrimary||ev.button!==0)return;
   stopDrag();suppressUntil=0;
-  gesture={id:ev.pointerId,x:ev.clientX,y:ev.clientY,width:cards.clientWidth,axis:null,delta:0};
+  gesture={id:ev.pointerId,x:ev.clientX,y:ev.clientY,width:cards.clientWidth,axis:null,peak:0};
  });
  cards.addEventListener('pointermove',ev=>{
   if(!gesture||gesture.id!==ev.pointerId)return;
@@ -91,6 +94,7 @@ export function createInvestmentCarousel(cards,summary,dots){
    }
   }
   if(gesture.axis!=='x')return;
+  if(!gesture.peak||(Math.sign(dx)===Math.sign(gesture.peak)&&Math.abs(dx)>Math.abs(gesture.peak)))gesture.peak=dx;
   if(ev.cancelable)ev.preventDefault();
   const width=gesture.width,edge=(page===0&&dx>0)||(page===children().length-1&&dx<0);
   cards.style.setProperty('--investment-drag',Math.max(-width,Math.min(width,edge?0:dx))+'px');
@@ -98,7 +102,11 @@ export function createInvestmentCarousel(cards,summary,dots){
  function finish(ev,cancel=false){
   if(!gesture||gesture.id!==ev.pointerId)return;
   if(gesture.axis==='x'){
-   if(!cancel)page=swipePage(page,ev.clientX-gesture.x,gesture.width,children().length);
+   if(!cancel){
+    const dx=ev.clientX-gesture.x;
+    const peak=!gesture.peak||(Math.sign(dx)===Math.sign(gesture.peak)&&Math.abs(dx)>Math.abs(gesture.peak))?dx:gesture.peak;
+    page=swipePage(page,dx,gesture.width,children().length,peak);
+   }
    suppressUntil=performance.now()+350;
    taps=null;
   }

@@ -590,8 +590,64 @@ button.lab-help-trigger:hover,button.lab-help-trigger:active,button.lab-help-inv
 }
 .category-carousel.category-dragging>.investment-card{transition:none;user-select:none}
 .investment-card-dots{display:flex;justify-content:center;align-items:center;gap:6px;margin-top:12px;pointer-events:none}
-.investment-card-dots>span{display:block;width:6px;height:6px;border-radius:50%;background:#171717;opacity:.5}
+/* A foreground glyph follows the browser's text contrast in forced dark
+   mode, unlike a black background fill that may stay nearly black. */
+.investment-card-dots{color:#171717}
+.investment-card-dots>span{display:block;width:6px;height:6px;opacity:.5;color:inherit;text-align:center;font:10px/6px Arial,sans-serif}
+.investment-card-dots>span::before{content:"●"}
+@media(prefers-color-scheme:dark){.investment-card-dots{color:inherit}}
+@media(forced-colors:active){.investment-card-dots{color:CanvasText}}
 .investment-card-dots>.active{opacity:1}
 .investment-card-dots>.active:not(:first-child){margin-left:7px}
 .investment-card-dots>.active:not(:last-child){margin-right:7px}
 @media(prefers-reduced-motion:reduce){.category-carousel>.investment-card{transition:none}}
+
+/* Keep the circled help on the title row without growing the category card. */
+.investment-card-heading{position:relative;padding-inline-end:32px}
+.investment-card-heading>.lab-help-trigger{position:absolute;inset-inline-end:-7px;top:50%;transform:translateY(-50%)}
+#labHelpBody .investment-help-types{display:grid;gap:4px;margin:0 0 12px}
+#labHelpBody .investment-help-types dt{font-weight:650;color:inherit}
+#labHelpBody .investment-help-types dd{margin:0 0 8px;overflow-wrap:anywhere}
+#labHelpBody .investment-help-gesture{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+/* Preserve the pager's gutters and bottom spacing; only align its controls. */
+#investmentEventsBody .investment-event-pagination:has(>select){align-items:start;--investment-pager-height:42px}
+#investmentEventsBody .investment-event-pagination:has(>select)>:is(button,select){
+ box-sizing:border-box;height:var(--investment-pager-height);min-height:var(--investment-pager-height);
+ max-height:var(--investment-pager-height);padding-block:0;margin:0 0 10px
+}
+@media(max-width:600px){#investmentEventsBody .investment-event-pagination:has(>select){--investment-pager-height:38px}}
+
+/* FinanceLedger mobile pickers: one visual language for month, date and lists. */
+dialog.finance-picker{
+ width:min(390px,calc(100% - 24px));max-height:calc(100dvh - 26px);padding:20px;
+ border:1px solid var(--line);border-radius:16px;background:#fff;color:#382821;
+ box-shadow:0 12px 50px #38282126;overflow:auto;overscroll-behavior:contain
+}
+dialog.finance-picker::backdrop{background:#38282155;backdrop-filter:none}
+.finance-picker .fp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 16px}
+.finance-picker h2{font-size:18px;margin:0;font-weight:650;line-height:1.35}
+.finance-picker .fp-subtitle{color:var(--muted);font-size:13px;margin:7px 0 0;font-variant-numeric:tabular-nums}
+.finance-picker .fp-close{background:transparent;color:var(--muted);font-size:24px;padding:0;width:30px;height:30px;line-height:1;margin:0}
+.finance-picker .fp-nav{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;align-items:center;gap:8px;margin-bottom:12px}
+.finance-picker .fp-nav-btn{background:#f7efea;color:var(--primary-color);height:36px;font-size:26px;line-height:1;padding:0;display:grid;place-items:center}
+.finance-picker .fp-period{border:0;background:transparent;color:#382821;font:inherit;font-weight:650;min-width:0;text-align:center;padding:8px 0}
+.finance-picker .fp-weekdays,.finance-picker .fp-day-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.finance-picker .fp-weekdays{color:var(--muted);font-size:12px;margin-bottom:8px}
+.finance-picker .fp-cell{font-size:14px;background:#fff;color:#382821;min-height:37px;min-width:0;padding:5px 0;border:1px solid transparent;border-radius:9px;font-weight:500;line-height:1.2}
+.finance-picker .fp-month-grid,.finance-picker .fp-year-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.finance-picker .fp-month-grid .fp-cell,.finance-picker .fp-year-grid .fp-cell{min-height:48px;background:#fbf7f4;border-color:#efe3dc}
+.finance-picker .fp-cell.fp-today{border-color:var(--primary-color);color:var(--primary-color);font-weight:650}
+.finance-picker .fp-cell[aria-pressed="true"]{background:var(--primary-color);border-color:var(--primary-color);color:white;font-weight:650}
+.finance-picker button:disabled{opacity:.35;cursor:default}
+.finance-picker .fp-footer{display:flex;justify-content:flex-end;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
+.finance-picker .fp-text{background:transparent;color:var(--primary-color);padding:10px 6px;font-size:13px}
+.finance-picker .fp-footer>.fp-text:first-child{margin-inline-end:auto}
+.finance-picker .fp-primary,.finance-picker .fp-secondary{height:40px;padding:0 13px;font-size:14px}
+.finance-picker .fp-secondary{background:#fff;border:1px solid var(--line);color:#544440}
+.finance-picker .fp-primary{background:var(--primary-color);color:#fff;border:1px solid var(--primary-color)}
+.finance-picker .fp-options{max-height:min(56dvh,440px);overflow:auto;overscroll-behavior:contain;display:grid;gap:4px}
+.finance-picker .fp-option{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:#fff;color:#382821;border:1px solid transparent;border-radius:9px;min-height:44px;padding:10px 12px;font-weight:500;font-size:14px;overflow-wrap:anywhere}
+.finance-picker .fp-option[aria-pressed="true"]{background:#f7efea;color:var(--primary-color);font-weight:650;border-color:#e8d9d0}
+.finance-picker .fp-option-check{font-weight:700;min-width:14px;text-align:center;color:var(--primary-color)}
+.finance-picker .fp-option-group{color:var(--muted);font-size:12px;padding:8px 12px 2px}
+@media(max-width:350px){dialog.finance-picker{padding:16px}.finance-picker .fp-footer{gap:4px}.finance-picker .fp-primary,.finance-picker .fp-secondary{padding-inline:10px}.finance-picker .fp-day-grid{gap:2px}}

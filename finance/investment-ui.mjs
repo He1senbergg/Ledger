@@ -2,6 +2,7 @@ import {createInvestmentCarousel} from './investment-carousel.mjs';
 import {sampleRange,formatAmountAxis,formatPercentAxis} from './chart-metrics.mjs';
 import {paintValuationStatus} from './auto-valuation.mjs';
 import {valuationRows,productNames,productKey,platformName} from './products.mjs';
+import {tradeOptions} from './trade-options.mjs';
 import {createInvestmentEventIndex,eventAction,eventAsset,eventAssetColor,actionNames} from './investment-events.mjs';
 import {portfolio,portfolioBefore,profitHistory,plotProfitHistory,seriesNames,marketNames,marketColors,platformOf,positionKey,round} from './investment-engine.mjs';
 // Keep confirmed endpoints linked without adding hover points, values or axis ticks in gaps.
@@ -70,6 +71,13 @@ export function profitInlineNeighborhood(base,observed,{date,key,unit,from,to,as
  // Keep the three day positions consecutive even when a neighboring bucket's sample is nearby.
  return [...other.filter(r=>r.d<start).map(r=>r.p),...local,...other.filter(r=>r.d>end).map(r=>r.p)];
 }
+// Use the same catalog as the investment editor, not hardcoded lists of
+// an individual ledger's current holdings.
+export function investmentCategoryTypes(market){
+ return [...tradeOptions(null).choices.values()]
+  .filter(asset=>asset.market===market)
+  .map(asset=>({name:productNames[asset.product]||marketNames[market],platforms:asset.platforms.map(platformName)}));
+}
 export function createInvestmentUI(ctx){
  const $=id=>document.getElementById(id),{escape:e}=ctx;const money=(...args)=>ctx.money(...args).replace(/,/g,'');let records=[],asOf='',result=null,selection=null,scrollLatest=true,curveKey='',points=[],busy=false,selectedAsOf=null,lastDefaultEnd='';
  const toggle=$('investmentCardsToggle'),cards=$('investmentCards'),summary=toggle.parentElement;
@@ -126,7 +134,8 @@ export function createInvestmentUI(ctx){
   $('investmentOverall').innerHTML=`<div><span>整体累计收益率</span><strong>${s.roi===null?'—':(s.roi*100).toFixed(2)+'%'}</strong></div><div><span class="lab-help-caption">累计收益<button type="button" class="lab-help-trigger lab-help-inverse" data-lab-help="labHelpOverallProfit" data-lab-help-title="累计收益统计口径" aria-label="累计收益统计口径" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></span><strong class="investment-amount-text">${wrappedAmount(s.profit,true)}</strong></div><div><span class="lab-help-caption">累计买入本金<button type="button" class="lab-help-trigger lab-help-inverse" data-lab-help="labHelpCapital" data-lab-help-title="成本本金怎么维护？" aria-label="成本本金怎么维护？说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></span><strong class="investment-amount-text">${wrappedAmount(s.buys)}</strong></div><div><span>当前持仓估值</span><strong class="investment-amount-text">${wrappedAmount(s.value)}</strong></div>`;
   updateCategoryDefault();
   updatePlatformDefault();
-  cards.innerHTML=result.cards.map(c=>`<article class="investment-card"><h3>${c.name}</h3><strong class="investment-amount-text ${c.profit===null?'':c.profit>=0?'cash-in':'cash-out'}">${wrappedAmount(c.profit,true)}</strong><span>累计账面收益</span><dl><dt>累计买入本金</dt><dd>${amount(c.buys)}</dd><dt>卖出到账</dt><dd>${amount(c.sells)}</dd><dt>现金分红</dt><dd>${amount(c.distributed)}</dd><dt>当前持仓估值</dt><dd>${amount(c.value)}</dd><dt>占总资产</dt><dd>${share(c.value)}</dd><dt>剩余成本本金</dt><dd>${c.cost===null?'待补卖出本金':amount(c.cost)}</dd><dt>累计收益率</dt><dd>${c.roi===null?'—':(c.roi*100).toFixed(2)+'%'}</dd></dl><button type="button" class="secondary" data-quick-market="${c.asset}">＋ 记录${c.name}</button></article>`).join('');
+  const categoryHelp=c=>`<div id="investmentCategoryHelp-${c.asset}" class="lab-help-source" hidden><dl class="investment-help-types">${investmentCategoryTypes(c.asset).map(type=>`<dt>${e(type.name)}</dt><dd>${type.platforms.map(e).join(' · ')}</dd>`).join('')}</dl><p>以上为账本支持的标的与平台，具体持仓和收益见下方。</p><p class="investment-help-gesture">窄屏下快速连点分类卡片三次（避开按钮），可切换纵向排列与横向滑动。</p></div>`;
+  cards.innerHTML=result.cards.map(c=>`<article class="investment-card"><h3 class="investment-card-heading"><span class="investment-card-title">${c.name}</span><button type="button" class="lab-help-trigger" data-lab-help="investmentCategoryHelp-${c.asset}" data-lab-help-title="${c.name} · 标的与平台" aria-label="${c.name}标的与平台说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></h3><strong class="investment-amount-text ${c.profit===null?'':c.profit>=0?'cash-in':'cash-out'}">${wrappedAmount(c.profit,true)}</strong><span>累计账面收益</span><dl><dt>累计买入本金</dt><dd>${amount(c.buys)}</dd><dt>卖出到账</dt><dd>${amount(c.sells)}</dd><dt>现金分红</dt><dd>${amount(c.distributed)}</dd><dt>当前持仓估值</dt><dd>${amount(c.value)}</dd><dt>占总资产</dt><dd>${share(c.value)}</dd><dt>剩余成本本金</dt><dd>${c.cost===null?'待补卖出本金':amount(c.cost)}</dd><dt>累计收益率</dt><dd>${c.roi===null?'—':(c.roi*100).toFixed(2)+'%'}</dd></dl><button type="button" class="secondary" data-quick-market="${c.asset}">＋ 记录${c.name}</button>${categoryHelp(c)}</article>`).join('');
   categoryCarousel.refresh();
   $('investmentUnallocated').hidden=!result.unallocated;$('investmentUnallocated').textContent=`股票合计 ${money(result.unallocated)}：部分持仓缺少A股/美股拆分，仍完整计入整体。分项收益暂不完整；请更新平台拆分估值。`;
   const defaults=[['cn','博时'],['us','博时'],['us','支付宝'],['us','微众'],['bond','支付宝'],['gold','中行']],map=new Map(result.positions.map(p=>[p.key,p]));for(const [market,platform]of defaults)if(!map.has(positionKey(market,platform)))map.set(positionKey(market,platform),{market,platform,key:positionKey(market,platform),value:null,buys:0,sells:0,distributed:0,profit:null,lastValuation:null});
