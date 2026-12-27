@@ -129,3 +129,10 @@ dialog{width:min(560px,94vw);max-height:90vh;border:1px solid #cbdadd;border-rad
   .time-record-options .check { gap: 6px; font-size: .8rem; }
   #otherOpen, #dataOpen { padding-inline: 7px; font-size: .8rem; }
 }
+
+.time-brand{gap:11px}
+.time-brand img{width:40px;height:40px;flex:none;object-fit:contain}
+.time-brand strong{display:block;color:inherit;font:700 20px/1.15 "Times New Roman",Georgia,serif;letter-spacing:0}
+.time-brand small{display:block;margin-top:3px;color:#5b7077;font:400 11px/1.5 system-ui,"Microsoft YaHei",sans-serif;letter-spacing:1px}
+@media(min-width:761px) and (max-width:1100px){.time-brand{gap:8px}.time-brand img{width:32px;height:32px}.time-brand strong{font-size:17px}}
+@media(max-width:760px){.time-brand{gap:8px}.time-brand img{width:32px;height:32px}.time-brand strong{font-size:18px}}
