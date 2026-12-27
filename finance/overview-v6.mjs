@@ -287,7 +287,7 @@ export function createOverviewV6({$,money,escape,table}){
  createMonthlyList();
  return {render(records,currency,{allCurrency=false,latest=false,missing=0}={}){
   current={records,currency,allCurrency};
-  $('overviewCurrencyNote').textContent=allCurrency?(missing?'有 '+missing+' 笔外币流水缺少历史汇率，暂不显示不完整的人民币汇总。':'全部币种按实际购汇／手工汇率或交易当日公开参考汇率折合人民币 CNY。每月图保留完整历史。'):'当前统计币种：'+currency;
+  $('overviewCurrencyNote').textContent=allCurrency?(missing?'有 '+missing+' 笔外币流水缺少历史汇率，暂不显示不完整的人民币汇总。':'全部币种按实际购汇／手工汇率或交易日或此前最近归档发布日的参考汇率（归档不可用时为公开备选）折合人民币 CNY。每月图保留完整历史。'):'当前统计币种：'+currency;
   for(const type of Object.keys(config))renderChart(type,{latest});
   monthData=bucketOverview(records,currency,'month','all',false);
   renderTable();

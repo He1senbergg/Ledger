@@ -462,10 +462,11 @@ export function createInvestmentUI(ctx){
    const bot=estimate?.applied?.find(check),manual=[...(estimate?.rowManualApplied||[]),...(estimate?.manualApplied||[])].find(check);
    const confirmed=(match||previous)?.lastValuation===date;
    const raws=report?.positions?.filter(x=>x.platform===row.platform&&x.product===product)||[];
-   const failed=Boolean(bot?.failedCodes?.length||raws.some(x=>x.status==='failed')||(raws.length&&!bot&&!confirmed&&!manual));
+   const failed=Boolean(bot?.failedCodes?.length||raws.some(x=>x.status==='failed'));
+   const reconcile=estimate?.reconciliation?.find(check), needs=Boolean(raws.length&&!bot&&!confirmed&&!manual);
    const stale=raws.length>0&&raws.every(x=>x.status==='stale');
    const locked=partial&&Number.isFinite(latest)&&Boolean(manual||confirmed||(bot&&!failed));
-   const sourceLabel=manual||confirmed?'手动已记录':failed?'更新失败 · 待手填':bot?`${stale?'已核对，沿用':'更新成功'} · 净值 ${bot.navDates.join('、')}`:row.platform==='微众'?'微众手填':'未更新';
+   const sourceLabel=manual||confirmed?'手动已记录':failed?'抓取失败 · 待手填':needs?'待核对 · '+(reconcile?.reason||'估值尚未采纳'):bot?`${stale?'已核对，沿用':'更新成功'} · 净值 ${bot.navDates.join('、')}`:row.platform==='微众'?'微众手填':'未更新';
    return {...row,value:partial?(locked?latest:''):(value??''),latest,locked,sourceLabel,...(row.market==='us'&&opening?{principal:match?.principal??match?.cost??''}:{})};
   });
   const field=(label,key,val)=>`<input type="number" data-${key} aria-label="${label}" min="0" step="0.01" inputmode="decimal" required value="${e(val)}" placeholder="无持仓填 0">`;

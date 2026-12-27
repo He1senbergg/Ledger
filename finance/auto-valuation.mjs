@@ -60,11 +60,12 @@ export function readRowValuations(meta) {
 }
 // A view projection, never a synthetic valuation transaction or a mutation of account data.
 export function applyAutoValuation(base,balances,input,{date,today,changed=()=>false,manualRows=[]}) {
- const none={portfolio:base,balances,applied:[],rowManualApplied:[]}, report=readAutoValuation(input);
- if(base.unallocated||!base.productStart||date>today)return none;
+ const none={portfolio:base,balances,applied:[],reconciliation:[],rowManualApplied:[]}, report=readAutoValuation(input);
+ if(date>today)return none;
  const by=new Map();
  for(const row of (report&&report.asOf<=date?report.positions:[])){const k=key(row.platform,row.product);if(!by.has(k))by.set(k,[]);by.get(k).push(row);}
- const productDelta=new Map(),posDelta=new Map(),marketDelta=new Map(),applied=[];
+ if(base.unallocated||!base.productStart)return {...none,reconciliation:[...by.values()].map(rs=>({platform:rs[0].platform,product:rs[0].product,asOf:report.asOf,reason:base.unallocated?'尚有未拆分持仓，需核对':'尚无可核对的平台拆分估值'}))};
+ const productDelta=new Map(),posDelta=new Map(),marketDelta=new Map(),applied=[],reconciliation=[];
  const rowManualApplied=[];
  const acct=(a,bond)=>a.currency==='CNY'&&(bond?a.account==='国债余额':['理财余额','投资余额'].includes(a.account));
  for(const [k,rs] of by) {
@@ -72,11 +73,16 @@ export function applyAutoValuation(base,balances,input,{date,today,changed=()=>f
    const pos=base.positions.find(x=>x.key===pk), target=bond?pos:base.productPositions.find(x=>x.platform===platform&&x.product===product);
    const card=base.cards.find(x=>x.asset===market), group=base.groups.find(x=>x.asset===(bond?'bond':'fund'));
    const accounts=balances.filter(x=>acct(x,bond)), account=accounts[0];
-   if(!target||!pos||!card||!group||accounts.length!==1||![target.value,pos.value,card.value,group.value,account.amount].every(isAmount)||
-      cents(account.amount)!==cents(group.value)||!isDate(target.lastValuation)||report.asOf<=target.lastValuation||
-      changed(platform,market,product,report.holdingsAsOf)||!isAmount(target.cost)||target.cost!==target.buys||target.sells!==0||
-      rs.some(x=>!['ok','stale','failed','manual'].includes(x.status)||!isAmount(x.value)||!isAmount(x.principal)||!isDate(x.navDate)||x.navDate>report.asOf)||
-      rs.reduce((n,x)=>n+cents(x.principal),0)!==cents(target.cost))continue;
+   let reason='';
+   if(target?.lastValuation>=report.asOf)continue;
+   if(!target||!pos||!card||!group||accounts.length!==1||![target.value,pos.value,card.value,group.value,account.amount].every(isAmount))reason='缺少可核对的持仓或账户';
+   else if(cents(account.amount)!==cents(group.value))reason='账户总额与持仓不一致';
+   else if(!isDate(target.lastValuation))reason='缺少历史估值日';
+   else if(changed(platform,market,product,report.holdingsAsOf))reason='近期交易后需核对份额';
+   else if(!isAmount(target.cost)||target.cost!==target.buys||target.sells!==0)reason='本金或卖出记录需核对';
+   else if(rs.some(x=>!['ok','stale','failed','manual'].includes(x.status)||!isAmount(x.value)||!isAmount(x.principal)||!isDate(x.navDate)||x.navDate>report.asOf))reason='日报数值或日期无效';
+   else if(rs.reduce((n,x)=>n+cents(x.principal),0)!==cents(target.cost))reason='日报本金与账本不一致';
+   if(reason){reconciliation.push({platform,product,asOf:report.asOf,reason});continue;}
    const d=rs.reduce((n,x)=>n+cents(x.value),0)-cents(target.value);
    movement(posDelta,pk,d);movement(marketDelta,market,d);
    if(!bond)movement(productDelta,k,d);
@@ -98,7 +104,7 @@ export function applyAutoValuation(base,balances,input,{date,today,changed=()=>f
    if(!bond)movement(productDelta,k,d);
    rowManualApplied.push(x);
  }
- if(!applied.length&&!rowManualApplied.length)return none;
+ if(!applied.length&&!rowManualApplied.length)return {...none,reconciliation};
  const stocks=(marketDelta.get('cn')||0)+(marketDelta.get('us')||0),bonds=marketDelta.get('bond')||0;
  const portfolio={...base,
    positions:base.positions.map(x=>move(x,posDelta.get(x.key))),
@@ -108,7 +114,7 @@ export function applyAutoValuation(base,balances,input,{date,today,changed=()=>f
    overall:move(base.overall,stocks+bonds),productProfits:{...base.productProfits}};
  for(const p of ['lowVol','sp500','nasdaq100']) if(Number.isFinite(base.productProfits[p]))portfolio.productProfits[p]=money(base.productProfits[p],
   base.productPositions.filter(x=>x.product===p).reduce((n,x)=>n+(productDelta.get(key(x.platform,x.product))||0),0));
- return {portfolio,balances:balances.map(x=>{const d=acct(x,false)?stocks:acct(x,true)?bonds:0;return d?{...x,amount:money(x.amount,d)}:x;}),applied,rowManualApplied};
+ return {portfolio,balances:balances.map(x=>{const d=acct(x,false)?stocks:acct(x,true)?bonds:0;return d?{...x,amount:money(x.amount,d)}:x;}),applied,reconciliation,rowManualApplied};
 }
 
 export function valuationStatus(input,{today,readError=false,localMode=false}={}) {

@@ -25,3 +25,9 @@
 .flab-compare dt{color:var(--muted);font-size:.82rem}
 .flab-compare dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;font-weight:650}
 @media(max-width:420px){.flab-tool-grid{grid-template-columns:1fr}.flab-tools summary small{font-size:.75rem}}
+
+@media (prefers-color-scheme: dark) {
+ .flab-tools details,.flab-tools input:not([type=checkbox]),.flab-tools select,.flab-compare div{background:var(--night-field);color:var(--night-text);border-color:var(--line)}
+ .flab-tools .flab-link{color:var(--night-accent)}
+ .flab-tools .flab-error{color:var(--night-up)}
+}

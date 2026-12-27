@@ -62,7 +62,7 @@ export function refundCandidates(records,refund,{query='',selected=[],limit=80,i
  const matches=eligible.filter(r=>{
   const hay=[r.date,r.category,r.description,r.account,r.amount].join(' ').toLowerCase();
   return words.every(q=>hay.includes(q));
- }).sort((a,b)=>(includeLater?Math.abs(Date.parse(a.date)-Date.parse(refund.date))-Math.abs(Date.parse(b.date)-Date.parse(refund.date)):0)||compareLedgerRows(a,b));
+ }).sort(compareLedgerRows);
  const selectedRows=ids.map(id=>eligible.find(r=>r.id===id)).filter(Boolean);
  const visible=matches.slice(0,limit);
  const rows=[...selectedRows.filter(r=>!visible.some(v=>v.id===r.id)),...visible].sort(compareLedgerRows);

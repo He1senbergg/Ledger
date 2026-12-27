@@ -681,28 +681,28 @@ dialog.finance-picker::backdrop{background:#38282155;backdrop-filter:none}
  #sidebar .nav:not(.active):hover{background:#eadbd6}
 }
 /* Optional refund association: individual checkboxes work with touch and mouse. */
-#refundLinkFields{min-width:0}
-#refundLinkFields>summary{cursor:pointer;font-weight:600}
+:is(#refundLinkFields,#fxPurchaseFields){min-width:0}
+:is(#refundLinkFields,#fxPurchaseFields)>summary{cursor:pointer;font-weight:600}
 .refund-picker-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
 .refund-picker-heading>span{font-size:13px;font-weight:600}
-#refundClear{padding:6px 10px;font-size:12px}
-#refundOriginal{max-height:min(320px,40vh);overflow-y:auto;border:1px solid var(--line);border-radius:8px;overscroll-behavior:contain}
-#refundOriginal .refund-candidate{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;margin:0;padding:10px 9px;border-bottom:1px solid var(--line);font-size:13px;font-weight:400;cursor:pointer}
-#refundOriginal .refund-candidate:last-child{border-bottom:0}
+:is(#refundClear,#fxPurchaseClear){padding:6px 10px;font-size:12px}
+:is(#refundOriginal,#fxPurchaseList){max-height:min(320px,40vh);overflow-y:auto;border:1px solid var(--line);border-radius:8px;overscroll-behavior:contain}
+:is(#refundOriginal,#fxPurchaseList) .refund-candidate{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;margin:0;padding:10px 9px;border-bottom:1px solid var(--line);font-size:13px;font-weight:400;cursor:pointer}
+:is(#refundOriginal,#fxPurchaseList) .refund-candidate:last-child{border-bottom:0}
 .refund-candidate input{margin:0;width:16px;height:16px;accent-color:var(--primary-color)}
 .refund-candidate-body{min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
 .refund-candidate-title{font-weight:600}
 .refund-candidate-body small{font-size:11px;color:var(--muted)}
 .refund-candidate>strong{font-size:13px;overflow-wrap:anywhere;text-align:right;max-width:22vw}
-#refundOriginal .refund-linked{background:#e8f4ec;color:#237653}
+:is(#refundOriginal,#fxPurchaseList) .refund-linked{background:#e8f4ec;color:#237653}
 .refund-linked .refund-linked-note{color:#237653;font-weight:600}
-#refundOriginal .refund-invalid{color:#a5362b}
+:is(#refundOriginal,#fxPurchaseList) .refund-invalid{color:#a5362b}
 .refund-empty{padding:8px 10px}
 @media(prefers-color-scheme:dark){
- #refundOriginal .refund-linked{background:#18352b;color:#80d2a4}
+ :is(#refundOriginal,#fxPurchaseList) .refund-linked{background:#18352b;color:#80d2a4}
  .refund-linked .refund-linked-note{color:#80d2a4}
 }
-@media(max-width:760px){#refundOriginal .refund-candidate{gap:6px;padding:9px 7px}.refund-candidate>strong{max-width:27vw}}
+@media(max-width:760px){:is(#refundOriginal,#fxPurchaseList) .refund-candidate{gap:6px;padding:9px 7px}.refund-candidate>strong{max-width:27vw}}
 
 /* Keep the title and close control mounted at the top of every modal.
    Move existing top and bottom heading spacing into the opaque sticky header. */
@@ -740,3 +740,77 @@ dialog:modal{overscroll-behavior:contain}
 
 /* The linked-refund filter is a peer of the batch button, including when active. */
 #linkedRefundsOnly.primary{border:1px solid var(--primary-color)}
+
+/* Finance's warm, high-contrast night palette. Keep the written ledger and
+   investment red/green conventions; avoid WebView automatic color inversion. */
+@media (prefers-color-scheme: dark) {
+ :root{
+  color-scheme:dark;
+  color:#f2e7e1;background:#191615;
+  --primary-color:#a34b3c;
+  --muted:#c0ada4;--line:#57443d;--red:#f0a08d;--accent:#fff1df;
+  --night-panel:#26201e;--night-field:#302724;--night-subtle:#352a26;
+  --night-text:#f2e7e1;--night-accent:#f0a08d;--night-up:#ff9b94;--night-down:#83dbab;
+ }
+ aside{background:#211b19;border-color:var(--line)}
+ .brand small,.nav:not(.active),.aside-foot,.aside-foot small,.eyebrow,.month-label,.metrics span,.metrics small,.row-note,.row-account,.row-arrow,.empty,.muted,.icon-button,.currency-card small,.currency-card:first-child small,.account-share,.milestone span,.milestone small,.investment-card>span,.investment-event small,.category-stat-head small,.tag-manager-row small,.platform-position small,.split-value small,.project-metrics article:nth-child(3) span{color:var(--muted)}
+ .nav.active,.primary,.converted-card,#investmentOverall{background:var(--primary-color);color:#fff}
+ .primary:hover{background:#853c30}
+ input,select,textarea,.secondary{background:var(--night-field);color:var(--night-text);border-color:var(--line)}
+ input:focus,select:focus,textarea:focus{outline-color:var(--night-accent);border-color:var(--night-accent)}
+ input::placeholder,textarea::placeholder{color:#b7a59d;opacity:1}
+ :is(input,textarea):disabled{color:var(--muted)}
+ button:focus-visible,a:focus-visible{outline-color:var(--night-accent)}
+ .metrics article,.rows,.panel,.project-metrics article:nth-child(3),.review-record,.daily-axis{background:var(--night-panel);color:var(--night-text)}
+ .day-heading,.row-icon,.badge,.account-card,.currency-card,.currency-card:first-child,.project-card,.chart-detail,.record-tags i,.category-track,#profitSummary .profit-stat,#profitSummary .profit-stat-main,#profitDetail,#dailyDetail,#chartDetail,#investmentDetail,#balanceTrendDetail{background:var(--night-subtle);color:var(--night-text)}
+ .row:hover,button.category-stat:hover,.chart-col.selected-month{background:#49322d}
+ .day-heading,.badge,.record-tags i,.row-icon{color:#dec0b3}
+ .currency-cny,#ledgerView>.metrics .currency-metric-line>span,#ledgerView>.metrics .currency-metric-line small,.amount.kind-investment,.row-icon.kind-investment,.investment-card-dots,.investment-legend span:first-child,.chart-legend span:nth-child(3){color:var(--night-text)}
+ .text-link,#sidebarToggle,.profit-record summary,#profitFilters>summary,#dailyFilters>summary,.profit-rate-chip,:is(#profitMetric,.daily-statistics .daily-modes) button,.finance-picker .fp-text{color:var(--night-accent)}
+ .notice,.issue,.review-count,.project-review,.review-guide span,.review-reason,.needs-review{background:#3a2d18;color:#f6d69b;border-color:#96733d}
+ .project-review h3,.review-guide,.review-reason,.review-count{color:#f6d69b}
+ .danger,.auto-nav-failed{background:#3c2220;color:var(--night-up);border-color:#a35b52}
+ .review-complete,.auto-nav-ok,#splitEditor .valuation-editline input[readonly]{background:#20382c;color:#b1ebc9;border-color:#55735e}
+ .review-complete h3,.review-complete-details>summary{color:#b1ebc9}
+ .auto-nav-status:not(.auto-nav-ok):not(.auto-nav-failed){background:#28313c;color:#d9e6f4;border-color:#58677a}
+ .row-icon.kind-income{background:#20382c}
+ .row-icon.kind-expense{background:#3c2220}
+ .row-icon.kind-transfer{background:#25364d}
+ .row-icon.kind-balance{background:#392e47}
+ .amount.income,.amount.kind-income,.row-icon.kind-income,.cash-in,.project-flow-in,.daily-legend span:last-child{color:var(--night-down)}
+ .amount.expense,.amount.kind-expense,.row-icon.kind-expense,.cash-out,.project-flow-out,.daily-legend span:first-child,#tradeError,#splitError,#bulkError,#tagError,:is(#refundOriginal,#fxPurchaseList) .refund-invalid{color:var(--night-up)}
+ /* The mainland investment display is intentionally the reverse of cash flows. */
+ #investmentsView .cash-in{color:var(--night-up)}
+ #investmentsView .cash-out{color:var(--night-down)}
+ .amount.kind-transfer,.row-icon.kind-transfer{color:#a7cdff}
+ .amount.kind-balance,.row-icon.kind-balance,.investment-legend span:nth-child(2){color:#d4b8ff}
+ .amount.kind-legacy{color:#b8cdbb}
+ .chart-legend span:nth-child(1),.chart-legend span:nth-child(2){color:#eda58e}
+ th{color:var(--muted)}
+ .row,.platform-position,.investment-event,.tag-manager-row,.project-card,.account-line,.badge,th,td,.metric-row{border-color:var(--line)}
+ #profitChoices button,#dailyChoices button,#sidebarToggle{background:var(--night-field);border-color:var(--line);color:var(--night-text)}
+ #profitChoices button[aria-pressed="true"],#dailyChoices button[aria-pressed="true"]{background:#49322d;color:var(--night-text);border-color:var(--night-accent)}
+ :is(#profitMetric,.daily-statistics .daily-modes){background:var(--night-field)}
+ dialog,dialog.finance-picker{background:var(--night-panel);color:var(--night-text);border-color:var(--line)}
+ dialog:not(.finance-picker) .dialog-head,.finance-picker .fp-head{background:var(--night-panel);color:var(--night-text)}
+ dialog::backdrop,dialog.finance-picker::backdrop{background:#080605b3}
+ .finance-picker .fp-close,.finance-picker .fp-weekdays,.finance-picker .fp-option-group{color:var(--muted)}
+ .finance-picker .fp-period,.finance-picker .fp-cell,.finance-picker .fp-option,.finance-picker .fp-secondary,.finance-picker .fp-nav-btn,.finance-picker .fp-month-grid .fp-cell,.finance-picker .fp-year-grid .fp-cell{background:var(--night-field);color:var(--night-text);border-color:var(--line)}
+ .finance-picker .fp-option[aria-pressed="true"],.finance-picker .fp-cell.fp-today{background:#49322d;color:var(--night-accent);border-color:var(--night-accent)}
+ .finance-picker .fp-cell[aria-pressed="true"],.finance-picker .fp-primary{background:var(--primary-color);color:#fff;border-color:var(--primary-color)}
+ .finance-picker .fp-option-check{color:var(--night-accent)}
+ :is(#refundOriginal,#fxPurchaseList) .refund-linked,.refund-linked .refund-linked-note{color:#a7e6bf}
+ .pie-name,.pie-money,.lab-overview-line text,.overview-month-plot .lab-overview-line text{fill:var(--night-text)}
+ :is(#profitChart,#dailyChart,#balanceTrend) svg text[fill="#826e69"]{fill:var(--muted)}
+ :is(#profitChart,#dailyChart,#balanceTrend,.lab-overview-line) svg line[stroke="#e6ddda"],:is(#profitChart,#dailyChart,#balanceTrend,.lab-overview-line) svg line[stroke="#e7dbd3"]{stroke:var(--line)}
+ #balanceTrend svg [stroke="#98594c"]{stroke:#eda58e}
+ #profitChart [data-profit-drawdown-range] text{fill:var(--night-up);stroke:var(--night-panel)}
+ button.lab-help-trigger:hover{background:var(--night-subtle);color:var(--night-accent)}
+ button.lab-help-inverse:hover{color:#fff}
+ .month-heading{background:var(--night-subtle);color:var(--night-text)}
+ .batch-selectable.bulk-selected,#sidebar .nav:not(.active):hover{background:#49322d}
+ .row-icon.kind-investment{background:#35312e}
+ .review-done{background:#20382c;color:#b1ebc9}
+ .chart-bar.investment,.chart-bar.investment.fund{background:#a68e7d}
+
+}
