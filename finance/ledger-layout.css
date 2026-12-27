@@ -43,7 +43,7 @@
  #ledgerView .list-heading{padding-bottom:2px}
  #ledgerView .row{min-height:50px}
  .day-heading .lab-day-sum{font-size:.69rem}
- #labWorkDialog{padding:10px}
+ #labWorkDialog{--modal-pad-x:10px;--modal-pad-top:10px;padding:0 10px 10px}
  #labFilters .toolbar .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:100%}
  #labFilters .month-range-fields{grid-column:1/-1}
  /* Give the arrow a small, fixed gutter rather than relying on the OS select arrow. */

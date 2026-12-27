@@ -7,7 +7,24 @@
   let returningTo = null;
   let modals = [];
 
+  let backgroundPosition = null;
+  const root = document.documentElement;
+
+  function lockBackground() {
+    if (modals.length && !backgroundPosition) {
+      backgroundPosition = { x: scrollX, y: scrollY };
+      root.classList.toggle('finance-modal-gutter', innerWidth > root.clientWidth);
+      root.classList.add('finance-modal-locked');
+    } else if (!modals.length && backgroundPosition) {
+      const {x, y} = backgroundPosition;
+      backgroundPosition = null;
+      root.classList.remove('finance-modal-locked', 'finance-modal-gutter');
+      if (scrollX !== x || scrollY !== y) scrollTo({left: x, top: y, behavior: 'instant'});
+    }
+  }
+
   function alignHistory() {
+    lockBackground();
     if (returningTo !== null) return;
     if (depth > modals.length) {
       returningTo = modals.length;

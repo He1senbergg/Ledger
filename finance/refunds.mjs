@@ -3,56 +3,95 @@ import {tagsOf} from './finance.mjs';
 const cents=n=>Math.round(n*100);
 export const isRefundInflow=r=>!!r&&!r.deleted&&!r.transferGroup&&!r.provident&&!r.investment&&['支出','其它','其他','收入'].includes(r.kind)&&Number.isFinite(r.amount)&&cents(r.amount)<0;
 export const isOriginalExpense=r=>!!r&&!r.deleted&&!r.transferGroup&&!r.provident&&!r.investment&&r.kind==='支出'&&Number.isFinite(r.amount)&&cents(r.amount)>0;
+// Existing one-to-one records use refundOf. The optional array adds multi-link
+// support without changing the ledger schema or making older records unreadable.
+export function refundTargetIds(r){
+ return Array.isArray(r?.refundOfIds)?r.refundOfIds:r?.refundOf?[r.refundOf]:[];
+}
 export function canLinkRefund(refund,original){
  return isRefundInflow(refund)&&isOriginalExpense(original)&&refund.id!==original.id&&refund.currency===original.currency&&original.date<=refund.date;
 }
-// Links are validated against the original currency and full live ledger, never
-// a filtered interval or currency-converted copy. Invalid/orphaned links fall
-// back to their original cash-flow classification instead of hiding money.
+// Largest-remainder allocation in cents, in selection order for equal remainders.
+// BigInt avoids multiplication overflow for large but valid ledger amounts.
+export function splitRefundCents(total,weights){
+ const w=weights.map(n=>BigInt(Math.max(0,n)));
+ const sum=w.reduce((a,b)=>a+b,0n);
+ if(!sum||!total)return w.map(()=>0);
+ const t=BigInt(total),parts=w.map((n,i)=>({i,amount:t*n/sum,remainder:t*n%sum}));
+ let left=t-parts.reduce((a,p)=>a+p.amount,0n);
+ for(const p of [...parts].sort((a,b)=>a.remainder===b.remainder?a.i-b.i:a.remainder>b.remainder?-1:1)){
+  if(!left)break;p.amount++;left--;
+ }
+ return parts.map(p=>Number(p.amount));
+}
+const compareRefunds=(a,b)=>a.date.localeCompare(b.date)||(a.orderAt||a.updatedAt||'').localeCompare(b.orderAt||b.updatedAt||'')||a.id.localeCompare(b.id);
+// Allocate chronologically to the still-unrecovered principal. A later receipt
+// may link to an exhausted original: it remains associated, but excess is real
+// income at the actual receipt date, not negative spending in an earlier month.
 export function refundLinks(records){
  const byId=new Map(records.filter(r=>!r.deleted).map(r=>[r.id,r]));
- const groups=new Map(),links=new Map(),invalid=new Set();
- for(const r of byId.values()){
-  if(!r.refundOf)continue;
-  const target=byId.get(r.refundOf);
-  if(!canLinkRefund(r,target)){invalid.add(r.id);continue;}
-  const group=groups.get(target.id)||{target,rows:[],total:0};
-  group.rows.push(r);group.total-=cents(r.amount);groups.set(target.id,group);
- }
- for(const {target,rows,total} of groups.values()){
-  if(total>cents(target.amount)){for(const r of rows)invalid.add(r.id);continue;}
-  for(const r of rows)links.set(r.id,target);
+ const links=new Map(),invalid=new Set(),used=new Map();
+ for(const r of [...byId.values()].filter(r=>refundTargetIds(r).length).sort(compareRefunds)){
+  const ids=refundTargetIds(r),targets=ids.map(id=>byId.get(id));
+  if(new Set(ids).size!==ids.length||targets.some(t=>!canLinkRefund(r,t))){invalid.add(r.id);continue;}
+  const refundCents=-cents(r.amount);
+  const remaining=targets.map(t=>Math.max(0,cents(t.amount)-(used.get(t.id)||0)));
+  const applied=Math.min(refundCents,remaining.reduce((n,x)=>n+x,0));
+  const parts=splitRefundCents(applied,remaining);
+  const allocations=targets.map((target,i)=>({target,cents:parts[i]}));
+  for(const a of allocations)used.set(a.target.id,(used.get(a.target.id)||0)+a.cents);
+  links.set(r.id,{targets,allocations,refundCents,excessCents:refundCents-applied});
  }
  return {links,invalid};
 }
-export function refundCandidates(records,refund,{query='',selected='',limit=80}={}){
- const spent=new Map();
- for(const r of records)if(r.id!==refund.id&&r.refundOf&&isRefundInflow(r))spent.set(r.refundOf,(spent.get(r.refundOf)||0)-cents(r.amount));
- const q=query.trim().toLowerCase();
- const eligible=records.filter(r=>canLinkRefund(refund,r)&&cents(r.amount)-(spent.get(r.id)||0)>=-cents(refund.amount));
- const matches=eligible.filter(r=>!q||[r.date,r.category,r.description,r.account,r.amount].join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date)||b.amount-a.amount);
- const rows=matches.slice(0,limit);
- const current=eligible.find(r=>r.id===selected);
- if(current&&!rows.some(r=>r.id===selected))rows.unshift(current);
- return {rows,total:matches.length};
+export function refundCandidates(records,refund,{query='',selected=[],limit=80}={}){
+ const ids=typeof selected==='string'?(selected?[selected]:[]):[...selected];
+ const linkedCounts=new Map();
+ for(const r of records){
+  if(r.id===refund.id||!isRefundInflow(r))continue;
+  for(const id of new Set(refundTargetIds(r)))linkedCounts.set(id,(linkedCounts.get(id)||0)+1);
+ }
+ const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const eligible=records.filter(r=>canLinkRefund(refund,r));
+ const matches=eligible.filter(r=>{
+  const hay=[r.date,r.category,r.description,r.account,r.amount].join(' ').toLowerCase();
+  return words.every(q=>hay.includes(q));
+ }).sort((a,b)=>b.date.localeCompare(a.date)||b.amount-a.amount||a.id.localeCompare(b.id));
+ const selectedRows=ids.map(id=>eligible.find(r=>r.id===id)).filter(Boolean);
+ const visible=matches.slice(0,limit);
+ const rows=[...selectedRows.filter(r=>!visible.some(v=>v.id===r.id)),...visible];
+ return {rows,total:matches.length,linkedCounts,invalidSelected:ids.filter(id=>!selectedRows.some(r=>r.id===id))};
 }
-// Reject new invalid links and edits/deletions that would break an existing
-// valid link. Imported/concurrent orphan links can be cleared or repaired.
+// Refuse genuinely broken links, not multiple receipts or overpayment.
+// An edit/deletion that would invalidate an existing target must be resolved.
 export function validateRefundChange(records,record){
  const before=refundLinks(records);
  const next=records.filter(r=>r.id!==record.id).concat(record);
  const after=refundLinks(next);
- if(!record.deleted&&record.refundOf&&!after.links.has(record.id))throw Error('原支出已失效、币种或日期不符，或累计退款超过原支出；请重新选择或取消关联。');
- for(const [id,target] of before.links)if(target.id===record.id&&!after.links.has(id))throw Error('这笔支出已有退款关联，请先取消或调整相关退款。');
+ if(!record.deleted&&refundTargetIds(record).length&&!after.links.has(record.id))throw Error('原支出已失效、币种或日期不符；请重新选择或取消关联。');
+ for(const [id,link] of before.links)if(link.targets.some(t=>t.id===record.id)&&!after.links.has(id))throw Error('这笔支出已有退款关联，请先取消或调整相关退款。');
  return record;
 }
-// Only the statistical view is projected. Cash records, account balances,
-// actual transaction dates, investment events and project links stay intact.
+// Only the statistical view is projected. Split the receipt, never duplicate it;
+// converted records preserve the actual receipt-day exchange rate and cent total.
 export function refundOverviewRecords(records,meta={},resolution=refundLinks(records)){
  if(!resolution.links.size)return records;
- return records.map(r=>{
-  const target=resolution.links.get(r.id);
-  if(!target)return r;
-  return {...r,kind:'支出',date:target.date,tags:tagsOf(target,meta),tagSource:{method:'manual'},_refundActualDate:r.date,_refundOriginalId:target.id};
+ return records.flatMap(r=>{
+  const link=resolution.links.get(r.id);
+  if(!link)return [r];
+  const applied=link.allocations.filter(a=>a.cents>0);
+  const weights=[...applied.map(a=>a.cents),...(link.excessCents?[link.excessCents]:[])];
+  const converted=splitRefundCents(-cents(r.amount),weights);
+  const multiple=weights.length>1;
+  const slice=(n,i)=>({...r,amount:-converted[i]/100,...(r._overviewOriginal?{_overviewOriginal:{...r._overviewOriginal,amount:-n/100}}:{})});
+  const result=applied.map((a,i)=>({
+   ...slice(a.cents,i),id:multiple?r.id+'#refund:'+i:r.id,kind:'支出',date:a.target.date,
+   tags:tagsOf(a.target,meta),tagSource:{method:'manual'},_refundActualDate:r.date,_refundOriginalId:a.target.id
+  }));
+  if(link.excessCents){
+   result.push({...slice(link.excessCents,applied.length),id:multiple?r.id+'#refund:excess':r.id,
+    kind:r.kind==='支出'?'其它':r.kind,_refundExcess:true});
+  }
+  return result;
  });
 }
