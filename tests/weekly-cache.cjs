@@ -27,7 +27,7 @@ const fs=require('node:fs');
   if(path.endsWith('WeeklyLedger-data'))return r.fulfill({json:{private:true,full_name:'He1senbergg/WeeklyLedger-data',default_branch:'main'}});
   if(path.endsWith('/main'))return r.fulfill({json:{sha:latest.repeat(40)}});
   if(path.endsWith('index.json'))return r.fulfill({json:{reports:[{id,topic:'agent',date:'2026-01-03',title:'Report '+rev,contentRevision:rev}]}});
-  if(path.endsWith('report.md'))return r.fulfill({body:'## Topic\n\nBody '+rev});
+  if(path.endsWith('report.md'))return r.fulfill({body:'# Report '+rev+'\n\n## Topic\n\nBody '+rev+'\n\n'+('Long paragraph. '.repeat(30)+'\n\n').repeat(45)});
   if(path.endsWith('data.json'))return r.fulfill({json:{flow:['Chart '+rev]}});
   if(path.endsWith('biren.json'))return r.fulfill({json:{events:[{label:'Tracker '+rev,date:'2026-01-01',summary:'Event'}]}});
   return r.abort();
@@ -55,6 +55,22 @@ const fs=require('node:fs');
   await p.evaluate(dest=>{location.hash=dest},dest);
   await p.waitForFunction(t=>document.querySelector('#report').textContent.includes(t),label,{timeout:3000});
  }
+ // The duplicate title keeps its old link target without appearing in the TOC.
+ assert.equal(await p.locator('#report h1#section-1').textContent(),'Report a');
+ assert.equal(await p.locator('#toc a[href$="/section-1"]').count(),0);
+ await p.click('#mobile-toc');
+ await p.click('#toc a[href$="/section-2"]');
+ await p.waitForFunction(()=>document.querySelector('#toc a[href$="/section-2"]')?.getAttribute("aria-current")==="location");
+ await p.evaluate(()=>{window.scrollBy(0,420);history.replaceState(null,'',location.pathname+location.hash.replace(/\/section-2$/,''));});
+ await p.waitForFunction(()=>JSON.parse(localStorage.getItem('weeklyledger.reading')||'{}')['agent/2026/W01']?.position?.offset>300);
+ await p.reload();await read();
+ await p.waitForFunction(()=>window.scrollY>350);
+ assert.ok(await p.locator('#mobile-toc').isVisible());
+ await p.locator('.reading-footer button').click();
+ await p.evaluate(()=>{location.hash='#topic/unread'});
+ await p.waitForFunction(()=>document.querySelector('#archive').textContent.includes('没有匹配'));
+ assert.ok((await p.locator('[data-topic=agent]').textContent()).includes('0 未读'));
+ console.log('Resume, anchor preservation, mobile TOC and unread filter OK');
  // The Android card opens the archive directly, without a report hash.
  await p.goto(site);
  await p.waitForSelector('#archive a');

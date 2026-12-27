@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overviewFxRecords} from '../finance/overview-fx.mjs';
+import {overviewFxRecords,historicalRate,historicalBalanceRates} from '../finance/overview-fx.mjs';
 const date='2026-03-01',later='2026-03-02';
 const row=(id,amount,currency='USD',extra={})=>({id,date,amount,currency,kind:'支出',category:'演示',description:'',...extra});
 const purchase=(id,cny,usd,category='购汇')=>[row(id+'c',cny,'CNY',{category,description:id,kind:'-'}),row(id+'u',-usd,'USD',{category,description:id,kind:'-'})];
@@ -18,9 +18,81 @@ test('overview FX documented precedence: explicit record, unique manual project,
  assert.equal(records.find(x=>x.id==='purchase').amount,100);
 });
 test('unidentified purchase, conflicting project rates and missing FX do not falsely supply a cost rate',()=>{
- const records=[...purchase('different',700,100,'充值'),row('a',100),row('missing',100,'USD',{date:'2026-03-03'})];
+ const records=[...purchase('different',700,100,'充值'),row('a',100),row('missing',100,'USD',{date:'2026-03-10'})];
  const result=overviewFxRecords(records,{'project:a':project(['a'],6.1),'project:b':project(['a'],6.2)},reference);
  const a=result.records.find(x=>x.id==='a');
  assert.equal(a.amount,650);assert.equal(a._overviewOriginal.source,'reference');
  assert.deepEqual(result.missing.map(x=>x.id),['missing']);
+});
+
+test('historical rates use the nearest prior date without borrowing future or old outage rates',()=>{
+ const weekend='2026-03-03';
+ assert.deepEqual(historicalRate('USD',weekend,reference),{date:later,rate:6.8});
+ assert.equal(historicalRate('USD','2026-02-28',reference),null);
+ assert.equal(historicalRate('USD','2026-03-10',reference),null);
+ assert.deepEqual(historicalBalanceRates([{currency:'USD'},{currency:'CNY'}],weekend,reference),{rates:{CNY:1,USD:6.8},dates:{USD:later,CNY:weekend}});
+ const x=overviewFxRecords([row('weekend',100,'USD',{date:weekend})],{},reference).records[0];
+ assert.equal(x.amount,680);assert.equal(x._overviewOriginal.rateDate,later);
+});
+
+test('persisted archive uses exact or prior calendar entry, actual source date, and no future rates',async()=>{
+ const {readFxArchive,installFxArchive,archiveRate,historicalRate,overviewFxReference}=await import('../finance/overview-fx.mjs');
+ const values=USD=>({USD,EUR:8,GBP:9,HKD:.9,JPY:.05});
+ const archive={schema:1,base:'CNY',source:'Frankfurter / CFETS',start:'2026-03-06',asOf:'2026-03-09',currencies:['USD','EUR','GBP','HKD','JPY'],rates:{
+  '2026-03-06':{sourceDate:'2026-03-06',values:values(7.1)},
+  '2026-03-07':{sourceDate:'2026-03-06',values:values(7.1)},
+  '2026-03-09':{sourceDate:'2026-03-09',values:values(7.2)},
+ }};
+ try{
+  assert.ok(readFxArchive(archive));
+  assert.deepEqual(archiveRate('USD','2026-03-08',archive),{rate:7.1,date:'2026-03-06',archiveDate:'2026-03-07',referenceType:'archive'});
+  assert.equal(archiveRate('USD','2026-03-05',archive),null);
+  assert.equal(archiveRate('USD','2026-03-27',archive).rate,7.2);
+  assert.equal(readFxArchive({...archive,rates:{...archive.rates,'2026-03-07':{sourceDate:'2026-03-08',values:values(7.1)}}}),null);
+  installFxArchive(archive);
+  assert.equal(historicalRate('USD','2026-03-10',overviewFxReference).rate,7.2);
+  const x=overviewFxRecords([row('archive',100,'USD',{date:'2026-03-08'}),row('actual',100,'USD',{date:'2026-03-08',fxRate:6.5})],{},overviewFxReference);
+  assert.equal(x.records[0].amount,710);assert.equal(x.records[0]._overviewOriginal.rateDate,'2026-03-06');assert.equal(x.records[0]._overviewOriginal.referenceType,'archive');
+  assert.equal(x.records[1].amount,650);assert.deepEqual(x.referenceCounts,{archive:1,fallback:0});
+ }finally{installFxArchive(null);}
+});
+
+test('explicit FX lots allocate newest remaining first, conserve cost, reuse and fall back only for remainder',async()=>{
+ const {fxPurchaseLots,fxPurchaseAllocations,validateFxPurchaseChange}=await import('../finance/overview-fx.mjs');
+ const make=(id,d,cny,usd,category='购汇',description=id)=>[
+  row(id+'c',cny,'CNY',{date:d,category,description,kind:'支出'}),
+  row(id+'u',-usd,'USD',{date:d,category,description,kind:'支出'}),
+ ];
+ const a=make('old','2026-03-01',700,100),b=make('new','2026-03-02',24.48,3.64,'ChatGPT','购汇美元3.64刀');
+ const first=row('first',100,'USD',{date:'2026-03-03',fxPurchaseIds:['oldu','newu'],orderAt:'2026-03-03T08:00:00Z'});
+ const second=row('second',10,'USD',{date:'2026-03-04',fxPurchaseIds:['newu','oldu'],fxRate:6.5});
+ const rows=[...a,...b,second,first];
+ assert.equal(fxPurchaseLots(rows).size,2);
+ const x=fxPurchaseAllocations(rows);
+ assert.deepEqual(x.links.get('first').allocations.map(x=>[x.id,x.foreign]),[['newu',364],['oldu',9636]]);
+ assert.equal(x.links.get('second').allocations[0].foreign,364);assert.equal(x.links.get('second').unallocated,636);
+ assert.equal(x.used.get('oldu'),10000);assert.equal(x.used.get('newu'),364);
+ assert.deepEqual(fxPurchaseAllocations([...rows].reverse()).links,x.links);
+ const y=overviewFxRecords(rows,{},reference).records.find(r=>r.id==='second');
+ assert.equal(y.amount,66.82);assert.equal(y._overviewOriginal.remainderSource,'record');
+ const unlinked=overviewFxRecords([...a,row('unlinked',100,'USD',{date:'2026-03-01'})],{},reference).records.find(r=>r.id==='unlinked');
+ assert.equal(unlinked._overviewOriginal.allocation,undefined);
+ assert.throws(()=>validateFxPurchaseChange(rows,{...a[0],deleted:true}),/失效/);
+ const early={...first,date:'2026-03-01'};assert.throws(()=>validateFxPurchaseChange(rows,early),/日期/);
+ assert.doesNotThrow(()=>validateFxPurchaseChange(rows,{...early,fxPurchaseIncludeLater:true}));
+ assert.throws(()=>validateFxPurchaseChange(rows,{...first,currency:'JPY'}),/币种/);
+ const ambiguous=[...b,{...b[1],id:'copy'}];assert.equal(fxPurchaseLots(ambiguous).size,0);
+ const sameDay=[...a,...b,{...first,id:'priority',orderAt:'2026-03-03T09:00:00Z'},first];
+ assert.equal(fxPurchaseAllocations(sameDay).links.get('priority').unallocated,9636);
+ assert.equal(fxPurchaseAllocations(sameDay).links.get('first').unallocated,0);
+});
+
+test('explicit differing notes pair only a unique matching foreign credit',async()=>{
+ const {fxPurchaseLots}=await import('../finance/overview-fx.mjs');
+ const a=row('debit',3343,'CNY',{category:'美国旅游',description:'购汇500美元',kind:'-'});
+ const b=row('credit',-500,'USD',{category:'美国旅游',description:'500美元转莫奈卡',kind:'-'});
+ assert.equal(fxPurchaseLots([a,b]).get('credit').cost,334300);
+ assert.equal(fxPurchaseLots([a,b,{...b,id:'other'}]).size,0);
+ assert.equal(fxPurchaseLots([a,b,{...a,id:'debit2'}]).size,0);
+ assert.equal(fxPurchaseLots([a,{...b,currency:'JPY'}]).size,0);
 });

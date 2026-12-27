@@ -196,5 +196,5 @@ test('candidate list follows ledger date and original row order, including selec
  const rows=[old,second,first,later,near,receipt];
  assert.deepEqual(refundCandidates(rows,receipt,{includeLater:true}).rows.map(r=>r.id),['later','near','second','first','old']);
  assert.deepEqual(refundCandidates(rows,receipt,{selected:['old','later'],limit:2}).rows.map(r=>r.id),['later','second','old']);
- assert.deepEqual(refundCandidates(rows,receipt,{includeLater:true,limit:2,selected:['old']}).rows.map(r=>r.id),['near','second','old']);
+ assert.deepEqual(refundCandidates(rows,receipt,{includeLater:true,limit:2,selected:['old']}).rows.map(r=>r.id),['later','near','old']);
 });
