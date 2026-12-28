@@ -285,6 +285,38 @@ function createCurrencyCarousel(root){
  return {updated};
 }
 
+const flowName=side=>side==='income'?'收入':'支出';
+const categoryNetLabel=side=>side==='income'?'收入净流出':'退款净流入';
+
+// Both statistical sides use the same projected records used by the totals.
+// This includes uncategorized receipts and the excess of a linked receipt,
+// but never counts the portion already assigned to an original expense.
+export function categoryDetailAttributes(group,result,e){
+ if(!group.entries?.length||!['income','expense'].includes(result.side))return '';
+ const side=result.side;
+ return `type="button" data-${side}-group="${e(group.tag)}" data-${side}-currency="${e(result.scope||result.currency)}" aria-haspopup="dialog" aria-label="${e(group.tag)}，查看 ${group.count} 笔${flowName(side)}流水"`;
+}
+export function categoryDetailData(results,scope,tag,side){
+ const result=results.get(scope);
+ if(!result||result.side!==side)return null;
+ const group=result.groups.find(g=>g.tag===tag);
+ if(!group?.entries?.length)return null;
+ const entries=[...group.entries].sort((a,b)=>b.record.date.localeCompare(a.record.date)||(b.record.orderAt||b.record.updatedAt||'').localeCompare(a.record.orderAt||a.record.updatedAt||''));
+ return {result,group,entries};
+}
+export function categoryDetailRows(category,{escape:e,money},limit=60){
+ const {result,entries}=category,currency=result.currency;
+ return entries.slice(0,limit).map(({record:r,amount})=>{
+  const notes=[
+   r._overviewOriginal?money(Math.abs(r._overviewOriginal.amount),r._overviewOriginal.currency)+' · '+overviewFxDetailLabel(r._overviewOriginal):'',
+   r._refundTargetCurrency?(r._refundReceiptCurrency?'实际回款 '+money(Math.abs(r._refundReceiptAmount),r._refundReceiptCurrency):'折合原支出 '+money(Math.abs(r._refundTargetAmount),r._refundTargetCurrency)):'',
+   result.side==='income'&&r._refundExcess?'关联回款超出剩余待冲减金额的部分，计入实际到账日收入':'',
+   r._refundActualDate?'冲减原支出':amount<0?(result.side==='income'?'冲抵收入':'冲抵'):''
+  ].filter(Boolean);
+  return `<div class="expense-detail-row"><span class="expense-detail-date"><time datetime="${e(r.date)}">${e(r.date)}</time>${r._refundActualDate?'<small>到账 '+e(r._refundActualDate)+'</small>':''}</span><span class="expense-detail-item"><strong>${e(r.category||r.description||'未填写事项')}</strong>${r.description&&r.description!==r.category?`<small>${e(r.description)}</small>`:''}${r.account&&r.account!=='-'?`<small class="muted">账户：${e(r.account)}</small>`:''}</span><span class="expense-detail-amount"><strong>${e(money(amount,currency))}</strong></span>${notes.length?`<span class="expense-detail-notes muted">${notes.map(note=>`<small>${e(note)}</small>`).join('')}</span>`:''}</div>`;
+ }).join('');
+}
+
 export function createStatisticsUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let categoryResults=new Map,activeCategory=null,entryLimit=60;
@@ -302,37 +334,33 @@ export function createStatisticsUI(ctx){
  const expenseDialog=$('expenseDetailDialog');
  $('dailyScroll').insertAdjacentHTML('afterend','<div id="dailyAxisRight" class="daily-axis daily-axis-right" aria-hidden="true" hidden></div>');
  function paintExpenseDetails(){
-  const {result,group,entries}=activeCategory,currency=result.currency;
-  $('expenseDetailRows').innerHTML=entries.slice(0,entryLimit).map(({record:r,amount})=>{
-   const notes=[
-    r._overviewOriginal?money(Math.abs(r._overviewOriginal.amount),r._overviewOriginal.currency)+' · '+overviewFxDetailLabel(r._overviewOriginal):'',
-    r._refundTargetCurrency?(r._refundReceiptCurrency?'实际回款 '+money(Math.abs(r._refundReceiptAmount),r._refundReceiptCurrency):'折合原支出 '+money(Math.abs(r._refundTargetAmount),r._refundTargetCurrency)):'',
-    r._refundActualDate?'冲减原支出':amount<0?'冲抵':''
-   ].filter(Boolean);
-   return `<div class="expense-detail-row"><span class="expense-detail-date"><time datetime="${e(r.date)}">${e(r.date)}</time>${r._refundActualDate?'<small>到账 '+e(r._refundActualDate)+'</small>':''}</span><span class="expense-detail-item"><strong>${e(r.category||r.description||'未填写事项')}</strong>${r.description&&r.description!==r.category?`<small>${e(r.description)}</small>`:''}${r.account&&r.account!=='-'?`<small class="muted">账户：${e(r.account)}</small>`:''}</span><span class="expense-detail-amount"><strong>${e(money(amount,currency))}</strong></span>${notes.length?`<span class="expense-detail-notes muted">${notes.map(note=>`<small>${e(note)}</small>`).join('')}</span>`:''}</div>`;
-  }).join('');
+  const {entries}=activeCategory;
+  $('expenseDetailRows').innerHTML=categoryDetailRows(activeCategory,ctx,entryLimit);
   const more=$('expenseDetailMore'),left=entries.length-entryLimit;
   more.hidden=left<=0;
   if(left>0)more.textContent=`显示更多流水（剩余 ${left} 笔）`;
   else if(document.activeElement===more)$('expenseDetailRows').focus();
  }
  $('tagStats').addEventListener('click',evt=>{
-  const row=evt.target.closest('button[data-expense-group]');
+  const row=evt.target.closest('button[data-expense-group],button[data-income-group]');
   if(!row||expenseDialog.open)return;
-  const result=categoryResults.get(row.dataset.expenseCurrency),group=result?.groups.find(g=>g.tag===row.dataset.expenseGroup);
-  if(!group?.entries?.length)return;
-  const entries=[...group.entries].sort((a,b)=>b.record.date.localeCompare(a.record.date)||(b.record.orderAt||b.record.updatedAt||'').localeCompare(a.record.orderAt||a.record.updatedAt||''));
-  activeCategory={result,group,entries};entryLimit=60;
-  $('expenseDetailTitle').textContent=group.tag+' · 支出流水';
+  const side=row.hasAttribute('data-income-group')?'income':'expense';
+  const category=categoryDetailData(categoryResults,row.dataset[side+'Currency'],row.dataset[side+'Group'],side);
+  if(!category)return;
+  activeCategory=category;entryLimit=60;
+  const {result,group}=category,name=flowName(side);
+  $('expenseDetailTitle').textContent=group.tag+' · '+name+'流水';
   $('expenseDetailScope').textContent=`${result.from} 至 ${result.to} · ${result.currency} · ${group.count} 笔`;
-  $('expenseDetailTotal').textContent='净支出 '+money(group.amount,result.currency);
+  $('expenseDetailTotal').textContent='净'+name+' '+money(group.amount,result.currency);
+  $('closeExpenseDetail').setAttribute('aria-label','关闭'+name+'明细');
+  $('expenseDetailRows').setAttribute('aria-label',name+'流水');
   paintExpenseDetails();expenseDialog.showModal();$('expenseDetailRows').scrollTop=0;
  });
  $('closeExpenseDetail').onclick=()=>expenseDialog.close();
  $('expenseDetailMore').onclick=()=>{entryLimit+=60;paintExpenseDetails();};
  expenseDialog.addEventListener('close',()=>{activeCategory=null;$('expenseDetailRows').replaceChildren();});
  function donut(result,currency){
-  if(result.positive<=0)return '<p class="empty">此区间没有正净额分类可绘图。退款净流入仍显示在下方。</p>';
+  if(result.positive<=0)return '<p class="empty">此区间没有正净额分类可绘图。'+categoryNetLabel(result.side)+'仍显示在下方。</p>';
   const parts=result.groups.filter(g=>g.amount>0),width=460,radius=72,outer=86,gap=48;
   const height=Math.max(280,36+Math.min(6,parts.length)*gap),cx=width/2,cy=height/2,circ=2*Math.PI*radius;
   let offset=0,angle=-Math.PI/2;const labels=[];
@@ -370,16 +398,16 @@ export function createStatisticsUI(ctx){
   if(data&&records===lastRecords&&meta===lastMeta&&fx===lastFx&&key===lastKey)return;lastRecords=records;lastMeta=meta;lastFx=fx;lastKey=key;
   const currencies=currency==='ALL'?[...new Set(records.filter(r=>!r.deleted&&r.date>=from&&r.date<=to&&['支出','收入','其它','其他','历史净额'].includes(r.kind)).map(r=>r.currency))].sort():[currency];
   if(!currencies.length)currencies.push('CNY');
-  const results=currencies.map(c=>({...periodStatistics(records,{from,to,currency:c,side,tag:$('statsTag').value,meta,includeEntries:side==='expense'}),currency:c,side}));
-  const isAll=currency==='ALL', combined=isAll&&fx?{...periodStatistics(fx.records,{from,to,currency:'CNY',side,tag:$('statsTag').value,meta,includeEntries:side==='expense'}),currency:'CNY',scope:'ALL',side}:null;
+  const results=currencies.map(c=>({...periodStatistics(records,{from,to,currency:c,side,tag:$('statsTag').value,meta,includeEntries:true}),currency:c,side}));
+  const isAll=currency==='ALL', combined=isAll&&fx?{...periodStatistics(fx.records,{from,to,currency:'CNY',side,tag:$('statsTag').value,meta,includeEntries:true}),currency:'CNY',scope:'ALL',side}:null;
   categoryResults=new Map(results.map(r=>[r.currency,r]));if(combined)categoryResults.set('ALL',combined);
   const missing=isAll&&fx?fx.missing.filter(r=>r.date>=from&&r.date<=to||r.date>=combined.previous.from&&r.date<=combined.previous.to):[];
   if($('statsCurrencyBreakdown'))breakdownOpen=$('statsCurrencyBreakdown').open;
 
   const section=(data,card=false)=>{const currency=data.currency;
   const amount=`<div class="tag-stat-total"><strong>${e(money(data.total,currency))}</strong><span>${data.count} 笔 · ${data.pending} 笔待分类</span></div>${data.legacyCount?`<p class="muted small">历史净流出（负数为净流入）：${e(money(data.legacyNet,currency))} · ${data.legacyCount} 笔旧账，未拆入收入或支出。</p>`:''}`;
-  const chart=`<div class="currency-donut-region">${donut(data,currency)}<p class="muted small">${data.negative?'环图及分类百分比按正净额合计计算；退款净流入 '+e(money(data.negative,currency))+' 单列，不绘成负扇区。':'小于4%的分类不标在图外，全部分类均列于下方。'}</p></div>`;
-  const categories=`<div class="category-list">${data.groups.filter(g=>g.count||g.amount).map(g=>{const increase=g.change>=0,good=side==='income'?increase:!increase,interactive=side==='expense'&&g.count>0,element=interactive?'button':'div';return `<${element} class="category-stat" ${interactive?`type="button" data-expense-group="${e(g.tag)}" data-expense-currency="${e(data.scope||currency)}" aria-haspopup="dialog" aria-label="${e(g.tag)}，查看 ${g.count} 笔支出流水"`:''}><span class="category-icon" style="background:${g.color}">${e(icons[g.tag]||g.tag.slice(0,1))}</span><span class="category-content"><span class="category-stat-head"><span><strong>${e(g.tag)}</strong> <small>${g.amount<0?'退款净流入':(g.share*100).toFixed(2)+'%'}</small></span><strong class="category-amount">${e(money(g.amount,currency))}</strong></span><span class="category-change ${good?'cash-in':'cash-out'}">${!data.previousComplete?'同期尚未完整分类，暂不比较':`较${data.previous.label} ${increase?'↑ +':'↓ '}${e(money(g.change,currency))}${g.changeRate===null?(g.amount?' · 新增':''):' · '+(g.changeRate>=0?'+':'')+(g.changeRate*100).toFixed(1)+'%'}`}</span><span class="category-track"><span style="background:${g.color};width:${Math.max(0,g.share*100)}%"></span></span></span></${element}>`;}).join('')||'<p class="muted">此区间没有匹配的收支。</p>'}</div>`;
+  const chart=`<div class="currency-donut-region">${donut(data,currency)}<p class="muted small">${data.negative?'环图及分类百分比按正净额合计计算；'+categoryNetLabel(data.side)+' '+e(money(data.negative,currency))+' 单列，不绘成负扇区。':'小于4%的分类不标在图外，全部分类均列于下方。'}</p></div>`;
+  const categories=`<div class="category-list">${data.groups.filter(g=>g.count||g.amount).map(g=>{const increase=g.change>=0,good=side==='income'?increase:!increase,attributes=categoryDetailAttributes(g,data,e),element=attributes?'button':'div';return `<${element} class="category-stat" ${attributes}><span class="category-icon" style="background:${g.color}">${e(icons[g.tag]||g.tag.slice(0,1))}</span><span class="category-content"><span class="category-stat-head"><span><strong>${e(g.tag)}</strong> <small>${g.amount<0?categoryNetLabel(data.side):(g.share*100).toFixed(2)+'%'}</small></span><strong class="category-amount">${e(money(g.amount,currency))}</strong></span><span class="category-change ${good?'cash-in':'cash-out'}">${!data.previousComplete?'同期尚未完整分类，暂不比较':`较${data.previous.label} ${increase?'↑ +':'↓ '}${e(money(g.change,currency))}${g.changeRate===null?(g.amount?' · 新增':''):' · '+(g.changeRate>=0?'+':'')+(g.changeRate*100).toFixed(1)+'%'}`}</span><span class="category-track"><span style="background:${g.color};width:${Math.max(0,g.share*100)}%"></span></span></span></${element}>`;}).join('')||'<p class="muted">此区间没有匹配的收支。</p>'}</div>`;
   const caption=`<p class="muted small">对比：${data.previous.from} 至 ${data.previous.to}（${data.previous.label}）。每笔按首个标签统计一次；2025-06前 ${data.early} 笔不参与标签统计。</p>`;
   if(card)return `<div data-currency-gesture role="group"><h3>${e(currency)}</h3>${amount}${chart}</div>${categories}${caption}`;
   return amount+`<div class="tag-distribution">${chart}${categories}</div>`+caption;
