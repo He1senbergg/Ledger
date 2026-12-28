@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {annualWindow,shanghaiDay,credentials,BOOKS,BOOK_KEYS,ANNUAL_TOKEN_KEY,privateClient,collectAnnual,financeSummary,lifeSummary,timeSummary,learnSummary,localStudySummary,weeklySummary,readTravelNotes} from '../annual/data.mjs';
 import {extractFootprint} from '../annual/travel.mjs';
-import {promptYear,promptDecision,markViewed,patchState,statusFor,STATE_KEY} from '../annual/prompt-state.mjs';
+import {promptYear,shouldCheck,patchState,statusFor,STATE_KEY} from '../annual/prompt-state.mjs';
 import {installFxArchive,activeFxArchive} from '../finance/overview-fx.mjs';
 const date='2027-01-01',w=annualWindow(2026,date);
 const record=(id,date,amount,extra={})=>({id,version:id,date,amount,currency:'CNY',kind:'支出',category:'测试记录',description:'测试说明',account:'现金',updatedAt:date+'T12:00:00Z',...extra});
@@ -54,7 +54,7 @@ test('Shanghai year boundary and current-year provisional cutoff',()=>{
  assert.equal(shanghaiDay(new Date('2026-12-31T16:00:00Z')),'2027-01-01');
  assert.equal(promptYear(new Date('2026-12-31T15:59:59Z')),null);
  assert.equal(promptYear(new Date('2026-12-31T16:00:00Z')),2026);
- assert.equal(promptYear(new Date('2027-01-01T16:00:00Z')),null);
+ assert.equal(promptYear(new Date('2027-01-01T16:00:00Z')),2026);
  assert.deepEqual(w,{year:2026,from:'2026-01-01',to:'2026-12-31',yearEnd:'2026-12-31',provisional:false});
  assert.equal(annualWindow(2026,'2026-12-31').provisional,true);
  assert.equal(annualWindow(2026,'2026-12-28').to,'2026-12-28');
@@ -121,17 +121,14 @@ test('read travel notes pinned and explicit arrival, dedup and cancel handling',
  assert.equal(map.stops[1].connectFromPrevious,true);assert.equal(map.stops[2].connectFromPrevious,false);
  assert.equal(map.unlocatedCanceled.length,1);assert.equal(map.stops.some(x=>x.id==='BO'||x.id==='SA'),false);
 });
-test('per-ledger shown and cross-ledger visited semantics, TTL and credential change',()=>{
- const s=store(),now=new Date('2027-01-01T01:00:00Z');
- patchState(2026,{fingerprint:'abc',ready:true,checkedAt:now.valueOf(),shown:{life:now.toISOString()}},s);
- const st=statusFor(2026,s);
- assert.equal(promptDecision(st,'abc','life',now.valueOf()),'skip');
- assert.equal(promptDecision(st,'abc','finance',now.valueOf()),'show');
- assert.equal(promptDecision(st,'different','finance',now.valueOf()),'check');
- assert.equal(promptDecision({...st,lease:{book:'life',expiresAt:now.valueOf()+1000}},'abc','finance',now.valueOf()),'wait');
- assert.equal(markViewed({year:2026,to:'2026-12-31',ready:false,provisional:false},s,now),false);
- assert.equal(markViewed({year:2026,to:'2026-12-31',ready:true,provisional:false,hasEvidence:false},s,now),false);
- assert.equal(markViewed({year:2026,to:'2026-12-31',ready:true,provisional:false},s,now),true);
- assert.equal(promptDecision(statusFor(2026,s),'abc','finance',now.valueOf()),'skip');
+test('one prompt per local day; viewed persists until next review year',()=>{
+ const s=store();
+ assert.equal(shouldCheck(2026,'2027-01-01',s),true);
+ patchState(2026,{promptDay:'2027-01-01'},s);
+ assert.equal(shouldCheck(2026,'2027-01-01',s),false);
+ assert.equal(shouldCheck(2026,'2027-01-02',s),true);
+ patchState(2026,{viewedAt:'2027-01-02T00:00:00Z'},s);
+ assert.equal(shouldCheck(2026,'2027-12-31',s),false);
+ assert.equal(shouldCheck(2027,'2028-01-01',s),true);
  assert.equal(s.getItem(STATE_KEY).includes('SYNTHETIC_'),false);
 });

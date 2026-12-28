@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BOOK_KEYS} from '../annual/credentials.mjs';
-import {createCloudClient,CLOUD_REPO,readyForPrompt,LEASE_MS} from '../annual/cloud.mjs';
+import {createCloudClient,CLOUD_REPO,readyForPrompt} from '../annual/cloud.mjs';
 import {generateAnnual,targetYear,generationPhase} from '../annual/generate-cloud.mjs';
 const year=2026,ref='a'.repeat(40);
 const report=(phase='preclose')=>({schema:1,year,from:'2026-01-01',to:'2026-12-31',provisional:phase==='preclose',ready:true,hasEvidence:true,generatedAt:'2026-12-31T15:30:00Z',generation:{phase},sections:Object.fromEntries(BOOK_KEYS.map(k=>[k,{state:'ready',source:{ref},value:k==='life'?{review:[],paths:['unrelated.md']}:{} }])),footprint:{complete:true}});
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64');
-const statePath=(kind)=>kind==='report'?'reports/2026.json':'state/2026.'+kind+'.json';
+const statePath=(kind)=>kind==='report'?'reports/2026.json':'state/2026.'+(kind==='viewed'?'manual-viewed':kind)+'.json';
 function api({existing,viewed=false,publicRepo=false,failDispatch=false,readonly=false,running=false}={}){
  let tick=Date.parse('2027-01-01T00:00:00Z'),n=0,dispatches=0,runs=running?[{status:'in_progress'}]:[],map=new Map(),log=[];
  const save=(path,value)=>{const sha=(++n).toString(16).padStart(40,'0');map.set(path,{value,sha});};
@@ -32,25 +32,20 @@ function api({existing,viewed=false,publicRepo=false,failDispatch=false,readonly
  };
  let id=0;return {request,client:()=>createCloudClient(['synthetic'],{request,now:()=>tick,uuid:()=>String(++id)}),advance:ms=>tick+=ms,dispatches:()=>dispatches,save,map,log,runs:x=>{runs=x;}};
 }
-test('UTC 15:30 December 31 is annual target Shanghai 23:30; delayed Jan 1 still previous year',()=>{
- assert.equal(targetYear('',new Date('2026-12-31T15:30:00Z')),2026);assert.equal(generationPhase(2026,new Date('2026-12-31T15:30:00Z')),'preclose');
- assert.equal(targetYear('',new Date('2026-12-31T16:30:00Z')),2026);assert.equal(generationPhase(2026,new Date('2026-12-31T16:30:00Z')),'closed');
- assert.throws(()=>targetYear('2028',new Date('2027-01-01')));
- assert.equal(readyForPrompt(report(),2026),true);
+test('independent clients claim at most one daily receipt; next day can remind',async()=>{
+ const m=api(),day='2027-01-01';
+ const res=await Promise.all(Array.from({length:5},()=>m.client().claimDailyPrompt(year,day,'missing')));
+ assert.equal(res.filter(Boolean).length,1);
+ assert.equal(await m.client().claimDailyPrompt(year,day,'ready'),false);
+ assert.equal(await m.client().claimDailyPrompt(year,'2027-01-02','ready'),true);
+ assert.equal(await m.client().getDailyPrompt(year,'2027-01-02').then(x=>x.kind),'ready');
+ assert.equal(m.log.some(([p])=>p.includes('/actions/')),false);
 });
-test('five simultaneous independent clients dispatch once despite eventual run visibility',async()=>{
- const m=api();const res=await Promise.all(Array.from({length:5},()=>m.client().requestGeneration(year)));
- assert.equal(m.dispatches(),1);assert.equal(res.filter(x=>x.state==='dispatched').length,1);assert.equal(res.filter(x=>x.state==='queued').length,4);
- assert.equal((await m.client().requestGeneration(year)).state,'queued');
-});
-test('queued/running job never cancelled or dispatched again',async()=>{
- const m=api({running:true});assert.equal((await m.client().requestGeneration(year)).state,'running');assert.equal(m.dispatches(),0);
-});
-test('uncertain dispatch retains lease, permits safe retry after expiry; completed report never dispatches',async()=>{
- const m=api({failDispatch:true});await assert.rejects(m.client().requestGeneration(year),/503/);
- assert.equal((await m.client().requestGeneration(year)).state,'queued');assert.equal(m.dispatches(),1);m.advance(LEASE_MS+1);
- await assert.rejects(m.client().requestGeneration(year),/503/);assert.equal(m.dispatches(),2);m.save(statePath('report'),report());
- assert.equal((await m.client().requestGeneration(year)).state,'ready');assert.equal(m.dispatches(),2);
+test('an automatic snapshot alone is never a completed authored narrative',()=>assert.equal(readyForPrompt(report(),2026),false));
+test('viewed skips reminders across devices and days',async()=>{
+ const m=api({viewed:true});
+ assert.equal(await m.client().claimDailyPrompt(year,'2027-01-01','ready'),false);
+ assert.equal(await m.client().claimDailyPrompt(year,'2027-01-02','ready'),false);
 });
 test('cloud receipt is independent of report and works across devices; race create-only',async()=>{
  const m=api({existing:report()});assert.equal(await m.client().getViewed(year),false);
@@ -62,13 +57,6 @@ test('cloud receipt is independent of report and works across devices; race crea
 test('public destination rejected and readonly permission cannot falsely set receipt',async()=>{
  const pub=api({publicRepo:true});await assert.rejects(pub.client().getViewed(year),/私有性/);
  assert.equal(pub.log.length,1);const ro=api({readonly:true});assert.equal(await ro.client().markViewed(year),false);assert.equal(await ro.client().getViewed(year),false);
-});
-test('preclose report generates once, concurrent new-year lookup refreshes once, closed skips',async()=>{
- const m=api({existing:report()});
- const res=await Promise.all(Array.from({length:5},()=>m.client().requestGeneration(year,{refresh:true,autoClose:true})));
- assert.equal(m.dispatches(),1);assert.equal(res.filter(x=>x.state==='dispatched').length,1);
- m.save(statePath('report'),report('closed'));
- assert.equal((await m.client().requestGeneration(year,{refresh:true,autoClose:true})).state,'ready');
 });
 const refs=async()=>Object.fromEntries(BOOK_KEYS.map(k=>[k,ref]));
 test('generator validates source versions, promotes unchanged 23:30 report without recalculation',async()=>{
