@@ -631,16 +631,19 @@ const savedToken = storedToken("sessionStorage") || rememberedToken;
 $("credentials").elements.remember.checked = Boolean(rememberedToken);
 if (savedToken) connect(savedToken);
 
-// Only load Annual Review's independent web prompt on Jan 1, never in the
+// Only check the previous year's manual review once per day, never in the
 // native isolated WebView (the annual assets are not bundled in Android).
 {
  let annualStarted=false;
  const startAnnual=()=>{
   if(typeof location==='undefined'||annualStarted||location.hostname.endsWith('.appassets.androidplatform.net')||location.port==='8768')return;
-  const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
-  if(day.find(x=>x.type==='month')?.value!=='01'||day.find(x=>x.type==='day')?.value!=='01')return;
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const get=k=>parts.find(x=>x.type===k)?.value,year=Number(get('year'))-1,day=get('year')+'-'+get('month')+'-'+get('day');
+  if(year<2026)return;
+  try{const state=JSON.parse(localStorage.getItem('annual.newyear.manual-state.v2')||'{}').years?.[year]||{};if(state.viewedAt||state.promptDay===day)return;}catch{}
   annualStarted=true;
-  void import('../annual/entry.mjs').catch(()=>{annualStarted=false;});
+  const run=()=>void import('../annual/entry.mjs?v=manual-annual-1').catch(()=>{annualStarted=false;});
+  if('requestIdleCallback' in window)requestIdleCallback(run,{timeout:3500});else setTimeout(run,1500);
  };
  if(typeof location!=='undefined'){startAnnual();document.addEventListener?.('visibilitychange',startAnnual);}
 }
