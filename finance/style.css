@@ -403,7 +403,7 @@ button.lab-help-inverse:hover{color:#fff;background:#ffffff22}
 #profitFilters>summary{position:absolute;inset-block-start:-5px;inset-inline-end:0;min-height:30px;line-height:18px;padding:5px 2px 5px 0;white-space:nowrap;}
 #profitFilters>.profit-inline-filters{margin:0;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 6px;}
 #profitFilters>.profit-inline-filters>label{grid-column:span 2;}
-#profitFilters>.profit-inline-filters>label:nth-child(-n+2){grid-column:span 3;color:#382821;width:calc(100% - 9px);max-width:205px;justify-self:start;}
+#profitFilters>.profit-inline-filters>label:nth-child(-n+2){grid-column:span 3;width:calc(100% - 9px);max-width:205px;justify-self:start;}
 #profitFilters>.profit-inline-filters>label:nth-child(-n+2)>input{width:100%;min-width:0;}
 /* Use actual panel space, not screen width; the sidebar and browser zoom affect it. */
 @container profit-panel (min-width:820px){
@@ -950,3 +950,159 @@ html.ledger-region-reading body>main,html.ledger-region-reading body>#sidebar{di
 .daily-detail-group h4 small{font-weight:400;font-variant-numeric:tabular-nums}
 .daily-detail-group .expense-detail-row:last-child{border-bottom:0}
 .daily-detail-group>p{margin:8px 0}
+
+/* Keep chart inks semantic and readable at night. Presentation attributes
+   and inline legends carry the light palette; scope the overrides to chart
+   UI so category rings, accounting signs, and data remain unchanged. */
+@media (prefers-color-scheme: dark) {
+ .tag-donut .donut-caption{fill:var(--muted)}
+ .tag-donut .donut-total{fill:var(--night-text)}
+ #profitFilters>.profit-inline-filters>label{color:var(--night-text)}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#203f36"]{stroke:#83d8c0}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#203f36"]{fill:#83d8c0}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#203f36"]{color:#83d8c0!important;--legend-ink:#83d8c0!important}
+ .overview-month-plot .profit-axis[style*="#203f36"]{--axis-ink:#83d8c0!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#203f36"]{--series-color:#83d8c0!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#238052"]{stroke:#83dbab}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#238052"]{fill:#83dbab}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#238052"]{color:#83dbab!important;--legend-ink:#83dbab!important}
+ .overview-month-plot .profit-axis[style*="#238052"]{--axis-ink:#83dbab!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#238052"]{--series-color:#83dbab!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#ae343d"]{stroke:#ff9b94}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#ae343d"]{fill:#ff9b94}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#ae343d"]{color:#ff9b94!important;--legend-ink:#ff9b94!important}
+ .overview-month-plot .profit-axis[style*="#ae343d"]{--axis-ink:#ff9b94!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#ae343d"]{--series-color:#ff9b94!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#e95f64"]{stroke:#ff9598}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#e95f64"]{fill:#ff9598}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#e95f64"]{color:#ff9598!important;--legend-ink:#ff9598!important}
+ .overview-month-plot .profit-axis[style*="#e95f64"]{--axis-ink:#ff9598!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#e95f64"]{--series-color:#ff9598!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#8e71b5"]{stroke:#d4b8ff}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#8e71b5"]{fill:#d4b8ff}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#8e71b5"]{color:#d4b8ff!important;--legend-ink:#d4b8ff!important}
+ .overview-month-plot .profit-axis[style*="#8e71b5"]{--axis-ink:#d4b8ff!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#8e71b5"]{--series-color:#d4b8ff!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#983760"]{stroke:#efa8cc}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#983760"]{fill:#efa8cc}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#983760"]{color:#efa8cc!important;--legend-ink:#efa8cc!important}
+ .overview-month-plot .profit-axis[style*="#983760"]{--axis-ink:#efa8cc!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#983760"]{--series-color:#efa8cc!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#008e8a"]{stroke:#73dfd8}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#008e8a"]{fill:#73dfd8}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#008e8a"]{color:#73dfd8!important;--legend-ink:#73dfd8!important}
+ .overview-month-plot .profit-axis[style*="#008e8a"]{--axis-ink:#73dfd8!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#008e8a"]{--series-color:#73dfd8!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#b56634"]{stroke:#ffbb86}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#b56634"]{fill:#ffbb86}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#b56634"]{color:#ffbb86!important;--legend-ink:#ffbb86!important}
+ .overview-month-plot .profit-axis[style*="#b56634"]{--axis-ink:#ffbb86!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#b56634"]{--series-color:#ffbb86!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#d15a55"]{stroke:#ff9690}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#d15a55"]{fill:#ff9690}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#d15a55"]{color:#ff9690!important;--legend-ink:#ff9690!important}
+ .overview-month-plot .profit-axis[style*="#d15a55"]{--axis-ink:#ff9690!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#d15a55"]{--series-color:#ff9690!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#437fbd"]{stroke:#9fcfff}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#437fbd"]{fill:#9fcfff}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#437fbd"]{color:#9fcfff!important;--legend-ink:#9fcfff!important}
+ .overview-month-plot .profit-axis[style*="#437fbd"]{--axis-ink:#9fcfff!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#437fbd"]{--series-color:#9fcfff!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#b88b24"]{stroke:#f2cf7d}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#b88b24"]{fill:#f2cf7d}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#b88b24"]{color:#f2cf7d!important;--legend-ink:#f2cf7d!important}
+ .overview-month-plot .profit-axis[style*="#b88b24"]{--axis-ink:#f2cf7d!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#b88b24"]{--series-color:#f2cf7d!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#8756a0"]{stroke:#dfb5f7}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#8756a0"]{fill:#dfb5f7}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#8756a0"]{color:#dfb5f7!important;--legend-ink:#dfb5f7!important}
+ .overview-month-plot .profit-axis[style*="#8756a0"]{--axis-ink:#dfb5f7!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#8756a0"]{--series-color:#dfb5f7!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#963e32"]{stroke:#f0a08d}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#963e32"]{fill:#f0a08d}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#963e32"]{color:#f0a08d!important;--legend-ink:#f0a08d!important}
+ .overview-month-plot .profit-axis[style*="#963e32"]{--axis-ink:#f0a08d!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#963e32"]{--series-color:#f0a08d!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#4289ed"]{stroke:#a7cdff}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#4289ed"]{fill:#a7cdff}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#4289ed"]{color:#a7cdff!important;--legend-ink:#a7cdff!important}
+ .overview-month-plot .profit-axis[style*="#4289ed"]{--axis-ink:#a7cdff!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#4289ed"]{--series-color:#a7cdff!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#e2932e"]{stroke:#ffc889}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#e2932e"]{fill:#ffc889}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#e2932e"]{color:#ffc889!important;--legend-ink:#ffc889!important}
+ .overview-month-plot .profit-axis[style*="#e2932e"]{--axis-ink:#ffc889!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#e2932e"]{--series-color:#ffc889!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#9b70d5"]{stroke:#d4b8ff}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#9b70d5"]{fill:#d4b8ff}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#9b70d5"]{color:#d4b8ff!important;--legend-ink:#d4b8ff!important}
+ .overview-month-plot .profit-axis[style*="#9b70d5"]{--axis-ink:#d4b8ff!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#9b70d5"]{--series-color:#d4b8ff!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#00a9a5"]{stroke:#73dfd8}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#00a9a5"]{fill:#73dfd8}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#00a9a5"]{color:#73dfd8!important;--legend-ink:#73dfd8!important}
+ .overview-month-plot .profit-axis[style*="#00a9a5"]{--axis-ink:#73dfd8!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#00a9a5"]{--series-color:#73dfd8!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#778da9"]{stroke:#b3c9e8}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#778da9"]{fill:#b3c9e8}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#778da9"]{color:#b3c9e8!important;--legend-ink:#b3c9e8!important}
+ .overview-month-plot .profit-axis[style*="#778da9"]{--axis-ink:#b3c9e8!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#778da9"]{--series-color:#b3c9e8!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#c47b22"]{stroke:#f5c382}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#c47b22"]{fill:#f5c382}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#c47b22"]{color:#f5c382!important;--legend-ink:#f5c382!important}
+ .overview-month-plot .profit-axis[style*="#c47b22"]{--axis-ink:#f5c382!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#c47b22"]{--series-color:#f5c382!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#d4549b"]{stroke:#f0a2ce}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#d4549b"]{fill:#f0a2ce}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#d4549b"]{color:#f0a2ce!important;--legend-ink:#f0a2ce!important}
+ .overview-month-plot .profit-axis[style*="#d4549b"]{--axis-ink:#f0a2ce!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#d4549b"]{--series-color:#f0a2ce!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#9b59b6"]{stroke:#dfb5f7}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#9b59b6"]{fill:#dfb5f7}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#9b59b6"]{color:#dfb5f7!important;--legend-ink:#dfb5f7!important}
+ .overview-month-plot .profit-axis[style*="#9b59b6"]{--axis-ink:#dfb5f7!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#9b59b6"]{--series-color:#dfb5f7!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#b56540"]{stroke:#ffb699}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#b56540"]{fill:#ffb699}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#b56540"]{color:#ffb699!important;--legend-ink:#ffb699!important}
+ .overview-month-plot .profit-axis[style*="#b56540"]{--axis-ink:#ffb699!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#b56540"]{--series-color:#ffb699!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#875b3c"]{stroke:#dcb390}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#875b3c"]{fill:#dcb390}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#875b3c"]{color:#dcb390!important;--legend-ink:#dcb390!important}
+ .overview-month-plot .profit-axis[style*="#875b3c"]{--axis-ink:#dcb390!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#875b3c"]{--series-color:#dcb390!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#17663c"]{stroke:#79d7a2}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#17663c"]{fill:#79d7a2}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#17663c"]{color:#79d7a2!important;--legend-ink:#79d7a2!important}
+ .overview-month-plot .profit-axis[style*="#17663c"]{--axis-ink:#79d7a2!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#17663c"]{--series-color:#79d7a2!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#5263b0"]{stroke:#b4b8f5}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#5263b0"]{fill:#b4b8f5}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#5263b0"]{color:#b4b8f5!important;--legend-ink:#b4b8f5!important}
+ .overview-month-plot .profit-axis[style*="#5263b0"]{--axis-ink:#b4b8f5!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#5263b0"]{--series-color:#b4b8f5!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#65a44b"]{stroke:#b9e28e}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#65a44b"]{fill:#b9e28e}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#65a44b"]{color:#b9e28e!important;--legend-ink:#b9e28e!important}
+ .overview-month-plot .profit-axis[style*="#65a44b"]{--axis-ink:#b9e28e!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#65a44b"]{--series-color:#b9e28e!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#416c82"]{stroke:#99d6ed}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#416c82"]{fill:#99d6ed}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#416c82"]{color:#99d6ed!important;--legend-ink:#99d6ed!important}
+ .overview-month-plot .profit-axis[style*="#416c82"]{--axis-ink:#99d6ed!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#416c82"]{--series-color:#99d6ed!important}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [stroke="#202020"]{stroke:#c6c1b6}
+ :is(#profitPlot,#fxHistoryPlot,#dailyChart,#dailyAxis,#dailyAxisRight,.overview-month-plot) svg [fill="#202020"]{fill:#c6c1b6}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#202020"]{color:#c6c1b6!important;--legend-ink:#c6c1b6!important}
+ .overview-month-plot .profit-axis[style*="#202020"]{--axis-ink:#c6c1b6!important}
+ :is(#profitChoices,#fxHistoryChoices,#dailyChoices) button[style*="#202020"]{--series-color:#c6c1b6!important}
+ :is(#monthIncomeLegend,#monthInvestmentLegend) span[style*="#98594c"]{color:#f0a08d!important}
+ :is(#monthIncomeLegend,#monthInvestmentLegend) span[style*="#a47ab8"]{color:#d4b8ff!important}
+ :is(#monthIncomeLegend,#monthInvestmentLegend) span[style*="#7950a6"]{color:#d4b8ff!important}
+ :is(#monthIncomeLegend,#monthInvestmentLegend) span[style*="#202020"]{color:#a68e7d!important}
+ #chart .chart-bar.out{background:#f0a08d}
+ #chart .chart-bar.legacy{background:#d4b8ff}
+ #investmentChart .chart-bar.bond{background:#d4b8ff}
+}
