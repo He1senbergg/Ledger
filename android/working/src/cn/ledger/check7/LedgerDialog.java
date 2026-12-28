@@ -138,4 +138,16 @@ final class LedgerDialog extends Dialog {
         row.addView(button(yes,danger?theme.danger:GREEN,Color.WHITE,accept),p);
         add(row,20);
     }
+    void choice(String title,boolean primary,Runnable action){
+        Button item=button(title,primary?GREEN:theme.pick(0xffedf4f0,theme.pale),primary?Color.WHITE:INK,()->{
+            dismiss();action.run();
+        });
+        add(item,primary?18:10);
+    }
+    void danger(String title,Runnable action){
+        add(button(title,Color.TRANSPARENT,theme.danger,()->{dismiss();action.run();}),6);
+    }
+    void cancelButton(){
+        add(button("取消",Color.TRANSPARENT,MUTED,this::cancel),0);
+    }
 }

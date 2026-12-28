@@ -193,6 +193,7 @@ async function checkHeader(p,name) {
 (async()=>{
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{
+ await require('./credentials.test.cjs')(browser,dir);
  const ledger={schema:1,records:[],snapshots:[],meta:{},importReport:{months:[],issues:[]}};
  for(const name of ['life','weekly','learn','time','finance']){
  const p=await browser.newPage({viewport:{width:393,height:790},isMobile:true,serviceWorkers:'block'});

@@ -29,7 +29,44 @@ public class WebTest {
         try{WebAssets.load(data,sha,manifest,adapter);throw new AssertionError();}
         catch(IOException expected){}
     }
+    static void credentials()throws Exception{
+        String index="https://api.github.com/repos/example/Ledger/git/trees/main?recursive=1";
+        List<String> trail=new ArrayList<>();
+        WebAssets.Http plain=(url,n)->{trail.add("anonymous");return new byte[0];};
+        WebAssets.Http auth=(url,n)->{trail.add("authorized");return new byte[1];};
+        assert WebAssets.fetchIndex("example",index,1,auth,plain).length==1;
+        for(String url:List.of(index+"x",index.replace("example","elsewhere"),"https://raw.githubusercontent.com/x","https://codeload.github.com/x")){
+            assert WebAssets.fetchIndex("example",url,1,auth,plain).length==0;
+        }
+        assert trail.equals(List.of("authorized","anonymous","anonymous","anonymous","anonymous"));
+        for(int code:List.of(401,403,429,503)){
+            trail.clear();
+            WebAssets.fetchIndex("example",index,1,(url,n)->{trail.add("authorized");throw new IOException("status "+code);},plain);
+            assert trail.equals(List.of("authorized","anonymous"));
+        }
+        String base="https://api.github.com/repos/example/";
+        for(String pair:List.of("finance:FinanceLedger-Data","learn:LearnLedger-Data","life:LifeLedger","time:TimeLedger-Data","weekly:WeeklyLedger-data")){
+            String[] parts=pair.split(":");
+            GitHubScope scope=new GitHubScope("example",parts[0]);
+            String repo=base+parts[1];
+            assert scope.allows("GET",repo);
+            assert scope.allows("GET",repo+"/contents/test?ref=main");
+            assert scope.allows("PUT",repo+"/contents/test")==!List.of("life","weekly").contains(parts[0]);
+            assert !scope.allows("POST",repo+"/hooks");
+            assert !scope.allows("DELETE",repo+"/contents/1");
+            assert !scope.allows("GET",repo+"-other");
+            assert !scope.allows("GET",repo.replace("example","other"));
+            assert !scope.allows("GET",repo.replace(".com",".com.evil.test"));
+            assert !scope.allows("GET",repo.replace(".com",".com@evil.test"));
+            assert !scope.allows("GET",repo+"/../other");
+            assert !scope.allows("GET",repo+"/%2E%2e/other");
+            assert !scope.commit("POST","https://api.github.com/graphql","example/Other");
+            assert scope.commit("POST","https://api.github.com/graphql","example/FinanceLedger-Data")==parts[0].equals("finance");
+        }
+        System.out.println("GitHub per-repo boundaries and signed -> anonymous index fallback OK");
+    }
     static void remoteChecks(Path root)throws Exception{
+        credentials();
         byte[] zip=fixture(root,"",false,"main");
         List<String> calls=new ArrayList<>();
         WebAssets.Tree noIndex=data->{throw new AssertionError("no response");};

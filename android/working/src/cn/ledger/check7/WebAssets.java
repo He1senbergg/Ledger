@@ -26,10 +26,12 @@ final class WebAssets {
         }
         return out.toByteArray();
     }
-    static byte[] get(String url,int limit)throws IOException{
+    static byte[] get(String url,int limit)throws IOException{return get(url,limit,"");}
+    private static byte[] get(String url,int limit,String token)throws IOException{
         HttpURLConnection conn=(HttpURLConnection)new URL(url).openConnection();
         conn.setConnectTimeout(6000);conn.setReadTimeout(12000);
         conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);
+        if(!token.isEmpty())conn.setRequestProperty("Authorization","Bearer "+token);
         conn.setRequestProperty("User-Agent","Ledger-Android");
         conn.setRequestProperty("Accept-Encoding","identity");
         try{
@@ -40,7 +42,19 @@ final class WebAssets {
     interface Http { byte[] get(String url,int limit)throws IOException; }
     interface Tree { Map<String,String> parse(byte[] data)throws IOException; }
 
-    /** One anonymous GitHub snapshot per tap. Only the requested site can be installed. */
+    static Http requests(String owner,String token){
+        if(token.isEmpty())return WebAssets::get;
+        return (url,limit)->fetchIndex(owner,url,limit,(u,n)->get(u,n,token),WebAssets::get);
+    }
+    static byte[] fetchIndex(String owner,String url,int limit,Http signed,Http plain)throws IOException{
+        if(url.equals("https://api.github.com/repos/"+owner+"/Ledger/git/trees/main?recursive=1")){
+            try{return signed.get(url,limit);}
+            catch(IOException unavailable){/* retry the public index without credentials */}
+        }
+        return plain.get(url,limit);
+    }
+
+    /** One GitHub snapshot per tap. Only the requested site can be installed. */
     static final class Remote {
         private final String repo;
         private final Http http;

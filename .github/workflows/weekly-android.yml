@@ -53,7 +53,7 @@ jobs:
         run: |
           python android/working/tests/test_weekly.py
           node --test tests/valuation-separation.test.mjs time/core.test.mjs time/sync.test.mjs
-          javac -encoding UTF-8 -d android/local/test-classes android/working/src/cn/ledger/check7/WebAssets.java android/working/tests/WebTest.java
+          javac -encoding UTF-8 -d android/local/test-classes android/working/src/cn/ledger/check7/WebAssets.java android/working/src/cn/ledger/check7/GitHubScope.java android/working/tests/WebTest.java
           java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
           node android/web/smoke.cjs
       - if: steps.plan.outputs.version

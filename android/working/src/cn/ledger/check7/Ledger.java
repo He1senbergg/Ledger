@@ -21,6 +21,7 @@ public class Ledger extends Activity {
     private WebView web;
     private LedgerWebDialogs webDialogs;
     private PageHeader header;
+    private final GitHubPort github=new GitHubPort();
     private LinearLayout root;
     private int page=-1;
     private String origin,owner;
@@ -298,7 +299,7 @@ public class Ledger extends Activity {
         refreshScope=selected;checking=true;updateIcon();
         FETCH.execute(()->{
             Map<String,WebAssets> changed=new HashMap<>();
-            WebAssets.Remote remote=new WebAssets.Remote(user,WebAssets::get,Ledger::parseTree);
+            WebAssets.Remote remote=new WebAssets.Remote(user,WebAssets.requests(user,new TokenStore(this,user).refresh()),Ledger::parseTree);
             List<String> failed=new ArrayList<>();
             Set<String> reasons=new LinkedHashSet<>();
             for(int i=0;i<KEYS.length;i++){
@@ -335,8 +336,12 @@ public class Ledger extends Activity {
     }
     private void configure(){
         if(checking){message("请等待网页刷新完成");return;}
+        if(owner.isEmpty())configureOwner();
+        else new TokenSettings(this,owner,KEYS,NAMES,this::configureOwner).show();
+    }
+    private void configureOwner(){
         LedgerDialog dialog=new LedgerDialog(this,"连接 GitHub 仓库",null);
-        dialog.explain("这里只填仓库所有者，访问令牌在各账本中分别设置。更换所有者会切换本地数据空间，请先同步当前修改。");
+        dialog.explain("保存后可设置共享或独立 Token。更换所有者会切换本地数据空间，请先同步当前修改。");
         EditText name=dialog.field("仓库所有者","GitHub 用户名或组织名",
                 android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         name.setText(owner);
@@ -345,7 +350,7 @@ public class Ledger extends Activity {
             if(!s.matches("[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?")||s.contains("--")){
                 name.setError("请填写有效的 GitHub 用户名或组织名");return;
             }
-            owner=s;getPreferences(0).edit().putString("owner",s).apply();dialog.dismiss();home();
+            owner=s;getPreferences(0).edit().putString("owner",s).apply();dialog.dismiss();home();configure();
         });
         dialog.show();
     }
@@ -379,14 +384,18 @@ public class Ledger extends Activity {
     private final class LocalPages extends WebViewClient {
         final String base,key,user;
         final WebAssets version;
+        volatile TokenStore.Access access;
         LocalPages(String base,String key,String user,WebAssets version){
             this.base=base;this.key=key;this.user=user;this.version=version;
         }
         @Override public void onPageStarted(WebView view,String url,Bitmap favicon){
-            if(view==web)header.reset();
+            if(view==web){header.reset();github.close();}
         }
         @Override public void onPageFinished(WebView view,String url){
-            if(view==web&&(base+"/"+key+"/index.html").equals(url.split("[?#]",2)[0]))header.connect(base);
+            if(view==web&&(base+"/"+key+"/index.html").equals(url.split("[?#]",2)[0])){
+                header.connect(base);
+                github.connect(view,base,user,key,access);
+            }
             if(view==web&&Ledger.this instanceof TimePunch&&(base+"/time/index.html").equals(url)){
                 ((TimePunch)Ledger.this).dispatchOnce(view);
             }
@@ -427,6 +436,15 @@ public class Ledger extends Activity {
                 if(s==null)return deny();
                 if(name.equals(key+"/index.html")){
                     String layout="<link rel='stylesheet' href='/mobile/header.css'><script defer src='/mobile/header.js'></script>";
+                    if(r.isForMainFrame()){
+                        access=user.isEmpty()||("learn".equals(key)&&"1".equals(u.getQueryParameter("readonly")))
+                            ?null:new TokenStore(Ledger.this,user).resolve(key);
+                        if(access!=null){
+                            String script=bundled("mobile/credentials.js").replace("@@SITE@@","'"+key+"'")
+                                .replace("@@REVISION@@","'"+access.id+"'").replace("@@AUTO@@",Boolean.toString(access.automatic));
+                            s=WebAssets.once(s,"<head>","<head><script>"+script+"</script>");
+                        }
+                    }
                     int end=s.lastIndexOf("</head>");
                     s=end<0?s+layout:s.substring(0,end)+layout+s.substring(end);
                 }
@@ -469,6 +487,7 @@ public class Ledger extends Activity {
     private void release(){
         if(web==null)return;
         resumeLedger();
+        github.close();
         header.reset();
         root.removeView(header);
         header.removeAllViews();
