@@ -40,10 +40,15 @@ const rad=x=>x*Math.PI/180, deg=x=>x*180/Math.PI;
 const v3=(lat,lon)=>[Math.cos(rad(lat))*Math.cos(rad(lon)),Math.sin(rad(lat)),Math.cos(rad(lat))*Math.sin(rad(lon))];
 // Orthographic projection with the geographic Natural Earth mask. Shader lighting
 // is illustrative, not satellite imagery. No network request or geolocation.
-const terrainImage=new Image(),reliefTiles=new Map(),earthTiles=new Map();
-let earthSurface,tileClock=0;
+const terrainImage=new Image(),reliefTiles=new Map(),earthTiles=new Map(),hiresTiles=new Map();
+let earthSurface,tileClock=0,terrainWarning=false,terrainBaseFailed=false;const pinnedTerrain=new Map();
+const TERRAIN_WAIT_MS=8000;
+function terrainIssue(){terrainWarning=true;const note=document.querySelector('.globe-attrib');if(note&&!note.querySelector('[data-terrain-warning]')){const warning=document.createElement('span');warning.dataset.terrainWarning='';warning.style.cssText='display:block;color:#f0b1b1;margin-top:8px';warning.textContent='部分离线底图未能载入，已保留可用地形与完整路线。';note.appendChild(warning);}}
+
 function terrainChanged(){if(earthSurface)earthSurface.last=null;if(footprintState){footprintState.forceFrame=true;requestGlobeFrame();}}
-terrainImage.onload=terrainChanged;terrainImage.src=TERRAIN_GLOBAL;
+const baseWatchdog=setTimeout(()=>{if(!earthReady()){terrainBaseFailed=true;terrainIssue();terrainChanged();}},TERRAIN_WAIT_MS);
+terrainImage.onload=()=>{clearTimeout(baseWatchdog);terrainChanged();};
+terrainImage.onerror=()=>{clearTimeout(baseWatchdog);terrainBaseFailed=true;terrainIssue();terrainChanged();};terrainImage.src=TERRAIN_GLOBAL;
 const reducedGlobe=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 const earthReady=()=>terrainImage.complete&&terrainImage.naturalWidth>0;
 const TILE_COLUMNS=16,TILE_ROWS=8,RELIEF_SIZE=675,MASK_SIZE=2048;
@@ -53,11 +58,40 @@ function mapTile(cache,sources,key){
  const source=sources[key];if(typeof source==='number')return source;if(!source)return null;
  let tile=cache.get(key);if(tile){tile.used=++tileClock;return tile.ready?tile:null;}
  const img=new Image();tile={image:img,used:++tileClock};cache.set(key,tile);
- img.onload=()=>{tile.ready=true;while(cache.size>(cache===earthTiles?8:12)){const oldest=[...cache].filter(([k,v])=>v.ready&&k!==key).sort((a,b)=>a[1].used-b[1].used)[0];if(!oldest)break;cache.delete(oldest[0]);}terrainChanged()};
- img.onerror=()=>{tile.error=true};img.src=source;return null;
+ const fail=()=>{tile.error=true;terrainIssue();terrainChanged();};const timeout=setTimeout(fail,TERRAIN_WAIT_MS);
+ img.onload=()=>{clearTimeout(timeout);tile.error=false;tile.ready=true;while(cache.size>(cache===earthTiles?8:cache===hiresTiles?24:12)){const oldest=[...cache].filter(([k,v])=>v.ready&&k!==key&&!pinnedTerrain.get(cache)?.has(k)).sort((a,b)=>a[1].used-b[1].used)[0];if(!oldest)break;cache.delete(oldest[0]);}terrainChanged()};
+ img.onerror=()=>{clearTimeout(timeout);fail();};img.src=source;return null;
 }
 const reliefTile=key=>mapTile(reliefTiles,TERRAIN_TILES,key);
 const maskTile=key=>mapTile(earthTiles,EARTH_TILES,key);
+const HI_COLS=144,HI_ROWS=72,HI_NATIVE=600,HI_PADDED=602;
+const terrainAssetBase=new URL('.',document.currentScript?.src||location.href),hiChunks=new Map();
+function hiresTile(key){
+ if(typeof TERRAIN_HIRES_INDEX==='undefined')return null;
+ const chunk=TERRAIN_HIRES_INDEX[key];if(!chunk)return null;
+ if(!TERRAIN_HIRES[key]&&!hiChunks.has(chunk)){
+  const script=document.createElement('script');hiChunks.set(chunk,'pending');
+  script.src=new URL('terrain-hires/'+chunk+'.js?v=bmng200407-v1',terrainAssetBase);
+  const broken=()=>{hiChunks.set(chunk,'error');script.remove();terrainIssue();terrainChanged();};
+  const timer=setTimeout(broken,TERRAIN_WAIT_MS);
+  script.onload=()=>{clearTimeout(timer);hiChunks.set(chunk,'ready');script.remove();terrainChanged();};
+  script.onerror=()=>{clearTimeout(timer);broken();};
+  document.head.appendChild(script);
+ }
+ return mapTile(hiresTiles,TERRAIN_HIRES,key);
+}
+function hiresKeys(s,R,W,H,rect){
+ if(rect||s.zoom<20||typeof TERRAIN_HIRES_INDEX==='undefined')return [];
+ const radius=deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,.99)))+.25;
+ const lat=clamp(s.lat,-89.9,89.9),lon=((s.lon+540)%360+360)%360-180;
+ const span=Math.min(180,radius/Math.max(.05,Math.cos(rad(Math.min(89.9,Math.abs(lat)+radius)))));
+ const cells=[];for(let j=clamp(Math.floor((90-lat-radius)/2.5),0,71);j<=clamp(Math.floor((90-lat+radius)/2.5),0,71);j++)for(let n=Math.floor((lon+180-span)/2.5);n<=Math.floor((lon+180+span)/2.5);n++){
+   const key=((n%144+144)%144)+','+j;if(TERRAIN_HIRES_INDEX[key])cells.push({key,d:Math.hypot((n+.5-(lon+180)/2.5)*Math.cos(rad(lat)),j+.5-(90-lat)/2.5)});
+ }
+ return [...new Set(cells.sort((a,b)=>a.d-b.d).map(c=>c.key))].slice(0,16);
+}
+function hiresAmount(s,R,W,H,rect){return rect?0:clamp((s.zoom-24)/12,0,1)}
+
 function tilePixels(tile,gray=false){
  if(!tile||typeof tile==='number')return tile;
  if(!tile.data){const c=document.createElement('canvas'),img=tile.image;c.width=tile.w=img.naturalWidth;c.height=tile.h=img.naturalHeight;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);const rgba=g.getImageData(0,0,c.width,c.height).data;
@@ -73,9 +107,19 @@ function regionalKeys(s,R,W,H,rect){
  const cells=[];for(let j=top;j<=bottom;j++)for(let n=left;n<=right;n++){const i=(n%16+16)%16;cells.push({key:i+','+j,d:Math.hypot((n+.5-(lon+180)/22.5)*Math.cos(rad(lat)),j+.5-(90-lat)/22.5)})}
  return [...new Set(cells.sort((a,b)=>a.d-b.d).map(c=>c.key))].slice(0,12);
 }
-function warmRegional(s,camera){
+function warmRegional(s,camera,pin=false){
  if(!camera||camera.zoom<3)return;const W=s.width||340,H=s.height||340,R=Math.min(W*.414,H*.43)*camera.zoom;
- const keys=regionalKeys(camera,R,W,H,null);for(const key of keys)reliefTile(key);if(camera.zoom>=7)for(const key of keys.slice(0,8))maskTile(key);
+ const keys=regionalKeys(camera,R,W,H,null),maskKeys=camera.zoom>=7?keys.slice(0,earthSurface?.g?6:8):[],hi=hiresKeys(camera,R,W,H,null);
+ if(pin){pinnedTerrain.set(reliefTiles,new Set(keys));pinnedTerrain.set(earthTiles,new Set(maskKeys));pinnedTerrain.set(hiresTiles,new Set(hi));}
+ for(const key of keys)reliefTile(key);for(const key of maskKeys)maskTile(key);for(const key of hi)hiresTile(key);
+ return {keys,maskKeys,hi};
+}
+function cameraTerrainReady(s,camera){
+ if(!earthReady())return terrainBaseFailed;
+ if(s.mode==='flat'||camera.zoom<3){pinnedTerrain.clear();return true;}
+ const need=warmRegional(s,camera,true);if(!need)return true;
+ const ok=(cache,k)=>cache.get(k)?.ready||cache.get(k)?.error;
+ return need.keys.every(k=>!TERRAIN_TILES[k]||ok(reliefTiles,k))&&need.maskKeys.every(k=>typeof EARTH_TILES[k]!=='string'||ok(earthTiles,k))&&need.hi.every(k=>ok(hiresTiles,k)||['error','ready'].includes(hiChunks.get(TERRAIN_HIRES_INDEX[k]))&&!TERRAIN_HIRES[k]&&(terrainIssue(),true));
 }
 function atlasTexture(g,unit,format,w,h,data=null){
  const tex=g.createTexture();g.activeTexture(g.TEXTURE0+unit);g.bindTexture(g.TEXTURE_2D,tex);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);g.texImage2D(g.TEXTURE_2D,0,format,w,h,0,format,g.UNSIGNED_BYTE,data);return tex;
@@ -85,12 +129,12 @@ function makeAtlas(g,unit,format,tileSize,limit){
  if(!capacity)return null;
  return {g,unit,format,tileSize,cols,rows,capacity,slots:Array(capacity).fill(null),tex:atlasTexture(g,unit,format,tileSize*cols,tileSize*rows)};
 }
-function atlasSync(a,keys,load,table,channel){
+function atlasSync(a,keys,load,table,channel,columns=16){
  if(!a)return;const {g,unit,format,tileSize,cols,slots,capacity,tex}=a,desired=[];
- for(const key of keys){const tile=load(key);if(typeof tile==='number'){const [i,j]=key.split(',').map(Number);table[(j*16+i)*4+2]=tile?2:1;continue;}if(tile)desired.push({key,tile});if(desired.length===capacity)break;}
+ for(const key of keys){const tile=load(key);if(typeof tile==='number'){const [i,j]=key.split(',').map(Number);table[(j*columns+i)*4+2]=tile?2:1;continue;}if(tile)desired.push({key,tile});if(desired.length===capacity)break;}
  const active=new Set(desired.map(x=>x.key));g.activeTexture(g.TEXTURE0+unit);g.bindTexture(g.TEXTURE_2D,tex);
  for(const {key,tile} of desired){let i=slots.findIndex(x=>x===key);if(i<0){i=slots.findIndex(x=>x===null||!active.has(x));if(i<0)continue;g.texSubImage2D(g.TEXTURE_2D,0,(i%cols)*tileSize,Math.floor(i/cols)*tileSize,format,g.UNSIGNED_BYTE,tile.image);slots[i]=key;}}
- for(let s=0;s<slots.length;s++){if(slots[s]===null)continue;const [i,j]=slots[s].split(',').map(Number);if(active.has(slots[s]))table[(j*16+i)*4+channel]=s+1;}
+ for(let s=0;s<slots.length;s++){if(slots[s]===null)continue;const [i,j]=slots[s].split(',').map(Number);if(active.has(slots[s]))table[(j*columns+i)*4+channel]=s+1;}
 }
 function earthGPU(){
  const c=document.createElement('canvas'),g=c.getContext('webgl',{alpha:true,antialias:false,preserveDrawingBuffer:true,premultipliedAlpha:false});
@@ -98,8 +142,8 @@ function earthGPU(){
  const compile=(kind,src)=>{const a=g.createShader(kind);g.shaderSource(a,src);g.compileShader(a);if(!g.getShaderParameter(a,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(a));return a};
  const p=g.createProgram();g.attachShader(p,compile(g.VERTEX_SHADER,'attribute vec2 pos;void main(){gl_Position=vec4(pos,0.,1.);}'));
  g.attachShader(p,compile(g.FRAGMENT_SHADER,`
- precision highp float;uniform sampler2D globalTerrain,regionalTerrain,regionalMask,tileLookup;
- uniform vec2 size,center,geo,reliefGrid,maskGrid;uniform float radius,isFlat,detailMix,maskMix;uniform vec4 rect;
+ precision highp float;uniform sampler2D globalTerrain,regionalTerrain,regionalMask,tileLookup,hiresTerrain,hiresLookup;
+ uniform vec2 size,center,geo,reliefGrid,maskGrid,hiresGrid;uniform float radius,isFlat,detailMix,maskMix,hiresMix;uniform vec4 rect;
  const float PI=3.141592653589793;const vec2 tiles=vec2(16.,8.);
  // Atlas lookup maps NED equirectangular tile coordinates to physical GPU slots.
  vec2 slotOrigin(float code,vec2 grid){float i=code-1.;return vec2(mod(i,grid.x),floor(i/grid.x));}
@@ -110,6 +154,17 @@ function earthGPU(){
   else if(code>.5)high=texture2D(regionalTerrain,(slotOrigin(code,reliefGrid)+loc/675.)/reliefGrid).rgb;
   else high=base;return mix(base,high,detailMix);
  }
+ float hiCode(vec2 cell){if(cell.x<0.||cell.y<0.||cell.x>=144.||cell.y>=72.)return 0.;return floor(texture2D(hiresLookup,(cell+.5)/vec2(144.,72.)).r*255.+.5);}
+ vec4 hiresAt(vec2 uv){vec2 t=uv*vec2(144.,72.),cell=floor(min(t,vec2(143.999999,71.999999))),loc=t-cell;float code=hiCode(cell);if(code<.5||hiresMix<=0.)return vec4(0.);
+  vec2 p=loc*600.+1.;vec3 color=texture2D(hiresTerrain,(slotOrigin(code,hiresGrid)+p/602.)/hiresGrid).rgb;
+  // Fade only at a missing regional neighbor, not at interior tile seams.
+  float fade=1.;
+  if(loc.x<.08&&hiCode(cell-vec2(1.,0.))<.5)fade*=smoothstep(0.,.08,loc.x);
+  if(loc.x>.92&&hiCode(cell+vec2(1.,0.))<.5)fade*=1.-smoothstep(.92,1.,loc.x);
+  if(loc.y<.08&&hiCode(cell-vec2(0.,1.))<.5)fade*=smoothstep(0.,.08,loc.y);
+  if(loc.y>.92&&hiCode(cell+vec2(0.,1.))<.5)fade*=1.-smoothstep(.92,1.,loc.y);
+  return vec4(color,fade*hiresMix);
+ }
  float landAt(vec2 uv){vec2 t=uv*tiles,cell=floor(min(t,tiles-.000001)),loc=t-cell;vec4 code=tileCodes(cell);
   if(code.b>.5)return code.b>1.5?1.:0.;if(code.g<.5)return -1.;vec2 pixel=clamp(loc*2048.,vec2(.5),vec2(2047.5));return texture2D(regionalMask,(slotOrigin(code.g,maskGrid)+pixel/2048.)/maskGrid).r;
  }
@@ -117,11 +172,13 @@ function earthGPU(){
   vec2 xy=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y),uv;float depth=1.;vec2 q=vec2(0.);
   if(isFlat>0.5){uv=(xy-rect.xy)/rect.zw;if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))discard;uv.x=fract(uv.x+geo.x/(2.*PI)+1.);}
   else{q=vec2(xy.x-center.x,center.y-xy.y)/radius;float z=1.-dot(q,q);if(z<0.)discard;depth=sqrt(z);float L=geo.x,B=geo.y,sl=sin(L),cl=cos(L),sb=sin(B),cb=cos(B);vec3 w=vec3(-q.x*sl-q.y*cl*sb+depth*cl*cb,q.y*cb+depth*sb,q.x*cl-q.y*sl*sb+depth*sl*cb);uv=vec2((atan(w.z,w.x)+PI)/(2.*PI),.5-asin(clamp(w.y,-1.,1.))/PI);}
-  vec3 color=terrainAt(uv);
-  if(maskMix>0.){float land=landAt(uv);bool coloredLand=color.g>color.b-.00196;
+  vec4 hi=hiresAt(uv);
+  vec3 color=hi.a>=.9999?hi.rgb:terrainAt(uv);
+  if(hi.a<.9999&&maskMix>0.){float land=landAt(uv);bool coloredLand=color.g>color.b-.00196;
    if(land>=0.&&coloredLand)color=mix(color,vec3(10.,39.,56.)/255.,maskMix*(1.-smoothstep(.08,.92,land)));
    else if(land>.08&&!coloredLand){float d=.000055;vec4 shore=vec4(landAt(vec2(clamp(uv.x-d,0.,1.),uv.y)),landAt(vec2(clamp(uv.x+d,0.,1.),uv.y)),landAt(vec2(uv.x,clamp(uv.y-d,0.,1.))),landAt(vec2(uv.x,clamp(uv.y+d,0.,1.))));float coast=1.-step(.3,shore.x)*step(.3,shore.y)*step(.3,shore.z)*step(.3,shore.w);if(land<.92||coast>.5&&all(greaterThanEqual(shore,vec4(0.))))color=mix(color,vec3(37.,80.,70.)/255.,maskMix*smoothstep(.08,.92,land));}
   }
+  if(hi.a<.9999)color=mix(color,hi.rgb,hi.a);
   if(isFlat<.5){float light=.79+.21*max(0.,dot(vec3(q,depth),normalize(vec3(-.35,.45,.82))));color*=light;color+=vec3(.02,.07,.095)*pow(1.-depth,3.);}
   gl_FragColor=vec4(color,1.);
  }`));
@@ -131,11 +188,14 @@ function earthGPU(){
  if(max<terrainImage.naturalWidth){img=document.createElement('canvas');img.width=max;img.height=Math.round(max/2);img.getContext('2d').drawImage(terrainImage,0,0,img.width,img.height)}
  g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,img);if(img!==terrainImage){img.width=1;img.height=1;}
  const relief=makeAtlas(g,1,g.RGBA,RELIEF_SIZE,12),mask=makeAtlas(g,2,g.LUMINANCE,MASK_SIZE,6),lookup=atlasTexture(g,3,g.RGBA,16,8);
- if(!relief||!mask||g.getError()!==g.NO_ERROR){g.getExtension('WEBGL_lose_context')?.loseContext();throw Error('地理纹理未上传');}
  g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
- const uni=Object.fromEntries(['size','center','geo','radius','isFlat','rect','reliefGrid','maskGrid','detailMix','maskMix','globalTerrain','regionalTerrain','regionalMask','tileLookup'].map(k=>[k,g.getUniformLocation(p,k)]));
- g.uniform1i(uni.globalTerrain,0);g.uniform1i(uni.regionalTerrain,1);g.uniform1i(uni.regionalMask,2);g.uniform1i(uni.tileLookup,3);g.uniform2f(uni.reliefGrid,relief.cols,relief.rows);g.uniform2f(uni.maskGrid,mask.cols,mask.rows);
- return {canvas:c,g,p,uni,base,relief,mask,lookup,table:new Uint8Array(512)};
+ const hires=makeAtlas(g,4,g.RGBA,HI_PADDED,16),hiLookup=atlasTexture(g,5,g.RGBA,HI_COLS,HI_ROWS);
+ 
+ if(!relief||!mask||!hires||g.getError()!==g.NO_ERROR){g.getExtension('WEBGL_lose_context')?.loseContext();throw Error('地理纹理未上传');}
+ g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
+ const uni=Object.fromEntries(['size','center','geo','radius','isFlat','rect','reliefGrid','maskGrid','detailMix','maskMix','globalTerrain','regionalTerrain','regionalMask','tileLookup','hiresGrid','hiresMix','hiresTerrain','hiresLookup'].map(k=>[k,g.getUniformLocation(p,k)]));
+ g.uniform1i(uni.globalTerrain,0);g.uniform1i(uni.regionalTerrain,1);g.uniform1i(uni.regionalMask,2);g.uniform1i(uni.tileLookup,3);g.uniform2f(uni.reliefGrid,relief.cols,relief.rows);g.uniform2f(uni.maskGrid,mask.cols,mask.rows);g.uniform1i(uni.hiresTerrain,4);g.uniform1i(uni.hiresLookup,5);g.uniform2f(uni.hiresGrid,hires.cols,hires.rows);
+ return {canvas:c,g,p,uni,base,relief,mask,lookup,hires,hiLookup,hiTable:new Uint8Array(HI_COLS*HI_ROWS*4),table:new Uint8Array(512)};
 }
 function earthCPU(){
  const c=document.createElement('canvas'),source=document.createElement('canvas');source.width=terrainImage.naturalWidth;source.height=terrainImage.naturalHeight;const ctx=source.getContext('2d',{willReadFrequently:true});ctx.drawImage(terrainImage,0,0);const tw=source.width,th=source.height,rgb=ctx.getImageData(0,0,tw,th).data;source.width=source.height=1;return {canvas:c,rgb,tw,th};
@@ -144,6 +204,8 @@ function earthRegionalTiles(a,s,R,W,H,rect){
  const keys=regionalKeys(s,R,W,H,rect),slots=Array(128),relief=Array(128);
  for(const [k,key] of keys.entries()){const [i,j]=key.split(',').map(Number),n=j*16+i;relief[n]=tilePixels(reliefTile(key));if(s.zoom>=7&&k<8)slots[n]=tilePixels(maskTile(key),true);}
  a.regional=s.zoom>=7?slots:null;a.reliefRegional=keys.length?relief:null;
+ const hi=hiresKeys(s,R,W,H,rect);a.hiresRegional=Array(HI_COLS*HI_ROWS);for(const key of hi){const [x,y]=key.split(',').map(Number);a.hiresRegional[y*HI_COLS+x]=tilePixels(hiresTile(key));}
+
 }
 function earthSample(a,u,v){
  const px=clamp(u*32768,0,32767.999),py=clamp(v*16384,0,16383.999),i=Math.floor(px/2048),j=Math.floor(py/2048),t=a.regional?.[j*16+i];
@@ -177,27 +239,38 @@ function reliefSample(a,u,v,out,k,light,detail,maskMix){
  }
 }
 
+function hiresSample(a,u,v,out,k,light,amount,detail,maskMix){
+ if(amount<=0||!a.hiresRegional){reliefSample(a,u,v,out,k,light,detail,maskMix);return;}const tx=clamp(u*HI_COLS,0,HI_COLS-.000001),ty=clamp(v*HI_ROWS,0,HI_ROWS-.000001),i=Math.floor(tx),j=Math.floor(ty),x=tx-i,y=ty-j,t=a.hiresRegional[j*HI_COLS+i];
+ if(!t?.data){reliefSample(a,u,v,out,k,light,detail,maskMix);return;}
+ const smooth=q=>{q=clamp(q,0,1);return q*q*(3-2*q);};
+ const at=(x,y)=>x>=0&&x<HI_COLS&&y>=0&&y<HI_ROWS&&a.hiresRegional[y*HI_COLS+x]?.data;
+ if(x<.08&&!at(i-1,j))amount*=smooth(x/.08);if(x>.92&&!at(i+1,j))amount*=smooth((1-x)/.08);
+ if(y<.08&&!at(i,j-1))amount*=smooth(y/.08);if(y>.92&&!at(i,j+1))amount*=smooth((1-y)/.08);
+ if(amount<.9999)reliefSample(a,u,v,out,k,light,detail,maskMix);
+ blendSample(t.data,HI_PADDED,HI_PADDED,x*HI_NATIVE+.5,y*HI_NATIVE+.5,out,k,light,amount>=.9999?1:amount);
+}
 function drawEarth(s,R,cx,cy,rect=null){
  if(!earthReady())return false;
  if(!earthSurface){try{earthSurface=earthGPU()||earthCPU()}catch{earthSurface=earthCPU()}}
  if(earthSurface.g?.isContextLost())earthSurface=earthCPU();
  const a=earthSurface,{canvas:c}=a,W=s.width,H=s.height,dpr=Math.min(2,window.devicePixelRatio||1);
  // Screen-space resolution and geographic detail depend on the display and zoom, never on playback state.
- const sourceScale=rect?1:clamp(1.8*5215/R/Math.max(.5,Math.cos(rad(s.lat))),.65,1);
+ const hiMix=hiresAmount(s,R,W,H,rect),sourceScale=rect?1:clamp(1.8*5215*(hiMix>0?8:1)/R/Math.max(.5,Math.cos(rad(s.lat))),.65,1);
  const scale=Math.min(a.g?dpr:sourceScale,a.g?1800/Math.max(W,H):680/Math.max(W,H)),w=Math.max(1,Math.round(W*scale)),h=Math.max(1,Math.round(H*scale));
  if(c.width!==w)c.width=w;if(c.height!==h)c.height=h;
  const sx=w/W,sy=h/H,L=rad(rect?(s.flatCenter||0):s.lon),B=rad(s.lat),detail=rect?0:clamp((s.zoom-3)/2,0,1),maskMix=rect?0:clamp((s.zoom-7)/2,0,1);
- const key=[w,h,...[R,cx,cy,L,B].map(x=>Number(x.toFixed(7))),rect,detail,maskMix].join(',');
+ const key=[w,h,...[R,cx,cy,L,B].map(x=>Number(x.toFixed(7))),rect,detail,maskMix,hiMix].join(',');
  if(a.last!==key){a.last=key;
   if(a.g){const g=a.g,u=a.uni,keys=regionalKeys(s,R,W,H,rect);a.table.fill(0);atlasSync(a.relief,keys.slice(0,a.relief.capacity),reliefTile,a.table,0);if(maskMix>0)atlasSync(a.mask,keys.slice(0,a.mask.capacity),maskTile,a.table,1);g.activeTexture(g.TEXTURE3);g.bindTexture(g.TEXTURE_2D,a.lookup);g.texSubImage2D(g.TEXTURE_2D,0,0,0,16,8,g.RGBA,g.UNSIGNED_BYTE,a.table);
-   g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(a.p);g.uniform2f(u.size,w,h);g.uniform2f(u.center,cx*sx,cy*sy);g.uniform2f(u.geo,L,B);g.uniform1f(u.radius,R*sx);g.uniform1f(u.isFlat,rect?1:0);g.uniform1f(u.detailMix,detail);g.uniform1f(u.maskMix,maskMix);g.uniform4f(u.rect,rect?rect[0]*sx:0,rect?rect[1]*sy:0,rect?rect[2]*sx:1,rect?rect[3]*sy:1);g.drawArrays(g.TRIANGLE_STRIP,0,4);
+   a.hiTable.fill(0);if(hiMix>0)atlasSync(a.hires,hiresKeys(s,R,W,H,rect),hiresTile,a.hiTable,0,HI_COLS);g.activeTexture(g.TEXTURE5);g.bindTexture(g.TEXTURE_2D,a.hiLookup);g.texSubImage2D(g.TEXTURE_2D,0,0,0,HI_COLS,HI_ROWS,g.RGBA,g.UNSIGNED_BYTE,a.hiTable);
+   g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(a.p);g.uniform2f(u.size,w,h);g.uniform2f(u.center,cx*sx,cy*sy);g.uniform2f(u.geo,L,B);g.uniform1f(u.radius,R*sx);g.uniform1f(u.isFlat,rect?1:0);g.uniform1f(u.detailMix,detail);g.uniform1f(u.maskMix,maskMix);g.uniform1f(u.hiresMix,hiMix);g.uniform4f(u.rect,rect?rect[0]*sx:0,rect?rect[1]*sy:0,rect?rect[2]*sx:1,rect?rect[3]*sy:1);g.drawArrays(g.TRIANGLE_STRIP,0,4);
   }else{earthRegionalTiles(a,s,R,W,H,rect);const ctx=c.getContext('2d'),image=a.image?.width===w&&a.image?.height===h?a.image:(a.image=ctx.createImageData(w,h)),out=image.data,sl=Math.sin(L),cl=Math.cos(L),sb=Math.sin(B),cb=Math.cos(B);
    out.fill(0);const qx=Float64Array.from({length:w},(_,i)=>((i+.5)/sx-cx)/R);
    for(let j=0;j<h;j++){const y=(j+.5)/sy,t=(cy-y)/R;for(let i=0;i<w;i++){
     const x=(i+.5)/sx;let u,v,light=1;
     if(rect){u=(x-rect[0])/rect[2];v=(y-rect[1])/rect[3];if(u<0||u>1||v<0||v>1)continue;u=(u+L/(2*Math.PI)+1)%1;}
     else{const q=qx[i],z=1-q*q-t*t;if(z<=0)continue;const d=Math.sqrt(z),X=-q*sl-t*cl*sb+d*cl*cb,Y=t*cb+d*sb,Z=q*cl-t*sl*sb+d*sl*cb;u=(Math.atan2(Z,X)+Math.PI)/(2*Math.PI);v=.5-Math.asin(clamp(Y,-1,1))/Math.PI;light=.79+.21*Math.max(0,-q*.35+t*.45+d*.82);}
-    const k=(j*w+i)*4;reliefSample(a,u,v,out,k,light,detail,maskMix);out[k+3]=255;
+    const k=(j*w+i)*4;hiresSample(a,u,v,out,k,light,hiMix,detail,maskMix);out[k+3]=255;
    }}ctx.putImageData(image,0,0);
   }
  }
@@ -251,7 +324,7 @@ function globePlaybackPlan(s,start){
  const a=s.f.stops,phases=[],reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const push=(kind,i,ms,detail={})=>phases.push({kind,i,ms:reduced?(kind==='hold'||kind==='overviewHold'?220:1):ms,...detail});
  const first=globeClose(s,start),alreadyFramed=globeAngle(v3(s.lat,s.lon),v3(first.lat,first.lon))<rad(.01)&&Math.abs(Math.log(s.zoom/first.zoom))<.005;
- if(!alreadyFramed)push('focus',start,500);push('hold',start,140);
+ if(!alreadyFramed)push('focus',start,500);push('hold',start,200);
  for(let i=start+1;i<a.length;i++){
   const old=globeChapter(s,i-1),g=globeChapter(s,i),newChapter=old.start!==g.start;
   const connected=!newChapter&&(!s.f.real||a[i].connectFromPrevious===true);
@@ -259,10 +332,10 @@ function globePlaybackPlan(s,start){
   if(newChapter){push('overview',i-1,650,{g:old});push('overviewHold',i-1,1000,{g:old});}
   if(connected&&distance>.015){
    const long=distance>26;
-   push('fly',i,long?clamp(2000+distance*8,2400,3300):clamp(680+distance*18,780,1350),{from:i-1,long});
+   push('fly',i,long?clamp(2600+distance*10,3200,4100):clamp(1020+distance*22,1120,1820),{from:i-1,long});
   }else if(!connected)push('relocate',i,900);
   else push('focus',i,220);
-  push('hold',i,140);
+  push('hold',i,200);
  }
  const last=a.length-1;push('overview',last,650,{g:globeChapter(s,last)});push('overviewHold',last,1200,{g:globeChapter(s,last)});push('finalZoom',last,900);push('world',last,1);
  return phases;
@@ -290,8 +363,8 @@ function globeTarget(s,p){
 }
 function enterGlobePhase(s,t){
  const player=s.player,p=player.phases[player.step];if(!p){stopPlayback();return false;}
- player.started=t;player.from={lat:s.lat,lon:s.lon,zoom:s.zoom};player.to=globeTarget(s,p);warmRegional(s,player.to);s.cameraPhase=p.kind;s.cameraChapter=globeChapter(s,p.i);s.showAll=false;
- if(p.kind==='fly'){s.index=p.i;s.routeProgress=0;s.flightPoint=globePoint(s.f.stops[p.from]);}
+ player.started=t;player.from={lat:s.lat,lon:s.lon,zoom:s.zoom};player.to=globeTarget(s,p);warmRegional(s,player.to);const next=player.phases[player.step+1];if(next)warmRegional(s,globeTarget(s,next));s.cameraPhase=p.kind;s.cameraChapter=globeChapter(s,p.i);s.showAll=false;
+ if(p.kind==='fly'){s.index=p.i;s.routeProgress=0;s.transportFacing=0;s.flightPoint=globePoint(s.f.stops[p.from]);}
  else {s.index=p.i;s.routeProgress=1;s.flightPoint=null;}
  if(p.kind==='overviewHold'&&globeFrame(s,p.g).global)globeSetMode(s,'flat');else if(p.kind!=='world')globeSetMode(s,'sphere');updateGlobeUI(s);globeStatus(s,p);
  if(p.kind==='world'){s.showAll=true;s.cameraChapter=null;globeSetMode(s,'flat');updateGlobeUI(s);stopPlayback();el('globeHint').textContent='全年足迹 · 世界地图';return false}
@@ -302,7 +375,7 @@ function stepGlobePlayer(s,t){
  const p=player.phases[player.step];if(!p)return false;
  const smooth=q=>q*q*(3-2*q),zoomMix=(a,b,q)=>Math.exp(Math.log(Math.max(.76,a))+(Math.log(Math.max(.76,b))-Math.log(Math.max(.76,a)))*q);
  const q=clamp((t-player.started)/p.ms,0,1),ease=smooth(q);const a=player.from,b=player.to;
- let loc,zoom;
+ let loc,zoom;const prevFlight=s.flightPoint,prevProgress=s.routeProgress;
  if(p.kind==='fly'){
   const av=globePoint(s.f.stops[p.from]),bv=globePoint(s.f.stops[p.i]),progress=p.long?ease:q,edge=p.long?.28:.20;
   s.flightPoint=globeCameraMix(av,bv,progress);s.routeProgress=progress;loc=globeLatLon(s.flightPoint);zoom=b.travelZoom;
@@ -310,13 +383,19 @@ function stepGlobePlayer(s,t){
   if(q<edge){const k=smooth(q/edge);loc=globeLatLon(globeCameraMix(v3(a.lat,a.lon),s.flightPoint,k));zoom=zoomMix(a.zoom,b.travelZoom,k);}
   else if(q>1-edge){const k=smooth((q-1+edge)/edge);loc=globeLatLon(globeCameraMix(s.flightPoint,v3(b.lat,b.lon),k));zoom=zoomMix(b.travelZoom,b.zoom,k);}
  }else{const hold=p.kind==='hold'||p.kind==='overviewHold';loc=hold?{lat:b.lat,lon:b.lon}:globeLatLon(globeCameraMix(v3(a.lat,a.lon),v3(b.lat,b.lon),ease));zoom=hold?b.zoom:zoomMix(a.zoom,b.zoom,ease);}
+ if(!cameraTerrainReady(s,{...loc,zoom})){
+   // Back up animation clock on genuinely missing local data. Keep the last complete frame.
+   s.flightPoint=prevFlight;s.routeProgress=prevProgress;s.terrainWaiting=true;return true;
+ }
+ s.terrainWaiting=false;
  s.lat=loc.lat;s.lon=loc.lon;s.zoom=zoom;
+ if(p.kind==='fly'&&q<.95&&(!player.prefetchedAt||t-player.prefetchedAt>180)){player.prefetchedAt=t;const ahead=globeLatLon(globeCameraMix(globePoint(s.f.stops[p.from]),globePoint(s.f.stops[p.i]),Math.min(1,q+.24)));warmRegional(s,{...ahead,zoom:Math.min(b.zoom,b.travelZoom)});}
  if(q>=1){player.step++;return enterGlobePhase(s,t)}return true;
 }
 function footprintMarkup(y){
  const f=makeFootprint(y);
  if(!f.stops.length)return '';
- return '<div class="section-title"><h2>年度足迹</h2><span>可旋转地球仪 · '+(f.real?'已明确记录的到访':'虚构示例')+'</span></div><section class="footprint" aria-label="年度足迹地球仪"><div class="globe-head"><div><span class="globe-kicker">WORLD IN MOTION · '+y+'</span><h3>这一年，走过的世界</h3></div><button data-footprint-rules>提取规则</button></div><div class="globe-layout"><div class="globe-main"><div class="globe-map-panel"><div class="globe-toolbar"><div class="globe-mode"><button data-globe-mode="sphere" aria-pressed="true">地球仪</button><button data-globe-mode="flat" aria-pressed="false">世界地图</button></div><div class="globe-zoom"><button data-globe-zoom="-1" aria-label="缩小地球">−</button><button data-globe-zoom="1" aria-label="放大地球">＋</button></div></div><div class="globe-stage"><canvas id="globeCanvas" aria-label="拖动旋转地球，显示旅行示意线路"></canvas></div><div class="globe-hint" id="globeHint">拖动旋转 · 点击城市 · 播放年度足迹</div></div><div class="globe-controls"><button id="globePlay" class="globe-play" aria-label="播放足迹">▶ 播放</button><label for="globeRange" class="sr">足迹时间轴</label><input id="globeRange" type="range" min="0" max="'+(f.stops.length-1)+'" step="1" value="0"><button data-globe-all>全览</button></div><div class="globe-dates"><span>'+globeEsc(f.stops[0].dateLabel||f.stops[0].date)+'</span><span id="globeDate"></span><span>'+globeEsc(f.stops.at(-1).dateLabel||f.stops.at(-1).date)+'</span></div><div id="globeStops" class="globe-stops">'+f.stops.map((s,i)=>'<button data-globe-index="'+i+'"><small>'+globeEsc(s.dateLabel||s.date.slice(5))+'</small><b>'+(s.kind==='mountain'?'△ ':'')+globeEsc(s.name)+'</b></button>').join('')+'</div></div><div class="globe-information"><div class="globe-stats"><div><strong>'+f.cityCount+'</strong><span>记录地点</span></div><div><strong>'+f.countryCount+'</strong><span>国家/地区</span></div><div><strong>'+f.stops.length+'</strong><span>行程节点</span></div></div><div class="globe-current" id="globeCurrent"></div><div class="globe-legend"><span><i></i>有交通记录的连接</span><span><i class="dashed"></i>'+(f.real?'只连接明确起终点':'仅知道前后地点')+'</span><span><i class="canceled-line"></i>计划取消 · 未到访</span><span class="globe-claim-legend"><i></i>中国主张的南海九段线（存在争议）</span></div>'+(f.canceled.length?cancelledMarkup(f):'')+'<div class="globe-source-note">连线及箭头仅示意记录中的出发与到达方向，并非实际飞行或 GPS 轨迹；既往已完成路线始终保留。停留时长未核实，不自动推算。</div></div></div><div class="globe-foot"><span>确定性流程：'+f.stops.length+' 个到访 · 去重 '+f.duplicates+' 条 · 排除 '+(f.rejectedCount??f.rejected.length)+' 条</span><div class="globe-foot-actions"><button data-footprint-review>查看排除记录</button><button data-footprint-export>导出足迹 JSON</button></div></div><p class="globe-attrib">地图：Natural Earth NE1_50M_SR_W 地形阴影、水深与土地覆盖；1:10m 海岸、国界、省级界线及河流（公共领域）。深色配色为改绘。九段线：<a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c" target="_blank" rel="noopener noreferrer">mapmakersami</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · 原地图数字化示意，非官方精确坐标或主权界线。</p></section>';
+ return '<div class="section-title"><h2>年度足迹</h2><span>可旋转地球仪 · '+(f.real?'已明确记录的到访':'虚构示例')+'</span></div><section class="footprint" aria-label="年度足迹地球仪"><div class="globe-head"><div><span class="globe-kicker">WORLD IN MOTION · '+y+'</span><h3>这一年，走过的世界</h3></div><button data-footprint-rules>提取规则</button></div><div class="globe-layout"><div class="globe-main"><div class="globe-map-panel"><div class="globe-toolbar"><div class="globe-mode"><button data-globe-mode="sphere" aria-pressed="true">地球仪</button><button data-globe-mode="flat" aria-pressed="false">世界地图</button></div><div class="globe-zoom"><button data-globe-zoom="-1" aria-label="缩小地球">−</button><button data-globe-zoom="1" aria-label="放大地球">＋</button></div></div><div class="globe-stage"><canvas id="globeCanvas" aria-label="拖动旋转地球，显示旅行示意线路"></canvas></div><div class="globe-hint" id="globeHint">拖动旋转 · 点击城市 · 播放年度足迹</div></div><div class="globe-controls"><button id="globePlay" class="globe-play" aria-label="播放足迹">▶ 播放</button><label for="globeRange" class="sr">足迹时间轴</label><input id="globeRange" type="range" min="0" max="'+(f.stops.length-1)+'" step="1" value="0"><button data-globe-all>全览</button></div><div class="globe-dates"><span>'+globeEsc(f.stops[0].dateLabel||f.stops[0].date)+'</span><span id="globeDate"></span><span>'+globeEsc(f.stops.at(-1).dateLabel||f.stops.at(-1).date)+'</span></div><div id="globeStops" class="globe-stops">'+f.stops.map((s,i)=>'<button data-globe-index="'+i+'"><small>'+globeEsc(s.dateLabel||s.date.slice(5))+'</small><b>'+(s.kind==='mountain'?'△ ':'')+globeEsc(s.name)+'</b></button>').join('')+'</div></div><div class="globe-information"><div class="globe-stats"><div><strong>'+f.cityCount+'</strong><span>记录地点</span></div><div><strong>'+f.countryCount+'</strong><span>国家/地区</span></div><div><strong>'+f.stops.length+'</strong><span>行程节点</span></div></div><div class="globe-current" id="globeCurrent"></div><div class="globe-legend"><span><i></i>有交通记录的连接</span><span><i class="dashed"></i>'+(f.real?'只连接明确起终点':'仅知道前后地点')+'</span><span><i class="canceled-line"></i>计划取消 · 未到访</span><span class="globe-claim-legend"><i></i>中国主张的南海九段线（存在争议）</span></div>'+(f.canceled.length?cancelledMarkup(f):'')+'<div class="globe-source-note">连线及箭头仅示意记录中的出发与到达方向，并非实际飞行或 GPS 轨迹；既往已完成路线始终保留。停留时长未核实，不自动推算。</div></div></div><div class="globe-foot"><span>确定性流程：'+f.stops.length+' 个行程节点 · 去重 '+f.duplicates+' 条 · 排除 '+(f.rejectedCount??f.rejected.length)+' 条</span><div class="globe-foot-actions"><button data-footprint-review>查看排除记录</button><button data-footprint-export>导出足迹 JSON</button></div></div><p class="globe-attrib">地图：Natural Earth NE1_50M_SR_W；东亚及北美高倍缩放使用 NASA Blue Marble Next Generation（500 米，2004 年 7 月）地形及水深；1:10m 海岸、国界、省级界线及河流（公共领域）。深色配色为改绘。九段线：<a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c" target="_blank" rel="noopener noreferrer">mapmakersami</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · 原地图数字化示意，非官方精确坐标或主权界线。</p></section>';
 }
 function cancelledMarkup(f){return '<div class="cancelled-card"><div class="cancelled-head"><b>未实现的旅行计划 · '+f.canceled.length+' 项</b><button data-cancel-toggle aria-pressed="true">隐藏取消计划</button></div>'+f.canceled.map((p,i)=>'<div class="cancelled-row"><div><span class="cancel-cross">×</span> <b>'+globeEsc(p.from.name)+' → '+globeEsc(p.to.name)+'</b><small>'+globeEsc((transportName(p.transport||p.transportFromPrevious)?transportName(p.transport||p.transportFromPrevious)+' · ':'')+p.reason)+' · 未计入到访</small></div><div><button data-cancel-focus="'+i+'">地图定位</button><button data-cancel-evidence="'+i+'">取消原因</button></div></div>').join('')+'</div>'}
 function visibleCancel(s){if(s.cancelVisible===false)return [];let date=s.f.stops[s.index]?.date||'';return (s.f.canceled||[]).filter(p=>s.showAll||p.date<=date)}
@@ -326,14 +405,23 @@ function showCancelEvidence(p){modal('未成行 · '+p.to.name,'<div class="deta
 function initGlobe(y){
  let canvas=el('globeCanvas');if(!canvas)return;
  let f=makeFootprint(y),first=f.stops[0],s={cancelVisible:true,cancelMarkers:[],canvas,ctx:canvas.getContext('2d'),f,index:0,showAll:false,lat:first.lat,lon:first.lon,zoom:1,chapters:globeChapters(f),cameraChapter:null,cameraPhase:null,player:null,flightPoint:null,mode:'sphere',drag:null,play:false,at:0,anim:null,markers:[],width:0,height:0};
- footprintState=s;
+ footprintState=s;if(terrainWarning||typeof TERRAIN_HIRES_INDEX==='undefined')terrainIssue();
  function fit(){let r=canvas.getBoundingClientRect(),d=Math.min(2,window.devicePixelRatio||1);if(r.width<1||r.height<1)return;s.width=r.width;s.height=r.height;canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);s.ctx.setTransform(d,0,0,d,0,0);drawGlobe(s)}
  s.resize=new ResizeObserver(fit);s.resize.observe(canvas);fit();const initial=globeClose(s,0);Object.assign(s,initial);drawGlobe(s);
  const pointer=e=>({x:e.clientX,y:e.clientY});
- canvas.addEventListener('pointerdown',e=>{stopPlayback();let p=pointer(e);s.anim=null;s.drag={...p,lat:s.lat,lon:s.lon,moved:false,touch:e.pointerType==='touch'};canvas.setPointerCapture(e.pointerId)});
- canvas.addEventListener('pointermove',e=>{if(!s.drag)return;let p=pointer(e),dx=p.x-s.drag.x,dy=p.y-s.drag.y;if(Math.abs(dx)+Math.abs(dy)>5)s.drag.moved=true;if(s.drag.moved&&s.mode!=='flat'&&(!s.drag.touch||Math.abs(dx)>=Math.abs(dy))){s.lon=s.drag.lon-dx*.37/s.zoom;s.lat=clamp(s.drag.lat+dy*.37/s.zoom,-78,78);drawGlobe(s)}});
- canvas.addEventListener('pointerup',e=>{if(!s.drag)return;let moved=s.drag.moved;s.drag=null;if(moved){drawGlobe(s);return;}let rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;const nearest=(markers,radius)=>{let hit=null;for(const m of markers||[]){const distance=Math.hypot(m.x-x,m.y-y);if(distance<radius){hit=m;radius=distance}}return hit};let hit=nearest(s.markers,17),cancelled=nearest(s.cancelMarkers,13);if(cancelled&&(!hit||Math.hypot(cancelled.x-x,cancelled.y-y)<Math.hypot(hit.x-x,hit.y-y))){showCancelEvidence(cancelled.plan);return}if(hit)setGlobeIndex(hit.index,true,s.showAll)});
- canvas.addEventListener('pointercancel',()=>{s.drag=null;drawGlobe(s);});
+ canvas.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0)return;s.drag={...pointer(e),id:e.pointerId,touch:e.pointerType==='touch',intent:'pending'};});
+ canvas.addEventListener('pointermove',e=>{const drag=s.drag;if(!drag||drag.id!==e.pointerId)return;const p=pointer(e),dx=p.x-drag.x,dy=p.y-drag.y;
+  if(drag.intent==='pending'&&Math.abs(dx)+Math.abs(dy)>5){
+   if(s.mode==='flat'||drag.touch&&Math.abs(dx)<Math.abs(dy)){drag.intent='scroll';return;}
+   drag.intent='pan';drag.lon=s.lon;drag.lat=s.lat;stopPlayback();canvas.setPointerCapture(e.pointerId);
+  }
+  if(drag.intent==='pan'){s.lon=drag.lon-dx*.37/s.zoom;s.lat=clamp(drag.lat+dy*.37/s.zoom,-78,78);drawGlobe(s)}
+ });
+ canvas.addEventListener('pointerup',e=>{const drag=s.drag;if(!drag||drag.id!==e.pointerId)return;s.drag=null;if(drag.intent!=='pending'||Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>5)return;let rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;const nearest=(markers,radius)=>{let hit=null;for(const m of markers||[]){const distance=Math.hypot(m.x-x,m.y-y);if(distance<radius){hit=m;radius=distance}}return hit};let hit=nearest(s.markers,17),cancelled=nearest(s.cancelMarkers,13);if(cancelled&&(!hit||Math.hypot(cancelled.x-x,cancelled.y-y)<Math.hypot(hit.x-x,hit.y-y))){stopPlayback();showCancelEvidence(cancelled.plan);return}if(hit){stopPlayback();setGlobeIndex(hit.index,true,s.showAll)}});
+ const clearDrag=e=>{if(s.drag?.id===e.pointerId)s.drag=null;};
+ canvas.addEventListener('pointercancel',clearDrag);
+ canvas.addEventListener('lostpointercapture',clearDrag);
+ canvas.addEventListener('pointerleave',e=>{if(s.drag?.intent!=='pan')clearDrag(e)});
  canvas.addEventListener('wheel',e=>{if(!e.ctrlKey||s.mode==='flat')return;e.preventDefault();stopPlayback();s.anim=null;s.zoom=clamp(s.zoom*(e.deltaY<0?1.15:1/1.15),.76,GLOBE_MAX_ZOOM);drawGlobe(s)},{passive:false});
  el('globeRange').addEventListener('input',e=>{stopPlayback();setGlobeIndex(Number(e.target.value),true)});
  const playButton=el('globePlay');let pointerPaused=false;
@@ -352,25 +440,31 @@ function globeAnimate(t){
   // A logical playback tick is committed only with a visual frame. Long
   // main-thread stalls must slow the animation, never jump along the route.
   if(!first&&!s.forceFrame&&elapsed<45){requestGlobeFrame();return}
-  player.renderAt=t;player.clock+=Math.min(elapsed,90);
+  player.renderAt=t;const advance=Math.min(elapsed,90);player.clock+=advance;
   moving=stepGlobePlayer(s,player.clock);
+  if(s.terrainWaiting){player.clock-=advance;requestGlobeFrame();return;}
   // Reduced-motion playback jumps through zero-motion phases in one visual tick.
   // Never skip the hold phase showing each recorded location.
   let cap=12,p=s.player?.phases[s.player.step];
-  while(s.play&&reducedGlobe()&&p&&p.ms<=1&&cap-->0){player.clock=player.started+p.ms;moving=stepGlobePlayer(s,player.clock);p=s.player?.phases[s.player.step];}
+  while(s.play&&reducedGlobe()&&p&&p.ms<=1&&cap-->0){player.clock=player.started+p.ms;moving=stepGlobePlayer(s,player.clock);if(s.terrainWaiting){requestGlobeFrame();return}p=s.player?.phases[s.player.step];}
   const hold=s.play&&['hold','overviewHold'].includes(s.cameraPhase),step=s.player?.step;
   if(first||s.forceFrame||!hold||s.lastDrawStep!==step){
    s.forceFrame=false;drawGlobe(s);s.lastDraw=t;s.lastDrawStep=step;
   }
  }else{
-  if(s.anim){let a=s.anim,p=clamp((t-a.t)/a.ms,0,1),q=p*p*(3-2*p),loc=globeLatLon(globeCameraMix(v3(a.lat0,a.lon0),v3(a.lat1,a.lon1),q));s.lon=loc.lon;s.lat=loc.lat;s.zoom=Math.exp(Math.log(a.zoom0)+(Math.log(a.zoom1)-Math.log(a.zoom0))*q);if(p>=1)s.anim=null;else moving=true;}
+  if(s.anim){
+   let a=s.anim,p=clamp((t-a.t)/a.ms,0,1),q=p*p*(3-2*p),loc=globeLatLon(globeCameraMix(v3(a.lat0,a.lon0),v3(a.lat1,a.lon1),q)),zoom=Math.exp(Math.log(a.zoom0)+(Math.log(a.zoom1)-Math.log(a.zoom0))*q);
+   const elapsed=Math.max(0,t-(a.renderAt??a.t));a.renderAt=t;
+   if(!cameraTerrainReady(s,{...loc,zoom})){a.t+=elapsed;requestGlobeFrame();return;}
+   s.lon=loc.lon;s.lat=loc.lat;s.zoom=zoom;if(p>=1)s.anim=null;else moving=true;
+  }
   if(s.forceFrame||!moving&&!s.anim||!s.lastDraw||t-s.lastDraw>45){s.forceFrame=false;drawGlobe(s);s.lastDraw=t;s.lastDrawStep=s.player?.step;}
  }
  if(s.play||moving||s.anim)requestGlobeFrame();
 }
 function globePlayLabel(s){let b=el('globePlay');if(b){b.textContent=s.play?'Ⅱ 暂停':'▶ 播放';b.setAttribute('aria-label',s.play?'暂停足迹':'播放足迹')}}
 function pausePlayback(){let s=footprintState;if(!s?.play)return;s.play=false;if(s.player){s.player.pausedAt=performance.now();s.player.renderAt=null;}cancelAnimationFrame(globeRenderFrame);globePlayLabel(s);const leg=currentLeg(s);el('globeHint').textContent=leg?'已暂停 · '+(transportName(leg.mode)||'交通方式未记录')+' · '+leg.from.name+' → '+leg.to.name :'已暂停 · 继续播放将从此处开始'}
-function stopPlayback(){let s=footprintState;if(!s)return;const wasFlying=Boolean(currentLeg(s));s.play=false;s.player=null;s.cameraChapter=null;s.cameraPhase=null;s.flightPoint=null;s.revealAt=0;s.routeProgress=1;s.anim=null;globePlayLabel(s);const hint=el('globeHint');if(hint)hint.textContent=s.mode==='flat'?'全球一次展示 · 点击城市查看记录':'拖动旋转 · 点击城市 · 播放年度足迹';if(wasFlying&&el('globeCurrent'))updateGlobeUI(s)}
+function stopPlayback(){let s=footprintState;if(!s)return;const wasFlying=Boolean(currentLeg(s));s.play=false;s.terrainWaiting=false;pinnedTerrain.clear();s.player=null;s.cameraChapter=null;s.cameraPhase=null;s.flightPoint=null;s.revealAt=0;s.routeProgress=1;s.anim=null;globePlayLabel(s);const hint=el('globeHint');if(hint)hint.textContent=s.mode==='flat'?'全球一次展示 · 点击城市查看记录':'拖动旋转 · 点击城市 · 播放年度足迹';if(wasFlying&&el('globeCurrent'))updateGlobeUI(s)}
 function startPlayback(){
  let s=footprintState;if(!s)return;const now=performance.now();s.anim=null;
  if(s.player?.pausedAt){s.player.pausedAt=null;s.player.renderAt=null;s.play=true;globePlayLabel(s);globeStatus(s,s.player.phases[s.player.step]);requestGlobeFrame();return}
@@ -379,7 +473,7 @@ function startPlayback(){
 }
 function setGlobeIndex(i,recenter,preserveAll=false){
  let s=footprintState;if(!s)return;s.index=clamp(i,0,s.f.stops.length-1);s.routeProgress=1;s.showAll=Boolean(preserveAll);
- if(recenter&&s.mode!=='flat'){const p=globeClose(s,s.index);if(s.showAll)p.zoom=1;
+ if(recenter&&s.mode!=='flat'){const p=globeClose(s,s.index);if(s.showAll)p.zoom=1;warmRegional(s,p);
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){Object.assign(s,p);s.anim=null;}
   else s.anim={t:performance.now(),ms:680,lat0:s.lat,lon0:s.lon,zoom0:s.zoom,lat1:p.lat,lon1:p.lon,zoom1:p.zoom};
  }
@@ -431,28 +525,34 @@ function drawGeography(s,ctx,project,R,flat=false){
  for(const path of TERRAIN_CLAIM_LINES){let prior=null;for(const [lon,lat] of path){const p=project(v3(lat,lon));if(p[2]<0){prior=null;continue}if(prior&&(!flat||Math.abs(p[0]-prior[0])<W*.48))ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prior=p;}}
  ctx.stroke();
 }
-function drawTransportGlyph(ctx,mode,x,y){
+function drawTransportGlyph(ctx,mode,x,y,facing=1){
  ctx.save();ctx.translate(x,y);
  ctx.shadowColor='#cce8b3';ctx.shadowBlur=8;ctx.fillStyle='#153947';ctx.strokeStyle='#e7ebba';ctx.lineWidth=1.15;
  ctx.beginPath();ctx.arc(0,0,17,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+ // Flip only horizontally; the roof, deck, wheels and wings stay readable.
+ ctx.scale(facing<0?-1:1,1);
  ctx.lineWidth=1;ctx.lineJoin='round';ctx.lineCap='round';ctx.fillStyle='#f9edc3';ctx.strokeStyle='#f9edc3';
  function polygon(points){ctx.beginPath();points.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));ctx.closePath();ctx.fill();}
  function windowBar(a,b,w,h){ctx.fillStyle='#265562';ctx.fillRect(a,b,w,h);ctx.fillStyle='#f9edc3';}
  if(mode==='plane'){
-  polygon([[0,-14],[-2,-7],[-3,-2],[-13,4],[-13,7],[-3,4],[-2,10],[-6,13],[-6,15],[0,13],[6,15],[6,13],[2,10],[3,4],[13,7],[13,4],[3,-2],[2,-7]]);
+  // Side silhouette: forward cockpit, elevated tail, swept wing below.
+  polygon([[-14,-9],[-10,-9],[-5,-3],[7,-3],[14,0],[12,3],[-1,4],[-7,10],[-11,10],[-6,4],[-12,3],[-15,0],[-10,-2]]);
+  polygon([[-1,-3],[-6,-8],[-3,-8],[4,-3]]);windowBar(7,-1,3,2);
  }else if(mode==='ferry'){
-  polygon([[-13,-2],[13,-2],[10,5],[-10,5]]);
-  ctx.fillRect(-8,-8,14,6);ctx.fillRect(-2,-11,5,3);windowBar(-6,-7,4,3);windowBar(0,-7,4,3);
+  polygon([[-13,-2],[14,-4],[9,5],[-10,5],[-13,2]]);
+  ctx.fillRect(-9,-8,14,6);ctx.fillRect(-5,-11,5,3);windowBar(-7,-7,4,3);windowBar(0,-7,4,3);
   ctx.strokeStyle='#9cd6cb';for(let j of [-7,3]){ctx.beginPath();ctx.moveTo(j,8);ctx.quadraticCurveTo(j+3,10,j+6,8);ctx.stroke();}
  }else if(mode==='highspeed'||mode==='shinkansen'){
   const long=mode==='shinkansen';ctx.beginPath();ctx.moveTo(-14,-6);ctx.lineTo(long?1:6,-6);ctx.quadraticCurveTo(long?5:12,-5,14,3);ctx.lineTo(13,6);ctx.lineTo(-14,6);ctx.closePath();ctx.fill();
   windowBar(-11,-4,4,3);windowBar(-5,-4,4,3);windowBar(1,-4,long?3:5,3);ctx.fillStyle=long?'#62b6d2':'#c8877b';ctx.fillRect(-13,1,long?23:20,2);
  }else if(mode==='metro'||mode==='train'){
-  ctx.beginPath();if(ctx.roundRect)ctx.roundRect(-13,-7,26,13,mode==='metro'?3:1.5);else ctx.rect(-13,-7,26,13);ctx.fill();
-  windowBar(-10,-5,5,4);windowBar(-3,-5,5,4);windowBar(4,-5,5,4);
+  ctx.beginPath();ctx.moveTo(-12,-7);ctx.lineTo(8,-7);ctx.quadraticCurveTo(13,-6,14,-1);ctx.lineTo(13,6);ctx.lineTo(-12,6);ctx.quadraticCurveTo(-14,6,-14,4);ctx.lineTo(-14,-5);ctx.quadraticCurveTo(-14,-7,-12,-7);ctx.fill();
+  windowBar(-10,-5,5,4);windowBar(-3,-5,5,4);windowBar(7,-5,4,5);windowBar(11,2,2,2);
+  // Delineate the forward cab rather than mirror a symmetric box.
+  ctx.strokeStyle='#265562';ctx.beginPath();ctx.moveTo(5,-6);ctx.lineTo(5,5);ctx.stroke();
   ctx.fillStyle=mode==='metro'?'#65c5ad':'#c8877b';ctx.fillRect(-12,1,24,2);
   ctx.fillStyle='#f9edc3';ctx.beginPath();ctx.arc(-8,8,2,0,Math.PI*2);ctx.arc(8,8,2,0,Math.PI*2);ctx.fill();
-  if(mode==='train'){ctx.fillRect(-7,-10,5,3);}
+  if(mode==='train'){ctx.fillRect(6,-10,4,3);}
  }else {ctx.beginPath();ctx.arc(0,0,4.2,0,Math.PI*2);ctx.fill();}
  ctx.restore();
 }
@@ -460,11 +560,21 @@ function drawMovingTransport(s,ctx,project){
  const leg=currentLeg(s);if(!leg||!s.flightPoint)return;
  const q=clamp(s.routeProgress??0,0,1),av=globePoint(leg.from),bv=globePoint(leg.to);
  const p=routePoint(project,av,bv,q);
- if(p[2]>.01&&p[0]>=0&&p[0]<=s.width&&p[1]>=0&&p[1]<=s.height)drawTransportGlyph(ctx,leg.mode,p[0],p[1]);
+ // Compare the local projected route tangent, not camera movement. Hysteresis
+ // prevents numerical noise from flipping the icon on nearly vertical legs.
+ const before=project(globeCameraMix(av,bv,Math.max(0,q-.008))),after=project(globeCameraMix(av,bv,Math.min(1,q+.008)));
+ const dx=after[0]-before[0],dy=after[1]-before[1],length=Math.hypot(dx,dy);
+ if(Math.abs(dx)>Math.max(.05,length*.12))s.transportFacing=dx<0?-1:1;
+ else if(!s.transportFacing)s.transportFacing=dx<0?-1:1;
+ if(p[2]>.01&&p[0]>=0&&p[0]<=s.width&&p[1]>=0&&p[1]<=s.height)drawTransportGlyph(ctx,leg.mode,p[0],p[1],s.transportFacing);
 }
 function drawGlobe(s){
  if(s.mode==='flat'){drawFlatGlobe(s);return;}
  const {ctx,w=0}=s,W=s.width,H=s.height;if(!W||!H||!ctx)return;
+ // Direct drag/zoom and programmatic seeking retain the previous complete
+ // bitmap until the requested local terrain is ready; new pointer positions
+ // are still accepted, and image completion repaints the latest camera.
+ if(!s.play&&!cameraTerrainReady(s,s))return;
  let R=Math.min(W*.414,H*.43)*s.zoom,cx=W/2,cy=H/2-3,L=rad(s.lon),B=rad(s.lat),sinL=Math.sin(L),cosL=Math.cos(L),sinB=Math.sin(B),cosB=Math.cos(B);
  function project(v){let [x,y,z]=v,h=-x*sinL+z*cosL,d=x*cosL*cosB+y*sinB+z*sinL*cosB,vert=-x*cosL*sinB+y*cosB-z*sinL*sinB;return [cx+R*h,cy-R*vert,d]}
  ctx.clearRect(0,0,W,H);
