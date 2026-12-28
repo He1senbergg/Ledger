@@ -172,13 +172,13 @@ html[data-finance-restoring] #ledgerView{display:none}html[data-finance-restorin
  .valuation-line input{padding-inline:4px;font-size:14px}
 }
 
-#profitChoices{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
-#profitChoices button{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;min-height:36px;margin:0;border:1px solid var(--line);border-radius:20px;background:white;color:var(--muted);font-size:13px}
-#profitChoices button::before{content:"";width:14px;height:14px;border:1px solid #bbaea6;border-radius:4px;font-size:12px;line-height:14px;color:white}
-#profitChoices button[aria-pressed="true"]{border-color:var(--series-color);background:color-mix(in srgb,var(--series-color) 9%,white);color:#382821}
-#profitChoices button[aria-pressed="true"]::before{content:"✓";border-color:var(--series-color);background:var(--series-color)}
-@media(hover:hover){#profitChoices button:hover{border-color:var(--series-color)}}
-@media(max-width:640px){#profitChoices button{min-height:40px;padding:7px 10px}}
+:is(#profitChoices,#fxHistoryChoices){display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+:is(#profitChoices,#fxHistoryChoices) button{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;min-height:36px;margin:0;border:1px solid var(--line);border-radius:20px;background:white;color:var(--muted);font-size:13px}
+:is(#profitChoices,#fxHistoryChoices) button::before{content:"";width:14px;height:14px;border:1px solid #bbaea6;border-radius:4px;font-size:12px;line-height:14px;color:white}
+:is(#profitChoices,#fxHistoryChoices) button[aria-pressed="true"]{border-color:var(--series-color);background:color-mix(in srgb,var(--series-color) 9%,white);color:#382821}
+:is(#profitChoices,#fxHistoryChoices) button[aria-pressed="true"]::before{content:"✓";border-color:var(--series-color);background:var(--series-color)}
+@media(hover:hover){:is(#profitChoices,#fxHistoryChoices) button:hover{border-color:var(--series-color)}}
+@media(max-width:640px){:is(#profitChoices,#fxHistoryChoices) button{min-height:40px;padding:7px 10px}}
 
 /* A compact status line on Desktop; label/details stack on narrow screens. */
 .auto-nav-status { display: flex; align-items: baseline; column-gap: .7rem; row-gap: .35rem; flex-wrap: wrap; margin: .55rem 0 .8rem; padding: .65rem .85rem; border: 1px solid #e1e6eb; border-radius: .65rem; background: #f7f8fa; color: #283645; min-width: 0; max-width: 100%; box-sizing: border-box; }
@@ -328,9 +328,9 @@ button.lab-help-inverse:hover{color:#fff;background:#ffffff22}
 .profit-panel { --profit-muted: var(--muted,#786964); }
 .profit-section-heading { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:14px; }
 .profit-section-heading h2 { margin:0; }
-:is(#profitMetric, .daily-statistics .daily-modes) { display:inline-flex;flex:0 0 auto;padding:2px;gap:2px;border:1px solid #dbcac3;border-radius:9px;background:#f8ece6; }
-:is(#profitMetric, .daily-statistics .daily-modes) button { display:inline-flex;align-items:center;justify-content:center;margin:0;line-height:1.15;align-self:center;padding:6px 10px;min-height:32px;color:#734c42;background:none;border:0;border-radius:6px;font-size:13px;font-weight:650; }
-:is(#profitMetric, .daily-statistics .daily-modes) button[aria-pressed="true"] { color:#fff;background:#923b30;box-shadow:0 1px 2px #683b3633; }
+:is(#profitMetric,#fxHistoryMetric, .daily-statistics .daily-modes) { display:inline-flex;flex:0 0 auto;padding:2px;gap:2px;border:1px solid #dbcac3;border-radius:9px;background:#f8ece6; }
+:is(#profitMetric,#fxHistoryMetric, .daily-statistics .daily-modes) button { display:inline-flex;align-items:center;justify-content:center;margin:0;line-height:1.15;align-self:center;padding:6px 10px;min-height:32px;color:#734c42;background:none;border:0;border-radius:6px;font-size:13px;font-weight:650; }
+:is(#profitMetric,#fxHistoryMetric, .daily-statistics .daily-modes) button[aria-pressed="true"] { color:#fff;background:#923b30;box-shadow:0 1px 2px #683b3633; }
 #profitSummary:not([hidden]) { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 12px; }
 #profitSummary .profit-stat { display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;min-width:0;padding:10px 12px;text-align:left;margin:0;background:#fffaf7;border:1px solid #eaded7;border-radius:9px;color:inherit;min-height:72px; }
 @media (hover:hover) { #profitSummary button.profit-stat:hover { border-color:#a6594b; } }
@@ -346,7 +346,7 @@ button.lab-help-inverse:hover{color:#fff;background:#ffffff22}
 #profitChart g[data-profit-index] { cursor:pointer;-webkit-tap-highlight-color:transparent; }
 #profitChart .profit-selected rect,#dailyChart .daily-selected rect,#balanceTrend .balance-trend-selected .balance-point-hit { fill:rgba(150,62,50,.08);stroke:var(--primary-color,#963e32);stroke-dasharray:4 3; }
 #profitChart .profit-selected circle,#dailyChart .daily-selected circle { stroke:white;stroke-width:1.8px;paint-order:normal; }
-#profitDetail,#dailyDetail,#chartDetail,#investmentDetail,#balanceTrendDetail { border:1px solid #eaded7;border-radius:10px;padding:10px 12px;margin-top:10px;background:#fffaf8; }
+#profitDetail,#fxHistoryDetail,#dailyDetail,#chartDetail,#investmentDetail,#balanceTrendDetail { border:1px solid #eaded7;border-radius:10px;padding:10px 12px;margin-top:10px;background:#fffaf8; }
 #profitDetail .profit-detail-title { display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px; }
 .profit-detail-title h3 { margin:0; }
 .profit-detail-title button { min-width:31px;padding:4px 7px; }
@@ -373,7 +373,7 @@ button.lab-help-inverse:hover{color:#fff;background:#ffffff22}
 @media(max-width:480px){
  .profit-section-heading{margin-bottom:10px;}
  .profit-section-heading h2{font-size:16px;}
- :is(#profitMetric, .daily-statistics .daily-modes) button{padding:5px 7px;}
+ :is(#profitMetric,#fxHistoryMetric, .daily-statistics .daily-modes) button{padding:5px 7px;}
  #profitSummary:not([hidden]){gap:4px;grid-template-columns:repeat(2,minmax(0,1fr));}
  #profitSummary .profit-stat{padding:6px 8px;min-height:unset;}
  .profit-record dl{grid-template-columns:1fr;}
@@ -764,11 +764,11 @@ dialog:modal{overscroll-behavior:contain}
  :is(input,textarea):disabled{color:var(--muted)}
  button:focus-visible,a:focus-visible{outline-color:var(--night-accent)}
  .metrics article,.rows,.panel,.project-metrics article:nth-child(3),.review-record,.daily-axis{background:var(--night-panel);color:var(--night-text)}
- .day-heading,.row-icon,.badge,.account-card,.currency-card,.currency-card:first-child,.project-card,.chart-detail,.record-tags i,.category-track,#profitSummary .profit-stat,#profitSummary .profit-stat-main,#profitDetail,#dailyDetail,#chartDetail,#investmentDetail,#balanceTrendDetail{background:var(--night-subtle);color:var(--night-text)}
+ .day-heading,.row-icon,.badge,.account-card,.currency-card,.currency-card:first-child,.project-card,.chart-detail,.record-tags i,.category-track,#profitSummary .profit-stat,#profitSummary .profit-stat-main,#profitDetail,#fxHistoryDetail,#dailyDetail,#chartDetail,#investmentDetail,#balanceTrendDetail{background:var(--night-subtle);color:var(--night-text)}
  .row:hover,button.category-stat:hover,.chart-col.selected-month{background:#49322d}
  .day-heading,.badge,.record-tags i,.row-icon{color:#dec0b3}
  .currency-cny,#ledgerView>.metrics .currency-metric-line>span,#ledgerView>.metrics .currency-metric-line small,.amount.kind-investment,.row-icon.kind-investment,.investment-card-dots,.investment-legend span:first-child,.chart-legend span:nth-child(3){color:var(--night-text)}
- .text-link,#sidebarToggle,.profit-record summary,#profitFilters>summary,#dailyFilters>summary,.profit-rate-chip,:is(#profitMetric,.daily-statistics .daily-modes) button,.finance-picker .fp-text{color:var(--night-accent)}
+ .text-link,#sidebarToggle,.profit-record summary,#profitFilters>summary,#dailyFilters>summary,.profit-rate-chip,:is(#profitMetric,#fxHistoryMetric,.daily-statistics .daily-modes) button,.finance-picker .fp-text{color:var(--night-accent)}
  .notice,.issue,.review-count,.project-review,.review-guide span,.review-reason,.needs-review{background:#3a2d18;color:#f6d69b;border-color:#96733d}
  .project-review h3,.review-guide,.review-reason,.review-count{color:#f6d69b}
  .danger,.auto-nav-failed{background:#3c2220;color:var(--night-up);border-color:#a35b52}
@@ -790,9 +790,9 @@ dialog:modal{overscroll-behavior:contain}
  .chart-legend span:nth-child(1),.chart-legend span:nth-child(2){color:#eda58e}
  th{color:var(--muted)}
  .row,.platform-position,.investment-event,.tag-manager-row,.project-card,.account-line,.badge,th,td,.metric-row{border-color:var(--line)}
- #profitChoices button,#dailyChoices button,#sidebarToggle{background:var(--night-field);border-color:var(--line);color:var(--night-text)}
- #profitChoices button[aria-pressed="true"],#dailyChoices button[aria-pressed="true"]{background:#49322d;color:var(--night-text);border-color:var(--night-accent)}
- :is(#profitMetric,.daily-statistics .daily-modes){background:var(--night-field)}
+ :is(#profitChoices,#fxHistoryChoices) button,#dailyChoices button,#sidebarToggle{background:var(--night-field);border-color:var(--line);color:var(--night-text)}
+ :is(#profitChoices,#fxHistoryChoices) button[aria-pressed="true"],#dailyChoices button[aria-pressed="true"]{background:#49322d;color:var(--night-text);border-color:var(--night-accent)}
+ :is(#profitMetric,#fxHistoryMetric,.daily-statistics .daily-modes){background:var(--night-field)}
  dialog,dialog.finance-picker{background:var(--night-panel);color:var(--night-text);border-color:var(--line)}
  dialog:not(.finance-picker) .dialog-head,.finance-picker .fp-head{background:var(--night-panel);color:var(--night-text)}
  dialog::backdrop,dialog.finance-picker::backdrop{background:#080605b3}
@@ -816,3 +816,35 @@ dialog:modal{overscroll-behavior:contain}
  .chart-bar.investment,.chart-bar.investment.fund{background:#a68e7d}
 
 }
+
+/* The history dialog reuses the investment curve controls, fixed axis and point card. */
+.fx-history-entry{align-items:center;gap:8px;margin-bottom:12px}
+.fx-history-entry h3{margin:0;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.fx-history-entry>button{flex:none;white-space:nowrap;margin:0}
+#fxHistoryDialog{max-width:980px;max-height:calc(100dvh - 24px);width:calc(100% - 30px);--modal-title-gap:10px;color:inherit}
+#fxHistoryDialog .dialog-head h2{margin:0}
+#fxHistoryDialog .fx-history-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:2px 0 12px}
+#fxHistoryStatus{flex:1 1 200px;min-width:0;margin:0;overflow-wrap:anywhere}
+#fxHistoryFilters{margin:0 0 10px}
+#fxHistoryFilters>summary{cursor:pointer;color:var(--primary-color);font-weight:650;font-size:13px;min-height:28px}
+#fxHistoryFilters .fx-history-filters{margin:6px 0 0}
+#fxHistoryFilters .fx-history-filters>label{min-width:0}
+#fxHistoryFilters .fx-history-filters>label>input,#fxHistoryFilters .fx-history-filters>label>select{width:100%;min-width:0}
+#fxHistoryLegend:not([hidden]){margin-block:10px 4px}
+#fxHistoryPlot.with-profit-axis{grid-template-columns:clamp(54px,8vw,76px) minmax(0,1fr)}
+#fxHistoryAxis{font-size:10px}
+#fxHistoryAxis .profit-axis-unit{font-size:9px}
+#fxHistoryScroll{min-width:0;margin-top:0}
+#fxHistoryChart svg{display:block;max-width:none}
+#fxHistoryChart g[data-fx-point]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+#fxHistoryChart g:focus{outline:none}
+#fxHistoryChart g:focus-visible circle,#fxHistoryChart .fx-history-selected circle{stroke:var(--primary-color);stroke-width:1.8px}
+#fxHistoryChart .fx-history-selected rect{fill:rgba(150,62,50,.08);stroke:var(--primary-color);stroke-dasharray:4 3}
+#fxHistoryDetail .profit-detail-title{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.fx-history-point-row{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.fx-history-point-row strong{min-width:0;overflow-wrap:anywhere}
+@media(min-width:761px){#fxHistoryFilters .fx-history-filters{grid-template-columns:repeat(2,minmax(132px,1fr)) minmax(130px,1fr) minmax(70px,.6fr) minmax(145px,1.2fr);gap:10px}}
+@media(max-width:760px){#fxHistoryFilters .fx-history-filters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px 5px}#fxHistoryFilters .fx-history-filters>label{grid-column:span 2;font-size:12px}#fxHistoryFilters .fx-history-filters>label:nth-child(-n+2){grid-column:span 3}#fxHistoryFilters select{padding-inline:6px 3px;font-size:12px}#fxHistoryDialog .fx-history-heading{align-items:flex-start}#fxHistoryDialog .fx-history-heading p{flex-basis:100%}.fx-history-entry>button{padding-inline:10px}}
+@media(prefers-color-scheme:dark){#fxHistoryChart svg text{fill:var(--muted)}#fxHistoryChart svg line[stroke="#e6ddda"]{stroke:var(--line)}}
+:root[data-theme="dark"] #fxHistoryChart svg text{fill:var(--muted)}
+:root[data-theme="dark"] #fxHistoryChart svg line[stroke="#e6ddda"]{stroke:var(--line)}

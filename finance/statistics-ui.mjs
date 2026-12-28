@@ -2,7 +2,7 @@ import {periodStatistics} from './statistics.mjs';
 import {formatAmountAxis} from './chart-metrics.mjs';
 import {tagsOf} from './finance.mjs';
 import {availableTags} from './tags.mjs';
-import {overviewFxDetailLabel} from './overview-fx.mjs';
+import {overviewFxDetailLabel,activeFxArchive} from './overview-fx.mjs';
 const icons={'饮食':'食','个人护理':'剪','账户验证':'验','住房水电':'⌂','电子设备':'▣','餐饮':'餐','交通':'车','食品饮料':'食','娱乐学习':'娱','日用服饰':'衣','医疗健康':'＋','旅行':'旅','工资奖金':'薪','公积金':'金','待分类':'?'};
 const dailyColors={expense:'#e95f64',income:'#238052'};
 const axisTextColors={expense:'#ae343d',income:'#238052'};
@@ -33,11 +33,115 @@ export function dailyScales(rows,series){
  const scales=Object.fromEntries(bounds.map(b=>[b.key,axisStep(Math.max(above?b.above/above:0,below?b.below/below:0)||1)]));
  return {steps:axisSteps,below,scales};
 }
+// Calendar periods use the last archived value within the selected range.
+// Dates with no newly published quote retain the last real sourceDate.
+const fxCodes=['USD','JPY','GBP','HKD','EUR'];
+const fxDateValid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+export function fxChartPoints(archive,{from,to,unit='month',series=fxCodes,metric='rate'}={}){
+ if(!archive||!fxDateValid(from)||!fxDateValid(to)||from>to||!series.length||!['year','month','day'].includes(unit))return [];
+ const begin=from>archive.start?from:archive.start,end=to<archive.asOf?to:archive.asOf;
+ if(begin>end)return [];
+ const keys=Object.keys(archive.rates).sort(),buckets=new Map();
+ let i=0,prior=null,base=null;
+ for(let time=Date.parse(begin);time<=Date.parse(end);time+=86400000){
+  const date=new Date(time).toISOString().slice(0,10);
+  while(i<keys.length&&keys[i]<=date){const k=keys[i++],r=archive.rates[k];if(r?.sourceDate<=date&&series.every(c=>Number.isFinite(r.values?.[c])&&r.values[c]>0))prior=r;}
+  if(!prior)continue;
+  const raw=Object.fromEntries(series.map(c=>[c,prior.values[c]]));base??=raw;
+  const key=date.slice(0,unit==='year'?4:unit==='month'?7:10),fresh=prior.sourceDate===date;
+  const old=buckets.get(key),values=Object.fromEntries(series.map(c=>[c,metric==='change'?(raw[c]/base[c]-1)*100:raw[c]]));
+  buckets.set(key,{key,date,sourceDate:prior.sourceDate,raw,values,observed:!!old?.observed||fresh,carried:!fresh,baseDate:begin});
+ }
+ return [...buckets.values()];
+}
+// Price ranges need a local scale (JPY per 1 unit is only ~0.04 CNY).
+// A shared change scale instead includes the zero baseline for comparisons.
+export function fxChartScale(values,metric='rate'){
+ const sample=values.filter(Number.isFinite);if(!sample.length)return {ticks:[],min:0,max:1,step:1};
+ let lo=sample.reduce((m,v)=>Math.min(m,v),Infinity),hi=sample.reduce((m,v)=>Math.max(m,v),-Infinity);
+ if(metric==='change'){lo=Math.min(0,lo);hi=Math.max(0,hi);}
+ const spread=hi-lo,pad=spread*0.06||Math.max(Math.abs(hi)*.01,metric==='change'?.1:.000001);
+ lo-=pad;hi+=pad;
+ if(metric==='rate')lo=Math.max(0,lo);
+ const rough=(hi-lo)/5,power=10**Math.floor(Math.log10(rough));
+ const step=power*([1,2,2.5,5,10].find(v=>v*power>=rough)||10);
+ const lower=Math.floor(lo/step+1e-10),upper=Math.ceil(hi/step-1e-10),ticks=Array.from({length:Math.max(2,upper-lower+1)},(_,i)=>Number(((lower+i)*step).toPrecision(12)));
+ return {ticks,min:ticks[0],max:ticks.at(-1),step};
+}
+export function fxChartSegments(points){
+ return points.slice(1).map((p,i)=>({from:i,to:i+1,dashed:!points[i].observed||!p.observed}));
+}
+function createFxHistoryDialog(ctx){
+ const $=id=>document.getElementById(id),e=ctx.escape;
+ const options=fxCodes.map(c=>'<option value="'+c+'">'+currencyNames[c]+' '+c+'</option>').join('');
+ document.body.insertAdjacentHTML('beforeend',`<dialog id="fxHistoryDialog" aria-labelledby="fxHistoryTitle"><div class="dialog-head"><h2 id="fxHistoryTitle">历史汇率</h2><button type="button" class="icon-button" id="closeFxHistory" aria-label="关闭历史汇率" autofocus>×</button></div><div class="fx-history-heading"><p class="muted small" id="fxHistoryStatus"></p><div id="fxHistoryMetric" role="group" aria-label="汇率显示方式"><button type="button" data-fx-metric="rate" aria-pressed="true">汇率</button><button type="button" data-fx-metric="change" aria-pressed="false">涨跌幅</button></div></div><details id="fxHistoryFilters" open><summary>图表筛选</summary><div class="stats-controls compact-chart-filters fx-history-filters"><label>开始日期<input id="fxHistoryFrom" type="date"></label><label>结束日期<input id="fxHistoryTo" type="date"></label><label>曲线<select id="fxHistoryMode">${options}<option value="multi">多线</option><option value="custom">自选</option></select></label><label>粒度<select id="fxHistoryUnit"><option value="year">年</option><option value="month" selected>月</option><option value="day">日</option></select></label><label>横坐标间距<select id="fxHistorySpacing"><option value="110">宽松</option><option value="55" selected>标准</option><option value="30">紧凑（斜排）</option><option value="12">密集（竖排）</option></select></label></div></details><div id="fxHistoryLegend" class="chart-legend"></div><div id="fxHistoryChoices" role="group" aria-label="自选汇率曲线" hidden></div><div id="fxHistoryPlot" class="profit-plot"><div id="fxHistoryAxis" class="profit-axis" aria-hidden="true"></div><div id="fxHistoryScroll" class="chart-scroll" tabindex="0" aria-label="历史汇率折线图，可左右滑动"><div id="fxHistoryChart"></div></div></div><div id="fxHistoryDetail" class="chart-detail" hidden></div><p class="muted small" id="fxHistoryNote">来自 Frankfurter / CFETS 日度归档；月、年取区间内最后一日有效值，虚线表示没有新发布的汇率，沿用此前实际发布日。</p></dialog>`);
+ const dialog=$('fxHistoryDialog'),scroll=$('fxHistoryScroll'),choices=$('fxHistoryChoices');
+ let lastArchive=null,points=[],series=['USD'],custom=['USD','JPY'],metric='rate',selected=null,lastDefaultEnd='',lastDefaultStart='',frame=0,lastWidth=0;
+ choices.innerHTML=fxCodes.map(c=>`<button type="button" data-fx-currency="${c}" style="--series-color:${currencyColors[c]}">${currencyNames[c]} ${c}</button>`).join('');
+ const pct=v=>(v>0?'+':'')+(Math.abs(v)<.005?0:v).toFixed(2)+'%';
+ const rate=v=>Number(v).toFixed(6).replace(/(\.\d*?[1-9])0+$/,'$1').replace(/\.0+$/,'');
+ function selectMetric(next){metric=next;for(const b of $('fxHistoryMetric').children)b.setAttribute('aria-pressed',String(b.dataset.fxMetric===metric));}
+ function render({latest=false}={}){
+  if(!dialog.open)return;
+  const a=activeFxArchive(),mode=$('fxHistoryMode').value,unit=$('fxHistoryUnit').value,spacing=Number($('fxHistorySpacing').value);
+  series=mode==='multi'?fxCodes:mode==='custom'?custom:[mode];
+  choices.hidden=mode!=='custom';$('fxHistoryLegend').hidden=mode==='custom';
+  for(const b of choices.children)b.setAttribute('aria-pressed',String(series.includes(b.dataset.fxCurrency)));
+  $('fxHistoryLegend').innerHTML=series.map(c=>`<span style="color:${currencyColors[c]}">● ${currencyNames[c]} ${c}</span>`).join('');
+  $('fxHistoryStatus').textContent=a?`归档范围：${a.start} 至 ${a.asOf} · Frankfurter / CFETS`:'暂无有效汇率归档；联网同步后可查看，本图不另行请求公开汇率。';
+  if(a){
+   const from=$('fxHistoryFrom'),to=$('fxHistoryTo'),limit=a.asOf<ctx.today()?a.asOf:ctx.today();
+   if(!from.value||from.value===lastDefaultStart)from.value=a.start;
+   if(!to.value||to.value===lastDefaultEnd||to.value>limit)to.value=limit;
+   for(const input of [from,to]){input.min=a.start;input.max=limit;}
+   lastDefaultStart=a.start;lastDefaultEnd=limit;
+  }
+  const from=$('fxHistoryFrom').value,to=$('fxHistoryTo').value;
+  const rangeValid=!!a&&from>=a.start&&to<=lastDefaultEnd&&from<=to;
+  points=rangeValid?fxChartPoints(a,{from,to,unit,series,metric}):[];
+  const axis=$('fxHistoryAxis'),chart=$('fxHistoryChart'),plot=$('fxHistoryPlot'),detail=$('fxHistoryDetail');
+  if(!points.length){plot.classList.remove('with-profit-axis');axis.replaceChildren();detail.hidden=true;chart.innerHTML='<p class="muted">'+(!series.length?'请选择至少一条汇率曲线。':!a?'没有汇率归档。':!rangeValid?'请选择归档范围内的有效起止日期。':'所选区间暂无可绘制汇率。')+'</p>';return;}
+  const values=points.flatMap(p=>series.map(c=>p.values[c])),{ticks,min,max,step}=fxChartScale(values,metric);
+  const oldScroll=scroll.scrollLeft,width=Math.max(scroll.clientWidth||300,80+(points.length-1)*spacing),height=spacing<25?325:spacing<50?290:255;
+  const offset=(width-80-(points.length-1)*spacing)/2;
+  const x=i=>points.length===1?width/2:40+offset+i*spacing,y=v=>200-(v-min)/(max-min)*170;
+  const precision=Math.min(8,Math.max(0,Math.ceil(-Math.log10(step))+1));
+  plot.classList.add('with-profit-axis');
+  axis.innerHTML=`<span class="profit-axis-unit">${metric==='change'?'%':'元 / 1外币'}</span>${ticks.map(v=>`<span style="--axis-y:${y(v)}px"${v===0?' class="profit-axis-zero"':''}>${metric==='change'?pct(v):Number(v.toFixed(precision))}</span>`).join('')}`;
+  const segments=fxChartSegments(points),lines=series.map(c=>{
+   let run=[],out='';
+   const flush=()=>{if(run.length>1)out+=`<polyline data-fx-series="${c}" points="${run.join(' ')}" fill="none" stroke="${currencyColors[c]}" stroke-width="2.5"/>`;run=[];};
+   for(const seg of segments){const p=points[seg.from],n=points[seg.to],a=x(seg.from)+','+y(p.values[c]),b=x(seg.to)+','+y(n.values[c]);if(seg.dashed){flush();out+=`<line data-fx-dashed="${c}" x1="${x(seg.from)}" y1="${y(p.values[c])}" x2="${x(seg.to)}" y2="${y(n.values[c])}" stroke="${currencyColors[c]}" stroke-width="2" stroke-opacity=".7" stroke-dasharray="3 5" stroke-linecap="round"/>`;}else{if(!run.length)run.push(a);run.push(b);}}flush();return out;
+  }).join('');
+  chart.innerHTML=`<svg width="${width}" height="${height}" role="img" aria-label="历史汇率曲线，${metric==='change'?'相对于起始日的涨跌幅':'每一单位外币折合人民币'}">${ticks.map(v=>`<line x1="0" x2="${width}" y1="${y(v)}" y2="${y(v)}" stroke="${v===0?'#a68d86':'#e6ddda'}" stroke-width="${v===0?1.4:1}"/>`).join('')}${lines}${points.map((p,i)=>`<g tabindex="0" role="button" data-fx-point="${i}" aria-pressed="false" aria-label="${p.key} ${series.map(c=>c+' '+rate(p.raw[c])).join('，')}，汇率发布日期 ${p.sourceDate}"><rect x="${x(i)-spacing/2}" y="15" width="${spacing}" height="195" fill="transparent"/>${series.map(c=>`<circle cx="${x(i)}" cy="${y(p.values[c])}" r="${spacing<25?2.5:4}" fill="${p.carried?'none':currencyColors[c]}" stroke="${currencyColors[c]}" stroke-width="${p.carried?1.5:0}"/>`).join('')}<text x="${x(i)}" y="229" text-anchor="${spacing<50?'end':'middle'}" ${spacing<50?`transform="rotate(${spacing<25?-90:-50} ${x(i)} 229)"`:''} font-size="11" fill="#826e69">${p.key}</text></g>`).join('')}</svg>`;
+  if(latest)scroll.scrollLeft=scroll.scrollWidth;else scroll.scrollLeft=oldScroll;
+  $('fxHistoryNote').textContent='来自 Frankfurter / CFETS 日度归档。月、年取所选区间内当期最后一日有效值；虚线表示没有新报价的区间，空心点为沿用值。'+(metric==='change'?' 涨跌幅以所选起始日可用汇率为基准，便于比较不同币种，实际汇率仍可点击查看。':' 每 1 单位外币折合人民币。');
+  if(selected!==null){const i=points.findIndex(p=>p.key===selected);if(i>=0)paintPoint(i);else clearPoint();}
+ }
+ function clearPoint(){selected=null;$('fxHistoryDetail').hidden=true;for(const b of $('fxHistoryChart').querySelectorAll('.fx-history-selected')){b.classList.remove('fx-history-selected');b.setAttribute('aria-pressed','false');}}
+ function paintPoint(index){const p=points[index];if(!p)return;clearPoint();selected=p.key;const target=$('fxHistoryChart').querySelector(`[data-fx-point="${index}"]`);target?.classList.add('fx-history-selected');target?.setAttribute('aria-pressed','true');const detail=$('fxHistoryDetail');detail.hidden=false;detail.innerHTML=`<div class="profit-detail-title"><h3>${e(p.key===p.date?p.date:p.key+' · 截至 '+p.date)}</h3><button type="button" class="icon-button" data-clear-fx aria-label="关闭汇率点明细">×</button></div><p class="muted small">报价发布日期：${e(p.sourceDate)}${p.carried?' · 沿用此前有效汇率':''}</p>${series.map(c=>`<div class="fx-history-point-row"><span style="color:${currencyColors[c]}">● ${currencyNames[c]} ${c}</span><strong>1 ${c} ≈ ${rate(p.raw[c])} CNY${metric==='change'?' · '+pct(p.values[c]):''}</strong></div>`).join('')}`;}
+ function update(){const a=activeFxArchive();if(dialog.open&&a!==lastArchive){lastArchive=a;render({latest:false});}}
+ function open(){if(dialog.open)return;lastArchive=activeFxArchive();dialog.showModal();selected=null;render({latest:true});requestAnimationFrame(()=>{if(dialog.open)scroll.scrollLeft=scroll.scrollWidth;});}
+ $('closeFxHistory').onclick=()=>dialog.close();
+ $('fxHistoryDetail').onclick=ev=>{if(ev.target.closest('[data-clear-fx]'))clearPoint();};
+ choices.onclick=ev=>{const b=ev.target.closest('[data-fx-currency]');if(!b)return;const c=b.dataset.fxCurrency;custom=custom.includes(c)?custom.filter(x=>x!==c):fxCodes.filter(x=>x===c||custom.includes(x));clearPoint();render();};
+ $('fxHistoryMetric').onclick=ev=>{const b=ev.target.closest('[data-fx-metric]');if(b){selectMetric(b.dataset.fxMetric);render();}};
+ $('fxHistoryMode').onchange=()=>{const mode=$('fxHistoryMode').value;selectMetric(mode==='multi'||mode==='custom'?'change':'rate');clearPoint();render({latest:true});};
+ for(const id of ['fxHistoryFrom','fxHistoryTo','fxHistoryUnit','fxHistorySpacing'])$(id).onchange=()=>{clearPoint();render({latest:true});};
+ $('fxHistoryChart').onclick=ev=>{const b=ev.target.closest('[data-fx-point]');if(b)paintPoint(Number(b.dataset.fxPoint));};
+ $('fxHistoryChart').onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){const b=ev.target.closest('[data-fx-point]');if(b){ev.preventDefault();paintPoint(Number(b.dataset.fxPoint));}}};
+ new ResizeObserver(()=>{const w=scroll.clientWidth;if(!dialog.open||!w||w===lastWidth)return;lastWidth=w;cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>render());}).observe(scroll);
+ dialog.addEventListener('close',()=>{selected=null;lastWidth=0;});
+ return {open,update};
+}
+
 export function createStatisticsUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let categoryResults=new Map,activeCategory=null,entryLimit=60;
  let data=null,dailyMode='expense',selection=null,lastRecords,lastMeta,lastFx,lastKey='',choicesRecords,choicesMeta;
  let chartScope=null,chartSeries=[],chartCurrency='CNY',customCurrencies=['ALL'];
+ const historyDialog=createFxHistoryDialog(ctx);
+ $('tagStats').addEventListener('click',ev=>{if(ev.target.closest('[data-open-fx-history]'))historyDialog.open();});
  const choices=$('dailyChoices');
  choices.innerHTML=currencyKeys.map(c=>'<button type="button" data-currency="'+c+'" style="--series-color:'+currencyColors[c]+'">'+currencyNames[c]+'</button>').join('');
  choices.onclick=ev=>{const c=ev.target.closest('[data-currency]')?.dataset.currency;if(!c)return;customCurrencies=customCurrencies.includes(c)?customCurrencies.filter(k=>k!==c):currencyKeys.filter(k=>k===c||customCurrencies.includes(k));renderDaily();};
@@ -107,6 +211,7 @@ export function createStatisticsUI(ctx){
 
  }
  function render(records,meta,fx){
+  historyDialog.update();
   if(!$('statsFrom').value)$('statsFrom').value=ctx.today().slice(0,7)+'-01';if(!$('statsTo').value)$('statsTo').value=ctx.today();
   if(records!==choicesRecords||meta!==choicesMeta){choicesRecords=records;choicesMeta=meta;const tags=availableTags(records,meta,tagsOf).map(t=>t.name).sort(),chosen=$('statsTag').value;$('statsTag').innerHTML='<option value="">全部标签</option>'+tags.map(t=>`<option ${t===chosen?'selected':''}>${e(t)}</option>`).join('');}
   const from=$('statsFrom').value,to=$('statsTo').value,currency=$('statsCurrency').value,side=$('statsSide').value,key=[from,to,currency,side,$('statsTag').value].join('|');
@@ -124,7 +229,7 @@ export function createStatisticsUI(ctx){
   return `<div class="tag-stat-total"><strong>${e(money(data.total,currency))}</strong><span>${data.count} 笔 · ${data.pending} 笔待分类</span></div>${data.legacyCount?`<p class="muted small">历史净流出（负数为净流入）：${e(money(data.legacyNet,currency))} · ${data.legacyCount} 笔旧账，未拆入收入或支出。</p>`:''}<div class="tag-distribution"><div>${donut(data,currency)}<p class="muted small">${data.negative?'环图及分类百分比按正净额合计计算；退款净流入 '+e(money(data.negative,currency))+' 单列，不绘成负扇区。':'小于4%的分类不标在图外，全部分类均列于下方。'}</p></div><div class="category-list">${data.groups.filter(g=>g.count||g.amount).map(g=>{const increase=g.change>=0,good=side==='income'?increase:!increase,interactive=side==='expense'&&g.count>0,element=interactive?'button':'div';return `<${element} class="category-stat" ${interactive?`type="button" data-expense-group="${e(g.tag)}" data-expense-currency="${e(data.scope||currency)}" aria-haspopup="dialog" aria-label="${e(g.tag)}，查看 ${g.count} 笔支出流水"`:''}><span class="category-icon" style="background:${g.color}">${e(icons[g.tag]||g.tag.slice(0,1))}</span><span class="category-content"><span class="category-stat-head"><span><strong>${e(g.tag)}</strong> <small>${g.amount<0?'退款净流入':(g.share*100).toFixed(2)+'%'}</small></span><strong class="category-amount">${e(money(g.amount,currency))}</strong></span><span class="category-change ${good?'cash-in':'cash-out'}">${!data.previousComplete?'同期尚未完整分类，暂不比较':`较${data.previous.label} ${increase?'↑ +':'↓ '}${e(money(g.change,currency))}${g.changeRate===null?(g.amount?' · 新增':''):' · '+(g.changeRate>=0?'+':'')+(g.changeRate*100).toFixed(1)+'%'}`}</span><span class="category-track"><span style="background:${g.color};width:${Math.max(0,g.share*100)}%"></span></span></span></${element}>`;}).join('')||'<p class="muted">此区间没有匹配的收支。</p>'}</div></div><p class="muted small">对比：${data.previous.from} 至 ${data.previous.to}（${data.previous.label}）。每笔按首个标签统计一次；2025-06前 ${data.early} 笔不参与标签统计。</p>`;
   };
   const parts=results.map(d=>`<section class="currency-stat-section"><h3>${e(d.currency)}</h3>${section(d)}</section>`).join('');
-  $('tagStats').innerHTML=isAll?`<section class="currency-stat-section overview-combined"><h3>汇总 · 折合人民币<button type="button" class="lab-help-trigger" data-lab-help="labHelpOverviewFx" data-lab-help-title="汇总 · 折合人民币" aria-label="人民币汇总汇率说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></h3><div id="labHelpOverviewFx" class="lab-help-source" hidden><p>仅将外币流水折合人民币作收支统计，不修改原来的币种、金额、日期或账户余额。</p><p><strong>1. 已关联实际购汇：</strong>在外币支出中勾选一笔或多笔购汇流水。先用最新一笔购汇尚未分配的额度，不足再使用更早的购汇；每部分按其购入汇率分别折算后相加。例：100 美元消费关联两笔购汇，新购汇剩 3.64 美元、旧购汇剩 96.36 美元，就分别按这两个汇率折算。</p><p>多笔支出可共享同一购汇，但合计分配不会超过购汇金额。较早的支出先分配，同日先录入者优先。绿色表示已有支出关联，仍可勾选。尚未分配额度仅扣除已关联支出，并非实际账户余额；未关联支出不会自动占用额度。</p><p><strong>2. 未关联或额度不足的部分：</strong>优先使用流水保存的实际汇率，或关联项目唯一有效的手工汇率；否则当天有实际购汇取同日实际汇率（多组取平均）；没有则使用 GitHub Actions 每日归档的 CFETS 人民币中间价。非交易日或当天尚未更新时，取此前最后一个有效汇率，绝不取未来汇率。今天缺少归档时，首次联网打开触发独立汇率任务，不额外查询基金；凌晨未发布的报价会在工作日 10:00 后或晚间复核。</p><p>例如今天消费 100 美元，没有关联或购汇，暂按 7.00 折算为 ¥700；同步到当日中间价 7.05 后，统计变为 ¥705。离线可使用上次同步到本机的归档；归档不可用时标明公开备选，无有效汇率不显示不完整汇总。</p><p>关联回款按实际到账日折算，再归入原支出日期，实际到账金额不变。</p></div><p class="muted small">关联实际购汇的部分按各笔购汇成本折算；未关联或额度不足的部分按手工、同日实际购汇、当日归档汇率依次处理。</p>${missing.length?'<p class="notice">所选或对比区间有 '+missing.length+' 笔缺少历史汇率，暂不显示不完整汇总。</p>':section(combined)}</section><details id="statsCurrencyBreakdown" class="finance-disclosure" ${breakdownOpen?'open':''}><summary>各币种明细</summary>${parts}</details>`:parts;
+  $('tagStats').innerHTML=isAll?`<section class="currency-stat-section overview-combined"><div class="list-heading fx-history-entry"><h3>汇总 · 折合人民币<button type="button" class="lab-help-trigger" data-lab-help="labHelpOverviewFx" data-lab-help-title="汇总 · 折合人民币" aria-label="人民币汇总汇率说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></h3><button type="button" class="secondary" data-open-fx-history aria-haspopup="dialog" aria-controls="fxHistoryDialog">历史汇率</button></div><div id="labHelpOverviewFx" class="lab-help-source" hidden><p>仅将外币流水折合人民币作收支统计，不修改原来的币种、金额、日期或账户余额。</p><p><strong>1. 已关联实际购汇：</strong>在外币支出中勾选一笔或多笔购汇流水。先用最新一笔购汇尚未分配的额度，不足再使用更早的购汇；每部分按其购入汇率分别折算后相加。例：100 美元消费关联两笔购汇，新购汇剩 3.64 美元、旧购汇剩 96.36 美元，就分别按这两个汇率折算。</p><p>多笔支出可共享同一购汇，但合计分配不会超过购汇金额。较早的支出先分配，同日先录入者优先。绿色表示已有支出关联，仍可勾选。尚未分配额度仅扣除已关联支出，并非实际账户余额；未关联支出不会自动占用额度。</p><p><strong>2. 未关联或额度不足的部分：</strong>优先使用流水保存的实际汇率，或关联项目唯一有效的手工汇率；否则当天有实际购汇取同日实际汇率（多组取平均）；没有则使用 GitHub Actions 每日归档的 CFETS 人民币中间价。非交易日或当天尚未更新时，取此前最后一个有效汇率，绝不取未来汇率。今天缺少归档时，首次联网打开触发独立汇率任务，不额外查询基金；凌晨未发布的报价会在工作日 10:00 后或晚间复核。</p><p>例如今天消费 100 美元，没有关联或购汇，暂按 7.00 折算为 ¥700；同步到当日中间价 7.05 后，统计变为 ¥705。离线可使用上次同步到本机的归档；归档不可用时标明公开备选，无有效汇率不显示不完整汇总。</p><p>关联回款按实际到账日折算，再归入原支出日期，实际到账金额不变。</p></div><p class="muted small">关联实际购汇的部分按各笔购汇成本折算；未关联或额度不足的部分按手工、同日实际购汇、当日归档汇率依次处理。</p>${missing.length?'<p class="notice">所选或对比区间有 '+missing.length+' 笔缺少历史汇率，暂不显示不完整汇总。</p>':section(combined)}</section><details id="statsCurrencyBreakdown" class="finance-disclosure" ${breakdownOpen?'open':''}><summary>各币种明细</summary>${parts}</details>`:parts;
   data=isAll?(missing.length?null:combined):results[0];chartScope={from,to,records,meta,fx,tag:$('statsTag').value};selection=null;
   $('tagMonths').innerHTML=data?table(['月份 · '+data.currency,'收入（含其它）','日常支出'],data.months.map(m=>[m.month,money(m.income,data.currency),money(m.expense,data.currency)]),true):'';
   renderDaily();
