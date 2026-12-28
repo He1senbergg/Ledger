@@ -752,22 +752,63 @@ function archivePaths(s,folder) {
 function archiveTitle(name) {
  return name.replace(/\.md$/i,'').replace(/^\d{1,3}(?:[_ .、-]+)(?=\S)/,'');
 }
-function dietRecords(s) {
- const result = panel('饮食记录');
- const records = archivePaths(s,dietRoot).flatMap(path=>{
-  const date = path.match(mealRecord)?.[1];
-  return date ? [{date,path}] : [];
- }).sort((a,b)=>b.date.localeCompare(a.date));
- for (const {date,path} of records) result.append(item(date,internal('file',path)));
- if (!records.length) result.append(element('p','暂无每日饮食记录。','muted'));
- if (s.entries.has(oldMealPlan)) {
-  const history = panel('历史方案');
+// The archive index already lists private daily files; navigation does not fetch
+// their bodies until the user actually opens one.
+function dietDays(paths) {
+ const result=new Map();
+ for(const path of paths){
+  const date=path.match(mealRecord)?.[1];
+  if(!date||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)continue;
+  const [year,month]=date.split('-');
+  const canonical=dietRoot+'/'+year+'/'+Number(month)+'月/'+date+'.md';
+  if(!result.has(date)||path===canonical)result.set(date,path);
+ }
+ return [...result].map(([date,path])=>({date,path})).sort((a,b)=>b.date.localeCompare(a.date));
+}
+function dietLevel(days,key='') {
+ if(!key||key==='latest')return {mode:'latest',rows:days.slice(0,10)};
+ if(key==='dates')return {mode:'dates',rows:[...new Set(days.map(x=>x.date.slice(0,4)))].map(year=>({label:year+'年',key:'dates:'+year}))};
+ if(/^dates:\d{4}$/.test(key)){
+  const year=key.slice(6);
+  return {mode:'dates',parent:'dates',title:year+'年',rows:[...new Set(days.filter(x=>x.date.startsWith(year+'-')).map(x=>x.date.slice(0,7)))].map(month=>({label:Number(month.slice(5))+'月',key:'dates:'+month}))};
+ }
+ if(/^dates:\d{4}-(0[1-9]|1[0-2])$/.test(key)){
+  const month=key.slice(6);
+  return {mode:'dates',parent:'dates:'+month.slice(0,4),title:month.slice(0,4)+'年'+Number(month.slice(5))+'月',rows:days.filter(x=>x.date.startsWith(month+'-'))};
+ }
+ throw Error('饮食日期路径无效。');
+}
+function dietRecords(s,key='') {
+ const days=dietDays(archivePaths(s,dietRoot));
+ const level=dietLevel(days,key),result=panel(level.title||'饮食记录');
+ const row=element('div','','review-switch');
+ row.setAttribute('role','navigation');row.setAttribute('aria-label','饮食查看方式');
+ for(const [mode,label,target] of [['latest','最新',''],['dates','按日期','dates']]){
+  const button=link(label,internal('diet',target));
+  if(level.mode===mode)button.setAttribute('aria-current','page');
+  row.append(button);
+ }
+ result.append(row);
+ if(level.parent)result.append(returnLink('返回上一级',internal('diet',level.parent)));
+ for(const entry of level.rows){
+  const href=entry.key?internal('diet',entry.key):level.mode==='dates'?internal('diet','record:'+entry.date):internal('file',entry.path);
+  result.append(item(entry.label||entry.date,href));
+ }
+ if(!level.rows.length)result.append(element('p','暂无每日饮食记录。','muted'));
+ if(level.mode==='latest'&&s.entries.has(oldMealPlan)){
+  const history=panel('历史方案');
   history.append(item('华为食堂点餐方案（已过期）',internal('file',oldMealPlan)));
-  const layout = element('div','','stack');
-  layout.append(result,history);
-  return layout;
+  const layout=element('div','','stack');layout.append(result,history);return layout;
  }
  return result;
+}
+async function dietView(s,key){
+ if(key.startsWith('record:')){
+  const entry=dietDays(archivePaths(s,dietRoot)).find(row=>row.date===key.slice(7));
+  if(!entry)throw Error('找不到该日饮食记录。');
+  return archiveDocument(s,entry.path,internal('diet','dates:'+entry.date.slice(0,7)));
+ }
+ return dietRecords(s,key);
 }
 function healthSwitch(view) {
  const row = element('div','','review-switch');
@@ -960,6 +1001,7 @@ async function render(query = '', keepContent = false) {
   const result = view==='reviews' ? await reviews(s,key) :
    view==='decisions' ? await decisions(s,key) :
    view==='medical' || (view==='archive' && key===healthRoot) ? await healthRecords(s,key) :
+   view==='diet' ? await dietView(s,key) :
    shortcut?.folder ? archive(s,shortcut.folder) :
    shortcut?.file ? await archiveDocument(s,shortcut.file) :
    view==='archive' ? archive(s,key) :
@@ -980,12 +1022,12 @@ async function render(query = '', keepContent = false) {
   }
  }
 }
-async function archiveDocument(s,path) {
+async function archiveDocument(s,path,dietBack=internal('diet')) {
  const parts = path.split('/');
  const isDiet = parts[0]===dietRoot;
  const isHealth=parts[0]===healthRoot;
  const healthCategory=isHealth ? (await healthCategories(s)).get(path)||defaultHealthCategory(path) : '';
- const back = isHealth ? returnLink('返回健康',internal('medical',healthCategory==='体检'?'exams':'visits')) : isDiet ? returnLink('返回饮食记录',internal('diet')) :
+ const back = isHealth ? returnLink('返回健康',internal('medical',healthCategory==='体检'?'exams':'visits')) : isDiet ? returnLink('返回饮食记录',dietBack) :
   returnLink('返回档案',internal('archive',parts.slice(0,-1).join('/')));
  if (previewType(path)) {
   if (!s.entries.has(path)) throw Error('当前版本中找不到此文件。');
@@ -1208,4 +1250,4 @@ else $('connect').hidden=false;
 
 }
 if(typeof document!=='undefined')init();
-export {searchTerms,searchPathHit,searchDocumentHits,searchFiles,relatedDecisionIds,validateReviewState};
+export {searchTerms,searchPathHit,searchDocumentHits,searchFiles,relatedDecisionIds,validateReviewState,dietDays,dietLevel};
