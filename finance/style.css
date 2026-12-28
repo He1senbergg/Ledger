@@ -873,8 +873,12 @@ dialog:modal{overscroll-behavior:contain}
    stays at the panel's left edge; the cards, rather than a second enclosing
    border, establish the grouping. Each card keeps its natural block height. */
 #statsCurrencyBreakdown{padding:0;border:0}
-.overview-currency-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));align-items:start;gap:16px;margin-top:16px;min-width:0}
+.overview-currency-cards{--currency-card-min:520px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--currency-card-min)),1fr));align-items:start;gap:16px;margin-top:16px;min-width:0}
 .overview-currency-cards>.overview-currency-card{min-width:0;background:#fff;margin:0;padding:20px;box-sizing:border-box}
+@media(min-width:761px){
+ .overview-currency-cards.currency-masonry{grid-template-columns:repeat(var(--currency-columns),minmax(0,1fr));row-gap:0}
+ .currency-masonry>.overview-currency-card{grid-column:var(--currency-column,1);grid-row:1;margin-block-start:var(--currency-top,0px)}
+}
 .overview-currency-card [data-currency-gesture]{min-width:0}
 .overview-currency-card .currency-donut-region{max-width:640px;width:100%;margin-inline:auto}
 .overview-currency-card .category-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 24px}

@@ -150,6 +150,21 @@ export function currencyCardIndex(codes,selected,index){
 export const CURRENCY_CAROUSEL_MEDIA='(max-width:760px)';
 export const currencyCarouselEnabled=(narrow,count)=>Boolean(narrow)&&count>1;
 
+function packCurrencyCards(cards,list,narrow){
+ const style=getComputedStyle(cards),gap=parseFloat(style.columnGap),min=parseFloat(style.getPropertyValue('--currency-card-min'));
+ const columns=narrow?0:Math.min(list.length,Math.floor((cards.clientWidth+gap)/(min+gap)));
+ cards.classList.toggle('currency-masonry',columns>=2);
+ if(!(columns>=2))return;
+ cards.style.setProperty('--currency-columns',columns);
+ const heights=list.map(card=>card.getBoundingClientRect().height),bottoms=Array(columns).fill(0);
+ list.forEach((card,i)=>{
+  const column=bottoms.indexOf(Math.min(...bottoms));
+  card.style.setProperty('--currency-column',column+1);
+  card.style.setProperty('--currency-top',bottoms[column]+'px');
+  bottoms[column]+=heights[i]+gap;
+ });
+}
+
 // The investment cards and currency cards use the same deliberate swipe
 // threshold and triple-tap layout switch. Only the currency chart header is
 // a gesture surface: category buttons must remain independent controls.
@@ -192,6 +207,7 @@ function createCurrencyCarousel(root){
     const dot=document.createElement('span');dot.className=i===page?'active':'';return dot;
    }));
   }
+  packCurrencyCards(cards,list,narrow.matches);
   measure();
  }
  function stopDrag(){
