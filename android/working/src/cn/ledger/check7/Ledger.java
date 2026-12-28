@@ -17,7 +17,7 @@ public class Ledger extends Activity {
     private static final String[] KEYS={"finance","life","time","learn","weekly"};
     private static final String[] NAMES={"财务账本","生活账本","工时账本","学习账本","每周简报"};
     private static final String[] NOTES={"收支、余额与投资收益","日常记录与复盘","上下班与工时","计划、课程与进度","阅读每周报告"};
-    private static final int[] COLORS={0xff963e32,0xff126457,0xff265b89,0xff855492,0xff695528};
+    private AppTheme theme;
     private WebView web;
     private LedgerWebDialogs webDialogs;
     private PageHeader header;
@@ -41,9 +41,11 @@ public class Ledger extends Activity {
     }
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        theme=AppTheme.of(this);
+        theme.apply(this);
         AppRotation.restore(this);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        root=column(); root.setBackgroundColor(0xfff6f7f5);
+        root=column(); root.setBackgroundColor(theme.surface);
         root.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
                 i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
@@ -61,42 +63,69 @@ public class Ledger extends Activity {
         if(last>=0&&last<KEYS.length)open(last);else home();
     }
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("page",page);}
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){
+        super.onConfigurationChanged(config);
+        if(theme!=null&&theme.mode==AppTheme.Mode.SYSTEM)updateAppearance(AppTheme.resolve(this,config));
+    }
+    private void switchAppearance(){
+        updateAppearance(AppTheme.of(this));
+    }
+    private void updateAppearance(AppTheme next){
+        if(theme.mode==next.mode&&theme.night==next.night)return;
+        theme=next;
+        theme.apply(this);
+        if(root==null)return;
+        root.setBackgroundColor(theme.surface);
+        if(page<0){
+            int offset=root.getChildCount()==0?0:root.getChildAt(0).getScrollY();
+            root.removeAllViews();
+            renderHome(offset);
+        }else if(web!=null){
+            // Preserve form input and any in-flight refresh or sync.
+            web.setBackgroundColor(theme.surface);
+            refresh.setColorFilter(theme.accent(page));
+        }
+    }
     private void home(){
         if(this instanceof TimePunch){finish();return;}
         release();page=-1;root.removeAllViews();
+        renderHome(0);
+    }
+    private void renderHome(int offset){
         ScrollView scroll=new ScrollView(this);
+        if(offset>0)scroll.post(()->scroll.scrollTo(0,offset));
         LinearLayout list=column();list.setPadding(dp(22),dp(32),dp(22),dp(18));scroll.addView(list);
         root.addView(scroll);
         refresh=null;selectSource();
         LinearLayout heading=new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(text("Ledger",34,0xff172c29,true),new LinearLayout.LayoutParams(0,-2,1));
-        refreshAll=action("刷新全部",0xff126457,v->refreshPages(true));
+        heading.addView(text("Ledger",34,theme.ink,true),new LinearLayout.LayoutParams(0,-2,1));
+        refreshAll=action("刷新全部",theme.green,v->refreshPages(true));
         refreshAll.setBackground(null);
         android.graphics.drawable.Drawable icon=getDrawable(R.drawable.refresh).mutate();
-        icon.setTint(0xff126457);
+        icon.setTint(theme.green);
         refreshAll.setCompoundDrawablesWithIntrinsicBounds(icon,null,null,null);
         refreshAll.setCompoundDrawablePadding(dp(6));
         heading.addView(refreshAll);
         list.addView(heading);updateIcon();
-        refreshStatus=text("",14,0xff516965,false);
+        refreshStatus=text("",14,theme.pick(0xff516965,theme.muted),false);
         refreshStatus.setPadding(0,dp(4),0,dp(22));list.addView(refreshStatus);updateIcon();
         for(int i=0;i<KEYS.length;i++){
             int n=i;
             LinearLayout tile=column();tile.setPadding(dp(20),dp(15),dp(16),dp(15));
-            GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(16));bg.setColor(Color.WHITE);
-            bg.setStroke(dp(1),0xffe1e7e4);tile.setBackground(bg);
-            tile.addView(text(NAMES[i]+"  ›",19,COLORS[i],true));
-            TextView detail=text(NOTES[i],14,0xff536260,false);detail.setPadding(0,dp(4),0,0);tile.addView(detail);
+            GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(16));bg.setColor(theme.card);
+            bg.setStroke(dp(1),theme.line);tile.setBackground(bg);
+            tile.addView(text(NAMES[i]+"  ›",19,theme.accent(i),true));
+            TextView detail=text(NOTES[i],14,theme.muted,false);detail.setPadding(0,dp(4),0,0);tile.addView(detail);
             tile.setOnClickListener(v->open(n));tile.setFocusable(true);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(10);list.addView(tile,lp);
         }
         // Keep the lock and account footer aligned across editions without invisible touch targets.
         LinearLayout settings=new LinearLayout(this);
         settings.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        settings.addView(new RotationLockView(this),new LinearLayout.LayoutParams(dp(68),dp(68)));
+        settings.addView(ThemeButton.controls(this,theme,this::switchAppearance));
         list.addView(settings,new LinearLayout.LayoutParams(-1,dp(96)));
-        TextView configureOwner=action(owner.isEmpty()?"设置 GitHub 仓库所有者":"GitHub · "+owner,0xff126457,v->configure());
+        TextView configureOwner=action(owner.isEmpty()?"设置 GitHub 仓库所有者":"GitHub · "+owner,theme.green,v->configure());
         configureOwner.setBackground(null);
         LinearLayout footer=new LinearLayout(this);
         footer.setGravity(Gravity.CENTER_VERTICAL);
@@ -310,10 +339,11 @@ public class Ledger extends Activity {
     }
     private void open(int index){
         selectSource();page=index;refreshAll=refreshStatus=null;root.removeAllViews();
-        refresh=new RefreshIcon(this,COLORS[index]);
+        refresh=new RefreshIcon(this,theme.accent(index));
         refresh.setOnClickListener(v->refreshPages(false));
         refresh.setOnLongClickListener(v->{versionInfo();return true;});
         web=new WebView(this);
+        web.setBackgroundColor(theme.surface);
         header=new PageHeader(web,refresh,index==0||index==3);
         root.addView(header,new LinearLayout.LayoutParams(-1,0,1));
         updateIcon();

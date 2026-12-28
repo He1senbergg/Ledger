@@ -88,6 +88,24 @@ async function checkReadingHeader(p,name,width){
   await p.waitForFunction(w=>window.layout?.startsWith(w+','),width,{timeout:2000});
  }
 }
+async function checkAppearance(p,name) {
+ // Change only the media preference. The document and unsaved input must survive.
+ const field=await p.evaluateHandle(()=>{
+  const input=document.createElement('input');
+  input.hidden=true;input.value='pending';document.body.append(input);return input;
+ });
+ for(const colorScheme of ['light','dark','light']){
+  await p.emulateMedia({colorScheme});
+  await p.waitForFunction(dark=>{
+   const rgb=getComputedStyle(document.documentElement).backgroundColor.match(/[0-9]+/g);
+   const fg=getComputedStyle(document.body).color.match(/[0-9]+/g);
+   return (Number(rgb[1])<128)===dark&&(Number(fg[1])>=128)===dark;
+  },colorScheme==='dark',{timeout:3000});
+  assert.equal(await field.evaluate(i=>i.isConnected&&i.value),'pending',name);
+ }
+ await field.evaluate(i=>i.remove());
+ await field.dispose();
+}
 async function checkHeader(p,name) {
  await p.evaluate(()=>{
   const channel=new MessageChannel();
@@ -210,6 +228,7 @@ try{
  return route.fulfill({status:404,json:{}});
  });
  await p.goto(base+'/'+name+'/index.html');await p.waitForTimeout(500);
+ await checkAppearance(p,name);
  console.log(name,await p.title(),errors);
  assert.deepEqual(errors,[]);
  if(name==='learn'){

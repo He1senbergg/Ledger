@@ -12,7 +12,7 @@ import android.widget.*;
 import java.util.List;
 
 public final class IconStudio extends Activity {
-    private static final int GREEN=0xff0a6052,INK=0xff153e35,PALE=0xffe1f3eb,SUB=0xff526860;
+    private AppTheme theme;
     private LinearLayout body;
     private boolean busy;
     private String current;
@@ -35,7 +35,7 @@ public final class IconStudio extends Activity {
         bg.setColor(color);bg.setCornerRadius(dp(18));v.setBackground(bg);
     }
     private TextView button(String s,Runnable action){
-        TextView t=label(s,15,GREEN,true);
+        TextView t=label(s,15,theme.pick(0xff0a6052,theme.green),true);
         t.setMinHeight(dp(48));t.setGravity(Gravity.CENTER);
         t.setFocusable(true);t.setOnClickListener(v->{if(!busy)action.run();});
         return t;
@@ -46,13 +46,15 @@ public final class IconStudio extends Activity {
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        LinearLayout root=row(true);root.setBackgroundColor(0xfff3f7f5);
+        theme=AppTheme.of(this);
+        theme.apply(this);
+        LinearLayout root=row(true);root.setBackgroundColor(theme.pick(0xfff3f7f5,theme.surface));
         root.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
                 i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
         });
         FrameLayout top=new FrameLayout(this);
-        TextView title=label("应用图标",19,INK,true);title.setGravity(Gravity.CENTER);
+        TextView title=label("应用图标",19,theme.pick(0xff153e35,theme.ink),true);title.setGravity(Gravity.CENTER);
         top.addView(title,-1,dp(54));
         top.addView(button("‹ 返回",this::finish),new FrameLayout.LayoutParams(dp(72),-1,Gravity.START));
         root.addView(top);
@@ -74,29 +76,29 @@ public final class IconStudio extends Activity {
     private void render(){
         current=LocalIcons.current(this);
         body.removeAllViews();
-        LinearLayout card=row(false);background(card,INK);
+        LinearLayout card=row(false);background(card,0xff153e35);
         card.setPadding(dp(16),dp(16),dp(16),dp(16));
         card.addView(image(current,66));
         LinearLayout info=row(true);
         TextView name=label(LocalIcons.label(this,current),18,Color.WHITE,true);
         name.setSingleLine();name.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(name);
-        info.addView(label(current.isEmpty()?"安装包默认":"当前桌面快捷方式",13,PALE,false));
+        info.addView(label(current.isEmpty()?"安装包默认":"当前桌面快捷方式",13,0xffe1f3eb,false));
         expand(card,info);
         if(!current.isEmpty()){
             TextView reset=button("恢复默认",()->use(""));
-            background(reset,PALE);card.addView(reset);
+            background(reset,theme.pick(0xffe1f3eb,theme.pale));card.addView(reset);
         }
         body.addView(card);
         TextView add=button(busy?"正在处理图片…":"＋ 从手机选择",()->IconPicker.choose(this));
-        background(add,PALE);
+        background(add,theme.pick(0xffe1f3eb,theme.pale));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(12);
         body.addView(add,lp);
-        body.addView(label("图片仅保存在本机。首次使用会请求添加桌面快捷方式，之后可在原位置切换。长按打卡请用原生 Ledger 图标。",14,SUB,false));
+        body.addView(label("图片仅保存在本机。首次使用会请求添加桌面快捷方式，之后可在原位置切换。长按打卡请用原生 Ledger 图标。",14,theme.pick(0xff526860,theme.muted),false));
         List<String> keys=LocalIcons.keys(this);
         if(keys.isEmpty())return;
-        body.addView(label("本机图标",15,INK,true));
-        LinearLayout grid=row(true);background(grid,Color.WHITE);
+        body.addView(label("本机图标",15,theme.pick(0xff153e35,theme.ink),true));
+        LinearLayout grid=row(true);background(grid,theme.card);
         body.addView(grid);
         LinearLayout line=null;
         for(int i=0;i<keys.size();i++){
@@ -105,7 +107,7 @@ public final class IconStudio extends Activity {
             LinearLayout tile=row(true);tile.setGravity(Gravity.CENTER_HORIZONTAL);
             tile.setPadding(0,dp(12),0,dp(6));
             tile.addView(image(key,56));
-            TextView caption=label(LocalIcons.label(this,key),13,INK,true);
+            TextView caption=label(LocalIcons.label(this,key),13,theme.pick(0xff153e35,theme.ink),true);
             caption.setGravity(Gravity.CENTER);caption.setSingleLine();
             caption.setEllipsize(TextUtils.TruncateAt.END);
             tile.addView(caption,-1,-2);

@@ -11,12 +11,17 @@ import android.widget.*;
 
 /** Compact Ledger form. Content can scroll in landscape or above the keyboard. */
 final class LedgerDialog extends Dialog {
-    private static final int INK=0xff153e35,GREEN=0xff126457,MUTED=0xff526860;
+    private final AppTheme theme;
+    private final int INK,GREEN,MUTED;
     private final LinearLayout body;
     private final ScrollView scroll;
 
     LedgerDialog(Context context,String title,ImageView preview){
-        super(context,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        super(context,AppTheme.dialog(context));
+        theme=AppTheme.of(context);
+        INK=theme.pick(0xff153e35,theme.ink);
+        GREEN=theme.green;
+        MUTED=theme.pick(0xff526860,theme.muted);
         Context ctx=getContext();
         setTitle(title);
         body=new LinearLayout(ctx);
@@ -25,7 +30,7 @@ final class LedgerDialog extends Dialog {
         LinearLayout header=new LinearLayout(ctx);
         header.setGravity(Gravity.CENTER_VERTICAL);
         if(preview!=null){
-            preview.setBackground(round(0xfff1f5f3,12));
+            preview.setBackground(round(theme.pick(0xfff1f5f3,theme.pale),12));
             preview.setClipToOutline(true);
             header.addView(preview,dp(46),dp(46));
         }
@@ -45,7 +50,7 @@ final class LedgerDialog extends Dialog {
         setContentView(scroll);
         setCanceledOnTouchOutside(true);
         Window w=getWindow();
-        w.setBackgroundDrawable(round(Color.WHITE,24));
+        w.setBackgroundDrawable(round(theme.card,24));
         w.getDecorView().setForceDarkAllowed(false);
         w.setDimAmount(.34f);
         w.setElevation(dp(12));
@@ -77,7 +82,7 @@ final class LedgerDialog extends Dialog {
     void explain(String value){add(text(value,14,MUTED,false),10);}
     void content(View view){add(view,14);}
     void option(String title,boolean danger,Runnable action){
-        add(button(title,danger?0xfffcefeb:0xffedf4f0,danger?0xffa43d33:INK,
+        add(button(title,danger?theme.pick(0xfffcefeb,0xff4c2b2a):theme.pick(0xffedf4f0,theme.pale),danger?theme.danger:INK,
                 ()->{dismiss();action.run();}),10);
     }
     EditText field(String label,String hint,int inputType){
@@ -87,14 +92,14 @@ final class LedgerDialog extends Dialog {
         edit.setId(View.generateViewId());
         caption.setLabelFor(edit.getId());
         edit.setSingleLine();edit.setInputType(inputType);
-        edit.setHint(hint);edit.setHintTextColor(0xff697e77);
+        edit.setHint(hint);edit.setHintTextColor(theme.pick(0xff697e77,theme.muted));
         edit.setTextColor(INK);edit.setTextSize(16);
         edit.setMinHeight(dp(50));edit.setPadding(dp(14),dp(10),dp(14),dp(10));
         edit.setBackgroundTintList(null);
         StateListDrawable outline=new StateListDrawable();
         for(boolean focus:new boolean[]{true,false}){
-            GradientDrawable fill=round(focus?Color.WHITE:0xfff5f8f6,13);
-            fill.setStroke(dp(1),focus?GREEN:0xffdce6e1);
+            GradientDrawable fill=round(focus?theme.card:theme.pick(0xfff5f8f6,theme.surface),13);
+            fill.setStroke(dp(1),focus?GREEN:theme.pick(0xffdce6e1,theme.line));
             outline.addState(focus?new int[]{android.R.attr.state_focused}:new int[0],fill);
         }
         edit.setBackground(outline);
@@ -104,7 +109,7 @@ final class LedgerDialog extends Dialog {
     }
     private Button button(String title,int bg,int color,Runnable onClick){
         Button b=new Button(getContext());
-        b.setText(title);b.setTextSize(15);b.setTextColor(color);
+        b.setText(title);b.setTextSize(15);b.setTextColor(color==Color.WHITE?theme.pick(Color.WHITE,0xff102b24):color);
         b.setTypeface(Typeface.DEFAULT_BOLD);b.setAllCaps(false);
         b.setStateListAnimator(null);b.setBackgroundTintList(null);
         b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(48));
@@ -127,10 +132,10 @@ final class LedgerDialog extends Dialog {
     void buttons(String back,Runnable decline,String yes,boolean danger,Runnable accept){
         LinearLayout row=new LinearLayout(getContext());
         row.setBaselineAligned(false);
-        row.addView(button(back,0xffedf4f0,INK,decline),new LinearLayout.LayoutParams(0,-1,1));
+        row.addView(button(back,theme.pick(0xffedf4f0,theme.pale),INK,decline),new LinearLayout.LayoutParams(0,-1,1));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1.42f);
         p.setMarginStart(dp(10));
-        row.addView(button(yes,danger?0xffa43d33:GREEN,Color.WHITE,accept),p);
+        row.addView(button(yes,danger?theme.danger:GREEN,Color.WHITE,accept),p);
         add(row,20);
     }
 }

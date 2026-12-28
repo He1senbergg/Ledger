@@ -9,5 +9,18 @@
     <item name="android:windowLightNavigationBar">true</item>
     <item name="android:windowBackground">#F3F6F7</item>
     <item name="android:statusBarColor">#F3F6F7</item>
+    <item name="android:isLightTheme">true</item>
+    <item name="android:forceDarkAllowed">false</item>
+  </style>
+  <style name="AppNight" parent="android:style/Theme.Material.NoActionBar">
+    <item name="android:isLightTheme">false</item>
+    <item name="android:forceDarkAllowed">false</item>
+    <item name="android:fontFamily">sans</item>
+    <item name="android:colorAccent">#8ADABD</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:windowLightNavigationBar">false</item>
+    <item name="android:windowBackground">#101816</item>
+    <item name="android:statusBarColor">#101816</item>
+    <item name="android:navigationBarColor">#101816</item>
   </style>
 </resources>

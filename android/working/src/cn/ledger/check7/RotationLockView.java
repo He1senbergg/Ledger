@@ -17,11 +17,12 @@ final class RotationLockView extends View {
     private final Path shackle=new Path();
     private final Activity activity;
     private boolean locked;
-    private static final int GREEN=0xff126457;
+    private final int tint;
 
     RotationLockView(Activity context){
         super(context);
         activity=context;
+        tint=AppTheme.of(context).green;
         setFocusable(true);
         setClickable(true);
         GradientDrawable mask=new GradientDrawable();
@@ -59,7 +60,7 @@ final class RotationLockView extends View {
         canvas.save();
         canvas.translate(getWidth()/2f,getHeight()/2f);
         canvas.scale(size/96f,size/96f);
-        pen.setColor(GREEN);
+        pen.setColor(tint);
         pen.setStyle(Paint.Style.STROKE);
         pen.setStrokeWidth(1.7f);
         canvas.drawCircle(0,0,47f,pen);
