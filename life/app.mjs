@@ -4,7 +4,7 @@ const decisionsPath = '人生决策记录.md';
 const planPath = '长期规划.md';
 const dietRoot = '饮食记录';
 const oldMealPlan = dietRoot + '/食堂点餐方案.md';
-const mealRecord = /^饮食记录\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
+const mealRecord = /^饮食记录\/(\d{4})\/(\d{1,2})月\/(\d{4}-\d{2}(?:-\d{2})?)\.md$/;
 const journal = /^每日复盘\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
 const annualReview = /^年度复盘\/(\d{4}-\d{2}-\d{2})-([^/]+)\.md$/;
 const roots = ['体检','租房','知乎文章','职业生涯总结','财务测算','饮食记录','年度复盘','精选文章','卦记原文'];
@@ -754,16 +754,35 @@ function archiveTitle(name) {
 }
 // The archive index already lists private daily files; navigation does not fetch
 // their bodies until the user actually opens one.
+function mealEntry(path) {
+ const m=path.match(mealRecord);if(!m)return null;
+ const [,folderYear,folderMonth,date]=m;
+ const [year,month,day]=date.split('-');
+ if(year!==folderYear||Number(month)!==Number(folderMonth)||Number(month)<1||Number(month)>12)return null;
+ const monthly=day===undefined,check=monthly?date+'-01':date;
+ if(!Number.isFinite(Date.parse(check))||new Date(check).toISOString().slice(0,10)!==check)return null;
+ return {date,path,type:monthly?'monthly':'daily',sortKey:monthly?date+'-32':date,
+  ...(monthly?{label:date+' · 月度复盘'}:{})};
+}
 function dietDays(paths) {
  const result=new Map();
  for(const path of paths){
-  const date=path.match(mealRecord)?.[1];
-  if(!date||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)continue;
-  const [year,month]=date.split('-');
-  const canonical=dietRoot+'/'+year+'/'+Number(month)+'月/'+date+'.md';
-  if(!result.has(date)||path===canonical)result.set(date,path);
+  const entry=mealEntry(path);if(!entry)continue;
+  const [year,month]=entry.date.split('-');
+  const canonical=dietRoot+'/'+year+'/'+Number(month)+'月/'+entry.date+'.md';
+  if(!result.has(entry.date)||path===canonical)result.set(entry.date,entry);
  }
- return [...result].map(([date,path])=>({date,path})).sort((a,b)=>b.date.localeCompare(a.date));
+ return [...result.values()].sort((a,b)=>b.sortKey.localeCompare(a.sortKey));
+}
+// Reorder only diet hits in the slots they already occupy, preserving search
+// ranking and relative order for all other archives and decision entries.
+function orderDietSearchRows(rows) {
+ const dated=row=>{
+  try{return row[1].startsWith('#file/')?mealEntry(decodeURIComponent(row[1].slice(6))):null;}
+  catch{return null;}
+ };
+ const slots=rows.map(dated),ordered=rows.filter((_,i)=>slots[i]).sort((a,b)=>dated(b).sortKey.localeCompare(dated(a).sortKey));
+ let i=0;return rows.map((row,index)=>slots[index]?ordered[i++]:row);
 }
 function dietLevel(days,key='') {
  if(!key||key==='latest')return {mode:'latest',rows:days.slice(0,10)};
@@ -774,7 +793,7 @@ function dietLevel(days,key='') {
  }
  if(/^dates:\d{4}-(0[1-9]|1[0-2])$/.test(key)){
   const month=key.slice(6);
-  return {mode:'dates',parent:'dates:'+month.slice(0,4),title:month.slice(0,4)+'年'+Number(month.slice(5))+'月',rows:days.filter(x=>x.date.startsWith(month+'-'))};
+  return {mode:'dates',parent:'dates:'+month.slice(0,4),title:month.slice(0,4)+'年'+Number(month.slice(5))+'月',rows:days.filter(x=>x.date.slice(0,7)===month)};
  }
  throw Error('饮食日期路径无效。');
 }
@@ -794,7 +813,7 @@ function dietRecords(s,key='') {
   const href=entry.key?internal('diet',entry.key):level.mode==='dates'?internal('diet','record:'+entry.date):internal('file',entry.path);
   result.append(item(entry.label||entry.date,href));
  }
- if(!level.rows.length)result.append(element('p','暂无每日饮食记录。','muted'));
+ if(!level.rows.length)result.append(element('p','暂无饮食记录。','muted'));
  if(level.mode==='latest'&&s.entries.has(oldMealPlan)){
   const history=panel('历史方案');
   history.append(item('华为食堂点餐方案（已过期）',internal('file',oldMealPlan)));
@@ -805,7 +824,7 @@ function dietRecords(s,key='') {
 async function dietView(s,key){
  if(key.startsWith('record:')){
   const entry=dietDays(archivePaths(s,dietRoot)).find(row=>row.date===key.slice(7));
-  if(!entry)throw Error('找不到该日饮食记录。');
+  if(!entry)throw Error('找不到该饮食记录。');
   return archiveDocument(s,entry.path,internal('diet','dates:'+entry.date.slice(0,7)));
  }
  return dietRecords(s,key);
@@ -910,7 +929,7 @@ function searchTerms(query){return query.toLocaleLowerCase().split(/\s+/).filter
 function searchMatches(text,terms){const normalized=text.toLocaleLowerCase();return terms.every(term=>normalized.includes(term));}
 function searchPathHit(path,terms){
  if(!searchMatches(path,terms))return [];
- const date=reviewDate(path),title=date?reviewLabel(path,date+' · 日复盘'):archiveTitle(path.split('/').at(-1));
+ const date=reviewDate(path),meal=mealEntry(path),title=date?reviewLabel(path,date+' · 日复盘'):meal?.label||archiveTitle(path.split('/').at(-1));
  return [[title,internal(path===decisionsPath?'decisions':date?'reviews':'file',path===decisionsPath?'':path),date||path,'']];
 }
 function searchDocumentHits(path,text,terms){
@@ -925,7 +944,8 @@ function searchDocumentHits(path,text,terms){
  }
  // Conventional daily # title and arbitrary ## sections are valid daily entries.
  // Whole-file fallback also finds date/path terms and keywords spanning sections.
- return matched(path+'\n'+text)?[[firstTitle(text,path),internal(reviewDate(path)?'reviews':'file',path),reviewDate(path)||path,text]]:[];
+ const meal=mealEntry(path);
+ return matched(path+'\n'+text)?[[meal?.label||firstTitle(text,path),internal(reviewDate(path)?'reviews':'file',path),reviewDate(path)||path,text]]:[];
 }
 async function searchFiles(paths,readPath,onResult,isCurrent,limit=5){
  let cursor=0;
@@ -947,7 +967,7 @@ async function search(s,query,current){
  $('content').replaceChildren(result);
  const isCurrent=()=>current===generation&&session===s&&result.isConnected;
  let page=0,done=0,failed=0,denied=false,queued=false,entries=[],renderedRows=[],emptyShown=false;
- const uniqueHits=()=>{const found=new Map();for(const entry of hits.values())for(const row of entry)if(!found.has(row[1]))found.set(row[1],row);return [...found.values()];};
+ const uniqueHits=()=>{const found=new Map();for(const entry of hits.values())for(const row of entry)if(!found.has(row[1]))found.set(row[1],row);return orderDietSearchRows([...found.values()]);};
  function update(){
   queued=false;if(!isCurrent())return;
   entries=uniqueHits();const last=Math.max(0,Math.ceil(entries.length/searchPageSize)-1);page=Math.min(page,last);
@@ -1250,4 +1270,4 @@ else $('connect').hidden=false;
 
 }
 if(typeof document!=='undefined')init();
-export {searchTerms,searchPathHit,searchDocumentHits,searchFiles,relatedDecisionIds,validateReviewState,dietDays,dietLevel};
+export {searchTerms,searchPathHit,searchDocumentHits,searchFiles,relatedDecisionIds,validateReviewState,dietDays,dietLevel,mealEntry,orderDietSearchRows};
