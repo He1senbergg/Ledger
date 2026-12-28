@@ -12,7 +12,7 @@ function drawFlatGlobe(s){
  for(let a=-60;a<=60;a+=30){let y=proj(a,0)[1];ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(x0+ww,y);ctx.stroke()}
  for(let l=-180;l<=180;l+=30){let x=proj(0,l)[0];ctx.beginPath();ctx.moveTo(x,y0);ctx.lineTo(x,y0+hh);ctx.stroke()}
  drawEarth(s,1,0,0,[x0,y0,ww,hh]);
- ctx.globalAlpha=1;
+ ctx.globalAlpha=1;drawGeography(s,ctx,v=>[...proj(deg(Math.asin(clamp(v[1],-1,1))),deg(Math.atan2(v[2],v[0]))),1],1,true);
  const end=s.showAll?s.f.stops.length-1:s.index;
  for(let i=1;i<=end;i++){
   let a=s.f.stops[i-1],b=s.f.stops[i];if(a.id===b.id||s.f.real&&!b.connectFromPrevious||(a.tripId&&b.tripId&&a.tripId!==b.tripId))continue;let av=v3(a.lat,a.lon),bv=v3(b.lat,b.lon),prev=null;ctx.beginPath();

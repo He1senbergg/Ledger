@@ -53,3 +53,7 @@
 .journey-asset-milestones>div{border:1px solid #b4d7c538;border-radius:12px;padding:12px;background:#d3ebd809;min-width:0}
 .journey-asset-milestones small,.journey-asset-milestones span{display:block;color:#b6cec0;font-size:12px;overflow-wrap:anywhere}
 .journey-asset-milestones b{display:block;color:#f0f3db;font-size:clamp(17px,2.1vw,25px);overflow-wrap:anywhere;margin-top:3px}
+
+.footprint .globe-claim-legend i{border-top:2px dashed #d68b82;opacity:.85}
+.footprint .globe-claim-legend{color:#d8b3ab}
+.footprint .globe-attrib a{color:inherit;text-decoration:underline;text-underline-offset:2px}
