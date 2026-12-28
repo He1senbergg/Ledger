@@ -3,7 +3,7 @@ import {shanghaiDay,localStudySummary,annualWindow} from './data.mjs';
 import {cloudTokens,createCloudClient,readyForPrompt} from './cloud.mjs?v=manual-annual-1';
 import {FIRST_REVIEW_YEAR,patchState} from './prompt-state.mjs?v=manual-annual-1';
 import {validNarrative,narrativeMarkdown,curatedFootprint} from './narrative.mjs?v=manual-annual-1';
-import {journeyMarkup,initJourney} from './journey.mjs?v=1';
+import {journeyMarkup,initJourney} from './journey.mjs?v=2';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

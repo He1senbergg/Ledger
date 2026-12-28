@@ -50,11 +50,26 @@ export function initJourney(root=document){
   if(el.dataset.journeyReady)continue;el.dataset.journeyReady='1';
   const track=el.querySelector('.journey-track');if(!track)continue;
   const cards=[...track.children],prev=el.querySelector('[data-journey-prev]'),next=el.querySelector('[data-journey-next]'),position=el.querySelector('[data-journey-position]');
-  let index=0,frame=0;
-  function paint(){frame=0;const r=track.getBoundingClientRect();index=cards.reduce((best,c,i)=>Math.abs(c.getBoundingClientRect().left-r.left)<Math.abs(cards[best].getBoundingClientRect().left-r.left)?i:best,0);prev.disabled=index===0;next.disabled=track.scrollLeft+track.clientWidth>=track.scrollWidth-3;position.textContent=String(index+1).padStart(2,'0')+' / '+String(cards.length).padStart(2,'0');}
-  function go(i){const c=cards[Math.min(cards.length-1,Math.max(0,i))];track.scrollTo({left:track.scrollLeft+c.getBoundingClientRect().left-track.getBoundingClientRect().left,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
-  prev.onclick=()=>go(index-1);next.onclick=()=>go(index+1);
-  track.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go(index+(e.key==='ArrowRight'?1:-1));}});
-  track.addEventListener('scroll',()=>{if(!frame)frame=requestAnimationFrame(paint);},{passive:true});paint();requestAnimationFrame(paint);
+  let index=0,frame=0,width=track.clientWidth,target=null,resizeObserver;
+  function go(i,instant=false){const n=Math.min(cards.length-1,Math.max(0,i)),c=cards[n];target=n;track.scrollTo({left:track.scrollLeft+c.getBoundingClientRect().left-track.getBoundingClientRect().left,behavior:instant||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
+  function paint(){
+   frame=0;if(!track.isConnected){resizeObserver?.disconnect();return;}
+   // Resizing changes the scroll coordinates. Restore the selected card,
+   // rather than interpreting the old pixel offset as a different memory.
+   if(track.clientWidth!==width){width=track.clientWidth;go(target??index,true);}
+   const r=track.getBoundingClientRect();index=cards.reduce((best,c,i)=>Math.abs(c.getBoundingClientRect().left-r.left)<Math.abs(cards[best].getBoundingClientRect().left-r.left)?i:best,0);
+   if(target!==null&&Math.abs(cards[target].getBoundingClientRect().left-r.left)<1.5)target=null;
+   prev.disabled=index===0&&target===null;next.disabled=index===cards.length-1&&target===null;
+   position.textContent=String(index+1).padStart(2,'0')+' / '+String(cards.length).padStart(2,'0');
+  }
+  const schedule=()=>{if(!frame)frame=requestAnimationFrame(paint);};
+  prev.onclick=()=>go((target??index)-1);next.onclick=()=>go((target??index)+1);
+  track.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go((target??index)+(e.key==='ArrowRight'?1:-1));}});
+  // Touch or wheel gestures take control from any pending button animation.
+  track.addEventListener('pointerdown',()=>{target=null;},{passive:true});
+  track.addEventListener('wheel',()=>{target=null;},{passive:true});
+  track.addEventListener('scroll',schedule,{passive:true});
+  if(typeof ResizeObserver==='function'){resizeObserver=new ResizeObserver(schedule);resizeObserver.observe(track);}
+  paint();schedule();
  }
 }
