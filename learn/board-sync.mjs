@@ -2,7 +2,7 @@ import { startStudy } from "./study.mjs?v=study1";
 
 const readOnly = new URLSearchParams(location.search).get("readonly") === "1";
 const { boardKey, readBoard, writeBoard, startSync, startReader } = readOnly
-  ? await import("./reader.mjs?v=study1")
+  ? await import("./reader.mjs?v=annual-2")
   : await import("./sync.mjs?v=sync1");
 
 const quadrants = [
@@ -235,3 +235,17 @@ if (readOnly) {
   syncLocalChange = startSync(render);
 }
 document.querySelector("#startup").hidden = true;
+
+// Only load Annual Review's independent web prompt on Jan 1, never in the
+// native isolated WebView (the annual assets are not bundled in Android).
+{
+ let annualStarted=false;
+ const startAnnual=()=>{
+  if(typeof location==='undefined'||annualStarted||location.hostname.endsWith('.appassets.androidplatform.net')||location.port==='8768')return;
+  const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  if(day.find(x=>x.type==='month')?.value!=='01'||day.find(x=>x.type==='day')?.value!=='01')return;
+  annualStarted=true;
+  void import('../annual/entry.mjs').catch(()=>{annualStarted=false;});
+ };
+ if(typeof location!=='undefined'){startAnnual();document.addEventListener?.('visibilitychange',startAnnual);}
+}

@@ -44,7 +44,8 @@ export function startReader(render) {
   node("subtitle").textContent = "云端学习计划 · 只读";
   node("open-sync").onclick = () => dialog.showModal();
   node("close-sync").onclick = () => dialog.close();
-  help.textContent = "只需为 LearnLedger-Data 开启 Contents 读取权限。";
+  help.textContent = "只读模式只需为 LearnLedger-Data 开启 Contents 读取权限；年度回顾只读模式仅查看已生成的报告，不触发、不写入；勿为公司电脑配置写权限。";
+  const annualHelp=node("annual-sync-help");if(annualHelp)annualHelp.textContent="年度回顾只读模式不触发任务或写入；如仅查看已生成的报告，可另用 AnnualReview-Data Contents 只读令牌。公司电脑不需要配置写权限。";
   form.querySelector("button").textContent = "只读连接";
   refresh.textContent = "刷新任务";
   disconnect.textContent = "断开并清屏";
