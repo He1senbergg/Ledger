@@ -1,7 +1,8 @@
 import {BOOKS,BOOK_KEYS,ANNUAL_TOKEN_KEY} from './credentials.mjs';
 import {shanghaiDay,localStudySummary,annualWindow} from './data.mjs';
-import {cloudTokens,createCloudClient,readyForPrompt} from './cloud.mjs';
+import {cloudTokens,createCloudClient,readyForPrompt} from './cloud.mjs?v=annual-editorial-1';
 import {promptYear,patchState} from './prompt-state.mjs';
+import {validNarrative,narrativeMarkdown} from './narrative.mjs';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -14,7 +15,7 @@ const keyIcon={overview:'A',life:'L',finance:'F',time:'T',learn:'L',weekly:'W',a
 const readOnly=new URLSearchParams(location.search).get('readonly')==='1';
 const today=shanghaiDay(),current=Number(today.slice(0,4)),requested=Number(new URL(location.href).searchParams.get('year'));
 let selected=Number.isInteger(requested)&&requested>=1900&&requested<=current?requested:today.endsWith('-01-01')?current-1:current;
-let active=Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'overview',report=null,compareReport=null,footprint=null,travelStatus='',sequence=0,controller,comparison=false,connectionDisabled=false,storyStep=0;
+let active=Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'overview',report=null,compareReport=null,footprint=null,travelStatus='',sequence=0,controller,comparison=false,connectionDisabled=false,storyStep=0,narrative=null,storyPages=[];
 const archiveKey='annual.real.archive.v1',letterKey='annual.real.letter.v1',history=new Map(),drafts=new Map();
 let readingIndex=[],pollTimer=null,waitingRefresh=false;
 const stored=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
@@ -48,7 +49,7 @@ function updateNav(){
  document.documentElement.style.setProperty('--accent',colors[active]||'#20473c');
  if(matchMedia('(max-width:760px)').matches){rail.scrollLeft=prior;const current=rail.querySelector('[aria-current=page]');if(current){const a=current.getBoundingClientRect(),b=rail.getBoundingClientRect();if(a.left<b.left)rail.scrollLeft+=a.left-b.left;else if(a.right>b.right)rail.scrollLeft+=a.right-b.right;}}
 }
-const jumpNames={'数据来源':'数据来源','这一年的四个数字':'年度数字','年度足迹':'年度足迹','五个 Ledger，五份年报':'五维年报','年度叙事':'年度叙事','一年大事 · 五维时间轴':'时间轴','数据覆盖与完整性':'数据覆盖','写给未来的自己':'年度信件','年度对比':'年度对比'};
+const jumpNames={'年度纪实':'年度纪实','数据来源':'数据来源','这一年的四个数字':'年度数字','年度足迹':'年度足迹','五个 Ledger，五份年报':'五维年报','年度叙事':'年度叙事','一年大事 · 五维时间轴':'时间轴','数据覆盖与完整性':'数据覆盖','写给未来的自己':'年度信件','年度对比':'年度对比'};
 function updateReading(){
  document.querySelector('.reading-fab')?.remove();document.querySelector('.reading-index')?.remove();readingIndex=[];
  if(active!=='overview')return;
@@ -99,11 +100,18 @@ function coverage(){
  }).join('');
  return title('数据覆盖与完整性','有记录的月份，不自动补零')+'<div class="card">'+columns+'</div>';
 }
+const paragraphs=a=>a.map(p=>'<p>'+esc(p)+'</p>').join('');
+function editorialChapter(view){const c=narrative?.chapters?.find(c=>c.view===view);return c?'<article class="card annual-editorial"><div class="eyebrow">年度纪实 · '+esc(narrative.author)+' 撰写</div><h2>'+esc(c.heading)+'</h2>'+paragraphs(c.paragraphs)+'<p class="muted">资料截至 '+esc(narrative.asOf)+'，与下方自动统计独立。</p></article>':'';}
+function editorialOverview(){
+ if(!narrative)return '';
+ return title('年度纪实','独立撰写 · '+narrative.author+' · 截至 '+narrative.asOf)+'<article class="card annual-editorial"><div class="eyebrow">LEDGER PERSONAL YEAR IN REVIEW</div><h2>'+esc(narrative.title)+'</h2><p class="muted">'+esc(narrative.subtitle)+'</p>'+paragraphs(narrative.opening)+'<details class="annual-editorial-full"><summary>阅读完整年度纪实</summary>'+narrative.chapters.map(c=>'<h3>'+esc(c.heading)+'</h3>'+paragraphs(c.paragraphs)).join('')+'<h3>'+esc(narrative.closing.heading)+'</h3>'+paragraphs(narrative.closing.paragraphs)+'<h3>事实依据与统计口径</h3>'+paragraphs(narrative.notes)+'</details><div class="real-actions"><button type="button" data-export-narrative>导出年度纪实</button></div></article>';
+}
 function overview(){
  const l=value('life'),f=value('finance'),t=value('time'),learn=value('learn'),w=value('weekly');
  const sc=report?sourceCards(report):drawEmpty('没有取得真实数据。请连接 AnnualReview-Data。');
  const state=hasData()?'五种记录，一个人生。根据私有年度仓中已生成的五个账本汇总，回顾这一年留下的变化。':'等待年度私有仓连接。未读取的数据不会显示成零或模拟数字。';
- let html=heading('LEDGER ANNUAL REVIEW · 年度档案',selected+'\n把这一年，留下来。',state,'<div class="hero-actions"><button type="button" data-story-start '+(!hasData()?'disabled':'')+'>▶ 开始年度故事</button><button type="button" data-report-view="archive">历年档案</button><button type="button" data-open-connect>数据连接</button></div>');
+ let html=heading('LEDGER ANNUAL REVIEW · 年度档案',selected+'\n把这一年，留下来。',state,'<div class="hero-actions"><button type="button" data-story-start '+(!hasData()&&!narrative?'disabled':'')+'>▶ 开始年度故事</button><button type="button" data-report-view="archive">历年档案</button><button type="button" data-open-connect>数据连接</button></div>');
+ html+=editorialOverview();
  html+=title('数据来源','只读 · 固定提交版本')+sc;
  html+=title('这一年的四个数字','点击五个维度获取统计依据')+metrics([
   ['复盘日档',l?fmt(l.reviewDays)+' 日':'—','LifeLedger · 日期文件去重'],['截止日总资产',money(f?.assetEnd?.amount),'FinanceLedger · '+(f?.assetEnd?.warnings?.length?'估值待核实':'截至 '+(report?.to||'所选日期'))],
@@ -112,7 +120,7 @@ function overview(){
  html+='<div id="realFootprint">'+footprintMarkupReal()+'</div>';
  const preview=[[l?fmt(l.reviewDays)+' 个复盘日期':'未读取','这一年，我经历了什么','life'],[money(f?.assetEnd?.amount),'这一年，我积累了什么','finance'],[hour(t?.minutes),'这一年，我的时间去了哪里','time'],[learn?.recordedCompletions!=null?fmt(learn.recordedCompletions)+' 项明确完成事项':'年度完成时间未记录','这一年，我学会了什么','learn'],[w?fmt(w.published)+' 篇已归档':'未读取','这一年，世界发生了什么','weekly']];
  html+=title('五个 Ledger，五份年报','选择维度深入回看')+'<div class="grid">'+preview.map(([amount,h,k])=>'<article class="card"><div class="eyebrow" style="color:'+colors[k]+'">'+esc(BOOKS[k].name)+'</div><h3>'+esc(h)+'</h3><div class="real-metric"><strong>'+esc(amount)+'</strong><span>真实记录口径</span></div><button type="button" data-report-view="'+k+'">查看年报</button></article>').join('')+'</div>';
- html+=title('年度叙事','不凭空生成 AI 评价')+'<div class="card"><p>目前仅从明确的原始资料提取日期、记录数量和财务汇总；未经核实的经历、学习时长、目标与结果不编造。</p></div>';
+ if(!narrative)html+=title('年度叙事','不凭空生成 AI 评价')+'<div class="card"><p>目前仅从明确的原始资料提取日期、记录数量和财务汇总；未经核实的经历、学习时长、目标与结果不编造。</p></div>';
  html+=timeline()+coverage()+letterView();
  if(comparison)html+=comparisonMarkup();
  return html;
@@ -138,6 +146,7 @@ function privateLink(path,section){
 }
 function lifeView(){
  const x=value('life');let html=heading('LifeLedger · 年度报告','这一年，我经历了什么','日期文件只计一次，未收录的日期不推算。');
+ html+=editorialChapter('life');
  if(!x)return html+drawEmpty(report?.sections.life?.error||'尚未读取');
  html+=metrics([['复盘日期',fmt(x.reviewDays)+' 日','每日复盘文件'],['饮食记录日期',fmt(x.mealDays)+' 日','不是实际餐食笔数'],['独立年度复盘',fmt(x.annual.length)+' 篇','年度复盘目录'],['记录覆盖',x.coverage?x.coverage.join(' 至 '):'未记录','不推算完整年度']]);
  html+=monthChart('每月复盘日期数',x.reviewMonths)+monthChart('每月饮食记录日期数',x.mealMonths);
@@ -146,6 +155,7 @@ function lifeView(){
 }
 function financeView(){
  const f=value('finance');let html=heading('FinanceLedger · 年度报告','这一年，我积累了什么','按原账本退款及历史汇率口径；区分资产统计截止日、估值有效日及读取日期。');
+ html+=editorialChapter('finance');
  if(!f)return html+drawEmpty(report?.sections.finance?.error||'尚未读取');
  html+=metrics([['期初资产',money(f.assetStart.amount),'截至 '+f.assetStart.date],['期末／截至资产',money(f.assetEnd.amount),'截至 '+f.assetEnd.date+' · '+(f.assetEnd.warnings.length?'待核实估值':'按账本报价')],['已拆分收入',money(f.income),f.classifiedOnly?'仅可拆分记录':'含其它收入'],['已拆分日常支出',money(f.expense),f.classifiedOnly?'仅可拆分记录':'退款按原支出日冲减'],['收支结余',money(f.net),'旧净额或缺汇率时不计算'],['记录笔数',fmt(f.recorded)+' 笔','所有未删除的入账记录']]);
  const warn=[...f.warnings,...f.assetStart.warnings,...f.assetEnd.warnings];
@@ -159,17 +169,20 @@ function financeView(){
 }
 function timeView(){
  const t=value('time');let html=heading('TimeLedger · 年度报告','这一年，我的时间去了哪里','只统计已登记且完整的到岗、离岗记录；不把未登记工作日算作实际工时。');
+ html+=editorialChapter('time');
  if(!t)return html+drawEmpty(report?.sections.time?.error||'尚未读取');
  html+=metrics([['已登记净工时',hour(t.minutes),'扣除明确登记的休息分钟'],['完整工时日期',fmt(t.complete)+' 日','含跨午夜'],['不完整工作日',fmt(t.incomplete)+' 日','无完整上下班记录'],['已记录非工作日',fmt(t.off)+' 日','休息/排除日期']]);
  return html+monthChart('每月已登记工时',t.months,{mode:'hours'})+rows([['有记录日期',fmt(t.recorded)+' 日'],['记录覆盖',t.coverage?t.coverage.join(' 至 '):'未记录']]);
 }
 function learnView(){
  const l=value('learn');let html=heading('LearnLedger · 年度报告','这一年，我学会了什么','课程计划不等于实际学习；无明确完成日期的任务不能归入某年。');
+ html+=editorialChapter('learn');
  if(!l)return html+drawEmpty(report?.sections.learn?.error||'尚未读取');
  return html+metrics([['明确完成日期的任务',l.recordedCompletions!=null?fmt(l.recordedCompletions)+' 项':'未记录','仅显式完成日期'],['本机历史学习时长',hour(l.localStudy?.minutes),'只来源于当前浏览器明确历史记录，未并入云端统计'],['当前任务快照',fmt(l.current)+' 项','不是历史年度新增任务'],['当前已勾完成',fmt(l.currentDone)+' 项','不是该年度完成数']])+warning('当前已完成任务中 '+l.undated+' 项无完成日期。不把未记录解释为没有学习，也不自动用课时计划代替实际学习。')+monthChart('明确日期的完成事项',l.months)+(l.localStudy?monthChart('本机历史学习分钟',l.localStudy.months,{mode:'hours',caption:'仅本机存档，不跨设备合并'}):'');
 }
 function weeklyView(){
  const w=value('weekly');let html=heading('WeeklyLedger · 年度报告','这一年，世界发生了什么','按周报索引的发布日期统计归档。阅读进度是本机状态，不等于实际阅读。');
+ html+=editorialChapter('weekly');
  if(!w)return html+drawEmpty(report?.sections.weekly?.error||'尚未读取');
  html+=metrics([['已归档周报',fmt(w.published)+' 篇','发布日期'],['AI Infra',fmt(w.infra)+' 篇','主题索引'],['Agent Harness',fmt(w.agent)+' 篇','主题索引'],['已阅读','未统计','各设备本地进度不合并']])+monthChart('每月归档周报',w.months);
  return html+title('周报目录','只列当年度归档')+'<div class="card">'+(w.reports||[]).map(r=>'<div class="real-row"><span>'+esc(r.title)+'<br><small>'+esc(r.date+' · '+r.topic)+'</small></span><a href="../weekly/#report/'+r.id.split('/').map(encodeURIComponent).join('/')+'" target="_blank" rel="noopener noreferrer">周报</a></div>').join('')+'</div>';
@@ -222,12 +235,14 @@ function render(){
 }
 async function load({force=false,poll=false}={}){
  const gen=++sequence;controller?.abort();controller=new AbortController();clearTimeout(pollTimer);
- if(!poll&&!force){waitingRefresh=false;report=null;compareReport=null;footprint=null;travelStatus='';}
+ if(!poll&&!force){waitingRefresh=false;report=null;compareReport=null;footprint=null;narrative=null;travelStatus='';}
  const creds=auth();
  if(!creds?.length){statusText();render();return;}
  if(!report){statusText(true);render();}$('refresh').disabled=true;
  try{
   const c=createCloudClient(creds,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])});
+  const forYear=selected;
+  void c.getNarrative(forYear).then(doc=>{if(gen===sequence&&selected===forYear){narrative=doc;render();}}).catch(()=>{});
   const result=await c.getReport(selected);
   if(gen!==sequence)return;
   if(result){
@@ -283,7 +298,7 @@ $('connectionForm').addEventListener('submit',e=>{
 $('disconnectAnnual').onclick=()=>{
  try{localStorage.removeItem(ANNUAL_TOKEN_KEY);sessionStorage.removeItem(ANNUAL_TOKEN_KEY);}catch{}
  $('annualToken').value='';$('connectMessage').textContent='已清除 Annual 专用令牌。可继续复用其他账本令牌，或者关闭并停止本会话读取。';
- controller?.abort();clearTimeout(pollTimer);sequence++;history.clear();report=null;footprint=null;connectionDisabled=true;$('refresh').disabled=false;statusText();render();
+ controller?.abort();clearTimeout(pollTimer);sequence++;history.clear();report=null;footprint=null;narrative=null;connectionDisabled=true;$('refresh').disabled=false;statusText();render();
 };
 $('refresh').onclick=()=>{connectionDisabled=false;void load({force:true});};
 $('year').onchange=()=>switchYear(Number($('year').value));
@@ -304,32 +319,37 @@ function exportMd(){
  lines.push('','## 核心数字',...m.map(([k,v,f])=>'- '+k+'：'+f(v)));
  const f=value('finance');if(f){lines.push('','## 财务口径及估值日期',...f.warnings.map(x=>'- '+x),...f.assetEnd.warnings.map(x=>'- '+x),'- 资产统计截止：'+f.assetEnd.date,'- 自动估值报告日期：'+(f.assetEnd.autoAsOf||'未读取'),'- 自动报告生成时间：'+(f.assetEnd.autoGeneratedAt||'未提供'),'- 估值净值日：'+f.assetEnd.nav.map(x=>x.platform+'/'+x.product+' '+x.navDates.join('、')).join('；'),'- 折算汇率日：'+JSON.stringify(f.assetEnd.fxDates));}
  if(footprint){lines.push('','## 已明确到访城市',...footprint.stops.map(x=>'- '+x.date+' '+x.name+' · '+(x.path||x.source)),'','### 未成行计划',...footprint.canceled.map(x=>'- '+x.date+' '+x.from.name+' → '+x.to.name+' · '+x.path));}
+ if(narrative)lines.push('','## 独立撰写的年度纪实','',narrativeMarkdown(narrative));
  lines.push('','## 写给未来的自己（本机文字）',l.letter||'（尚未保存）','','## 下一年想验证的问题',l.question||'（尚未保存）','');
  download(lines.join('\n'),'Ledger-'+selected+'-年度回顾-私有.md','text/markdown;charset=utf-8');
 }
 $('export').onclick=exportMd;
 function saveArchive(){
  if(!report?.ready||report.provisional||report.archived)return;
- const s=stored(archiveKey,{}),copy=aggregateCopy(report);copy.archived=true;copy.footprint=footprint?structuredClone(footprint):null;copy.letter=stored(letterKey,{})[selected]||null;
+ const s=stored(archiveKey,{}),copy=aggregateCopy(report);copy.archived=true;copy.footprint=footprint?structuredClone(footprint):null;copy.letter=stored(letterKey,{})[selected]||null;copy.narrative=narrative?structuredClone(narrative):null;
  // Explicit archive action stores no tokens, raw ledger or raw journal text.
  (s[selected]??=[]).push(copy);
  if(save(archiveKey,s))render();else modal('无法保存','<p>浏览器存储不可用，请导出真实 JSON 留档。</p>');
 }
 function showArchived(y,i){
  const x=stored(archiveKey,{})[y]?.[i];if(!x||!x.archived||x.schema!==1)return;
- controller?.abort();sequence++;selected=Number(y);$('year').value=String(y);report=x;footprint=x.footprint||null;comparison=false;compareReport=null;$('compare').setAttribute('aria-pressed','false');
+ controller?.abort();sequence++;selected=Number(y);$('year').value=String(y);report=x;footprint=x.footprint||null;narrative=validNarrative(x.narrative,Number(y))?x.narrative:null;comparison=false;compareReport=null;$('compare').setAttribute('aria-pressed','false');
  setView('overview');statusText();
 }
-function story(){
- const r=report;if(!r)return;
+function buildStoryPages(){
+ if(narrative)return narrative.slides.map(x=>[x.heading,x.title,x.text]);
+ const r=report;if(!r)return [];
  const m=comparableMetrics(r);
- const pages=[['年度回顾',String(selected),'把已记录的这一年留下来。'],['人生 · LifeLedger',m[0][2](m[0][1]),'复盘日期文件，不是推算全年活动。'],['年度足迹',footprint?fmt(footprint.cityCount)+' 座城市':'待提取','只显示能够从明确记录确认的城市；取消计划不计到访。'],['财务 · FinanceLedger',m[1][2](m[1][1]),'截至 '+r.to+'。尚待披露的持仓估值保持暂定。'],['时间 · TimeLedger',m[3][2](m[3][1]),'只统计完整登记的净工时。'],['学习 · LearnLedger',m[4][2](m[4][1]),'明确完成日期事项；没有学习时长则不推算。'],['周报 · WeeklyLedger',m[5][2](m[5][1]),'按已归档周报发布日期。'],['把记录留下来',r.ready?'5/5 数据源':'部分数据源','原始记录和统计版本相互独立；未记录不补零。']];
+ return [['年度回顾',String(selected),'把已记录的这一年留下来。'],['人生 · LifeLedger',m[0][2](m[0][1]),'复盘日期文件，不是推算全年活动。'],['年度足迹',footprint?fmt(footprint.cityCount)+' 座城市':'待提取','只显示能够从明确记录确认的城市；取消计划不计到访。'],['财务 · FinanceLedger',m[1][2](m[1][1]),'截至 '+r.to+'。尚待披露的持仓估值保持暂定。'],['时间 · TimeLedger',m[3][2](m[3][1]),'只统计完整登记的净工时。'],['学习 · LearnLedger',m[4][2](m[4][1]),'明确完成日期事项；没有学习时长则不推算。'],['周报 · WeeklyLedger',m[5][2](m[5][1]),'按已归档周报发布日期。'],['把记录留下来',r.ready?'5/5 数据源':'部分数据源','原始记录和统计版本相互独立；未记录不补零。']];
+}
+function story(){
+ const pages=storyPages;if(!pages.length)return;
  const [h,n,p]=pages[storyStep];
  $('storyProgress').innerHTML=pages.map((_,i)=>'<i style="opacity:'+(i<=storyStep?'1':'.25')+'"></i>').join('');
  $('storyStage').innerHTML='<div class="real-story-inner"><div class="eyebrow">LEDGER YEAR IN REVIEW · '+selected+'</div><h2>'+esc(h)+'</h2><strong>'+esc(n)+'</strong><p>'+esc(p)+'</p></div>';
  $('storyCount').textContent=(storyStep+1)+' / '+pages.length;$('storyPrev').disabled=storyStep===0;$('storyNext').textContent=storyStep===pages.length-1?'结束故事':'下一章';
 }
-$('storyClose').onclick=()=>$('story').close();$('storyPrev').onclick=()=>{if(storyStep>0){storyStep--;story();}};$('storyNext').onclick=()=>{if(storyStep===7)$('story').close();else{storyStep++;story();}};
+$('storyClose').onclick=()=>$('story').close();$('storyPrev').onclick=()=>{if(storyStep>0){storyStep--;story();}};$('storyNext').onclick=()=>{if(storyStep===storyPages.length-1)$('story').close();else{storyStep++;story();}};
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.hasAttribute('data-report-view'))setView(b.dataset.reportView);
@@ -344,8 +364,9 @@ document.addEventListener('click',e=>{
  }
  else if(b.hasAttribute('data-save-archive'))saveArchive();
  else if(b.hasAttribute('data-archive-year'))showArchived(b.dataset.archiveYear,Number(b.dataset.archiveIndex));
- else if(b.hasAttribute('data-export-json')&&hasData())download(JSON.stringify({...aggregateCopy(report),footprint,letter:stored(letterKey,{})[selected]||null},null,2),'Ledger-'+selected+'-年度回顾-私有.json','application/json');
- else if(b.hasAttribute('data-story-start')&&hasData()){storyStep=0;$('story').showModal();story();}
+ else if(b.hasAttribute('data-export-json')&&hasData())download(JSON.stringify({...aggregateCopy(report),footprint,narrative,letter:stored(letterKey,{})[selected]||null},null,2),'Ledger-'+selected+'-年度回顾-私有.json','application/json');
+ else if(b.hasAttribute('data-export-narrative')&&narrative)download(narrativeMarkdown(narrative),'Ledger-'+selected+'-年度纪实-私有.md');
+ else if(b.hasAttribute('data-story-start')&&(hasData()||narrative)){storyPages=buildStoryPages();storyStep=0;if(storyPages.length){$('story').showModal();story();}}
 });
 document.addEventListener('input',e=>{if(e.target.id==='realLetter'||e.target.id==='realQuestion')drafts.set(selected,{letter:$('realLetter').value,question:$('realQuestion').value});});
 window.addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(Object.hasOwn(names,v)&&v!==active){active=v;render();}});

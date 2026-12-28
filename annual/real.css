@@ -30,3 +30,13 @@
 
 /* Keep the exact existing scrollable navigation classes and compact header. */
 @media(max-width:760px){#sourceStatus{display:block}#sourceStatus b,#sourceStatus span{display:block;white-space:normal}#sourceStatus span{margin-top:4px}.sidebar .nav-button{flex:0 0 auto;min-width:max-content;white-space:nowrap}.sidebar .nav-button .nav-icon{display:none}.sidebar .nav-button>span:last-child{white-space:nowrap;word-break:normal;overflow-wrap:normal}}
+
+/* Authored prose stays readable independently of the automatic metric cards. */
+.annual-editorial{margin-bottom:16px;min-width:0}
+.annual-editorial h2{margin:8px 0 12px;font-size:clamp(22px,4.2vw,32px);line-height:1.35;overflow-wrap:anywhere}
+.annual-editorial h3{margin:24px 0 10px;font-size:18px}
+.annual-editorial p{max-width:76ch;line-height:1.85;margin:0 0 14px;overflow-wrap:anywhere}
+.annual-editorial-full{border-top:1px solid var(--line);margin:18px 0 14px;padding-top:12px}
+.annual-editorial-full summary{font-weight:650;cursor:pointer;padding:7px 0;min-height:44px}
+.annual-editorial-full[open] summary{margin-bottom:12px}
+.annual-editorial .real-actions{margin-top:12px}

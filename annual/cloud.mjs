@@ -2,6 +2,7 @@
 // This module is deliberately small; secondary ledgers never import the
 // finance/annual calculation engines or read five source repositories.
 import {BOOKS,BOOK_KEYS,ANNUAL_TOKEN_KEY} from './credentials.mjs';
+import {validNarrative} from './narrative.mjs';
 export const CLOUD_REPO='He1senbergg/AnnualReview-Data';
 export const WORKFLOW='annual-review.yml';
 export const LEASE_MS=10*60_000;
@@ -16,6 +17,7 @@ export function cloudTokens({storage=globalThis.localStorage,session=globalThis.
 const path=(year,kind)=>{
  if(!validYear(year))throw Error('无效年度');
  if(kind==='report')return 'reports/'+year+'.json';
+ if(kind==='narrative')return 'narratives/'+year+'.json';
  if(kind==='viewed')return 'state/'+year+'.viewed.json';
  if(kind==='dispatch')return 'state/'+year+'.dispatch.json';
  throw Error('无效年报路径');
@@ -56,6 +58,7 @@ export function createCloudClient(tokens,{request=fetch,signal,now=()=>Date.now(
   return {sha:x.sha,value:decode(x.content)};
  }
  async function put(year,kind,value,sha){
+  if(kind==='narrative')throw Error('年度纪实仅由私仓独立归档');
   const r=await call(contentRoute(year,kind),{method:'PUT',body:{message:'Annual Review '+year+' '+kind,content:encode(value),...(sha?{sha}:{})}});
   if(!r?.ok){if([409,422].includes(r?.status))return false;throw error(r?.status||0);}
   return true;
@@ -64,6 +67,12 @@ export function createCloudClient(tokens,{request=fetch,signal,now=()=>Date.now(
   const r=await call(contentRoute(year,'report'),{accept:'application/vnd.github.raw+json'});
   if(r?.status===404)return null;if(!r?.ok)throw error(r?.status||0);const v=await r.json();
   if(!validCloudReport(v,year))throw Error('年报文件不完整');return v;
+ }
+ async function getNarrative(year){
+  const r=await call(contentRoute(year,'narrative'),{accept:'application/vnd.github.raw+json'});
+  if(r?.status===404)return null;if(!r?.ok)throw error(r?.status||0);
+  const raw=await r.text();if(raw.length>150000)throw Error('年度纪实文件过大');
+  const v=JSON.parse(raw);if(!validNarrative(v,year))throw Error('年度纪实格式无效');return v;
  }
  async function getViewed(year){const r=await read(year,'viewed');if(!r)return false;if(!validReceipt(r.value,year))throw Error('年度已读状态格式无效');return true;}
  async function markViewed(year){
@@ -109,5 +118,5 @@ export function createCloudClient(tokens,{request=fetch,signal,now=()=>Date.now(
   if(!res?.ok)throw error(res?.status||0);
   return {state:'dispatched',report:latest};
  }
- return {getReport,getViewed,markViewed,requestGeneration,running,read,put,verified};
+ return {getReport,getNarrative,getViewed,markViewed,requestGeneration,running,read,put,verified};
 }

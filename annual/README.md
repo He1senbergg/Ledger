@@ -14,3 +14,6 @@ The annual page is a sixth, separate web report. It reads generated summaries fr
 - The five web ledgers asynchronously check the private year report and shared viewed receipt only on January 1 (Shanghai time). If missing, an expiring SHA compare-and-swap lease and a workflow-run check limit duplicate dispatch requests. Server concurrency never cancels active generation; the job rechecks source versions and skips unchanged reports.
 - The shared viewed marker lives in the private repository, not a browser. After verified year report rendering and marker write, any connected browser or device suppresses the prompt. Local state only limits redundant displays before viewing and caches already-confirmed receipts; it cannot substitute for the cloud marker.
 - All source records and raw journal text stay private. The optional local archives and handwritten letters are explicitly saved by the user; no token in exported reports.
+
+## 人工年度纪实
+可在 AnnualReview-Data **私仓**的 `narratives/YYYY.json` 存放经核实的人工年度纪实；年度页面异步读取并展示，年度故事优先使用其中的章节。缺少文件则保留自动数据报告。该年度纪实独立于生成任务，不会被重新生成报表覆盖，且只在 Annual Review 页读取。正文永不写入公开代码仓。Markdown 文件可另行归档。
