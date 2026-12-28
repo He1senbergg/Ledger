@@ -25,7 +25,7 @@ async function server(){
  return {s,url:'http://127.0.0.1:'+s.address().port+'/Ledger/'};
 }
 async function fixtureBrowser(browser,day,{state,fail=false}={}){
- const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),calls=[];
+ const ctx=await browser.newContext({viewport:{width:390,height:844},colorScheme:'dark',serviceWorkers:'block'}),calls=[];
  await ctx.addInitScript(({fixed})=>{
   const D=Date;class Fake extends D{constructor(...a){super(...(a.length?a:[fixed]));}static now(){return fixed;}};
   globalThis.Date=Fake;localStorage.setItem('annual.readonly.token.v1','SYNTHETIC_ABC');
@@ -75,6 +75,16 @@ test('real annual browser: independent devices, canonical receipt, no source tra
   try{await popup.locator('#sourceStatus').getByText(/5\/5 数据源可读/).waitFor({timeout:20000});}catch(e){console.error('Annual page diagnostic',await popup.locator('#sourceStatus').innerText().catch(()=>''),errors);throw e;}
   await popup.locator('#globeCanvas').waitFor({timeout:10000});
   assert.match(await popup.locator('main').innerText(),/东京/);
+  const assertOfficialLayout=async()=>{
+   assert.equal(await popup.locator('a[href="demo.html"]').count(),0,'no sample entry on official page');
+   const gaps=await popup.locator('.grid > .card > .real-metric + button[data-report-view]').evaluateAll(buttons=>buttons.map(b=>b.getBoundingClientRect().top-b.previousElementSibling.getBoundingClientRect().bottom));
+   assert.equal(gaps.length,5,'five report cards');
+   assert.ok(gaps.every(g=>g>=12),'all report buttons have 12px clearance: '+gaps);
+  };
+  await assertOfficialLayout();
+  await popup.setViewportSize({width:1200,height:840});await popup.emulateMedia({colorScheme:'light'});await assertOfficialLayout();
+  await popup.setViewportSize({width:390,height:844});await popup.emulateMedia({colorScheme:'dark'});
+
   assert.equal(await popup.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
   await popup.getByRole('button',{name:'世界地图',exact:true}).click();
   await popup.getByRole('button',{name:'财务',exact:true}).first().click();assert.match(await popup.locator('#content').innerText(),/1,480/);
