@@ -39,3 +39,19 @@ test('review view persistence validates tab/month/scroll independently',()=>{
  assert.deepEqual(validateReviewState({tab:'featured',month:'2026-11',scroll:{'':380,featured:-5,hexagrams:70}}),{tab:'featured',month:'2026-11',scroll:{'':380,featured:0,hexagrams:70}});
  assert.deepEqual(validateReviewState({tab:'invalid',month:'2026-13',scroll:{'':Infinity,featured:'3'}}),{tab:'',month:'',scroll:{'':0,featured:0,hexagrams:0}});
 });
+
+test('diet latest means 10 distinct recorded days, not a calendar window; directory levels include only actual records',async()=>{
+ const {dietDays,dietLevel}=await import('../life/app.mjs');
+ const dates=['2026-12-27','2026-12-02','2026-10-12','2026-08-03','2026-02-14','2026-01-05','2025-12-30','2025-05-01','2025-02-02','2024-12-01','2024-10-04'];
+ const paths=dates.map(date=>'饮食记录/'+date.slice(0,4)+'/'+Number(date.slice(5,7))+'月/'+date+'.md');
+ const days=dietDays([...paths.reverse(),'饮食记录/2026/02月/2026-02-14.md','饮食记录/2026/2月/2026-02-30.md','饮食记录/食堂点餐方案.md','饮食记录/2026/12月/图片/2026-12-28.md']);
+ assert.deepEqual(days.map(x=>x.date),dates);
+ assert.equal(days.find(x=>x.date==='2026-02-14').path,'饮食记录/2026/2月/2026-02-14.md');
+ assert.deepEqual(dietLevel(days).rows.map(x=>x.date),dates.slice(0,10));
+ assert.deepEqual(dietLevel(days,'dates').rows.map(x=>x.label),['2026年','2025年','2024年']);
+ assert.deepEqual(dietLevel(days,'dates:2026').rows.map(x=>x.label),['12月','10月','8月','2月','1月']);
+ assert.equal(dietLevel(days,'dates:2026-12').parent,'dates:2026');
+ assert.deepEqual(dietLevel(days,'dates:2026-12').rows.map(x=>x.date),dates.slice(0,2));
+ assert.deepEqual(dietLevel([]).rows,[]);
+ assert.throws(()=>dietLevel(days,'dates:2026-13'));
+});
