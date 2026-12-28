@@ -1,0 +1,30 @@
+/* The real report keeps the same visual language as the concept, while adding
+   source/connection state, explicit coverage, and responsive real-data rows. */
+.real-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px}
+.real-toolbar a,.real-actions a,.rail-bottom a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.real-toolbar button,.real-toolbar a{min-height:44px;padding:8px 13px;display:inline-flex;align-items:center}
+.real-toolbar a{font-size:14px;color:var(--muted)}
+.real-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
+.real-source{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.real-source strong{display:block;color:var(--ink)}.real-source small{display:block;color:var(--muted);overflow-wrap:anywhere;line-height:1.55}.real-source[data-state=ready] strong::before{content:'✓ ';color:#47835d}.real-source[data-state=failed] strong::before{content:'! ';color:#c28a4b}
+.real-warning{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);margin:10px 0;color:var(--muted)}
+.real-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.real-metric{display:flex;flex-direction:column;justify-content:center;text-align:left;min-width:0;gap:6px;min-height:100px;border-radius:12px;padding:14px;border:1px solid var(--line);background:var(--paper)}
+.real-metric strong{font-size:clamp(20px,4.7vw,32px);line-height:1.18;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.real-metric span,.real-metric small{color:var(--muted)}
+.real-months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;min-height:154px}
+.real-month{height:150px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;color:var(--muted);font-size:10px;overflow:hidden}
+.real-month .bars{width:100%;height:100px;display:flex;align-items:flex-end;justify-content:center;gap:2px}.real-month .bars i{display:block;width:min(34%,16px);min-height:2px;background:#95b790;border-radius:3px 3px 0 0}.real-month .bars i.out{background:#bd776d}.real-month .bars .missing{width:100%;height:1px;background:none;border-top:1px dashed var(--line)}.real-month small{font-size:10px;overflow-wrap:normal}
+.real-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;min-width:0;padding:9px 0;border-bottom:1px solid var(--line)}
+.real-row:last-child{border-bottom:0}.real-row>*{min-width:0;overflow-wrap:anywhere}.real-row small{color:var(--muted);font-size:12px}.real-row a{color:var(--green);text-decoration:underline;overflow-wrap:anywhere}
+.real-note{width:100%;min-height:120px;padding:12px;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:10px;resize:vertical}
+#connectDialog{width:min(580px,calc(100% - 24px));max-height:calc(100dvh - 28px);overflow:auto}
+#connectDialog input[type=password]{display:block;width:100%;min-height:44px;font:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--ink)}
+#connectDialog .remember-line{display:flex;align-items:center;gap:8px;margin:12px 0}
+#connectDialog p{margin:8px 0}
+.real-story-inner{padding:clamp(22px,6vw,60px);text-align:left;color:#fff;max-width:720px;margin:auto}
+.real-story-inner h2{color:#fff;font-size:clamp(34px,7vw,62px);line-height:1.2}.real-story-inner strong{display:block;color:#e4edbb;font-size:clamp(35px,8vw,72px);line-height:1.2;overflow-wrap:anywhere}.real-story-inner p{font-size:clamp(16px,3vw,20px)}
+@media(max-width:760px){.real-toolbar{gap:4px;margin-bottom:12px}.real-metric{padding:10px;min-height:84px}.real-source{padding:9px}.real-months{gap:2px}.real-month small{font-size:9px}.real-month .bars i{width:40%}}
+@media(prefers-color-scheme:dark){.real-source[data-state=ready] strong::before{color:#9edba2}.real-row a{color:#ccdcb1}}
+
+/* Keep the exact existing scrollable navigation classes and compact header. */
+@media(max-width:760px){#sourceStatus{display:block}#sourceStatus b,#sourceStatus span{display:block;white-space:normal}#sourceStatus span{margin-top:4px}.sidebar .nav-button{flex:0 0 auto;min-width:max-content;white-space:nowrap}.sidebar .nav-button .nav-icon{display:none}.sidebar .nav-button>span:last-child{white-space:nowrap;word-break:normal;overflow-wrap:normal}}

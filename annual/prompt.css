@@ -1,0 +1,8 @@
+#ledgerAnnualNewYearPrompt{box-sizing:border-box;width:min(420px,calc(100% - 32px));max-width:100%;margin:auto;padding:24px;color:#23483d;background:#f8faf2;border:1px solid #c8d4c6;border-radius:20px;box-shadow:0 12px 45px #132f2855;text-align:left;overflow-wrap:anywhere;font:16px/1.6 system-ui,sans-serif}
+#ledgerAnnualNewYearPrompt::backdrop{background:#10231f70;backdrop-filter:blur(4px)}
+#ledgerAnnualNewYearPrompt h2{margin:0 0 12px;font-size:22px;line-height:1.35;color:inherit}
+#ledgerAnnualNewYearPrompt p{margin:0 0 18px;font:inherit;color:inherit}
+#ledgerAnnualNewYearPrompt div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#ledgerAnnualNewYearPrompt a,#ledgerAnnualNewYearPrompt button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;text-decoration:none;border:1px solid #406759;border-radius:10px;font:600 15px/1.3 system-ui,sans-serif;background:#23483d;color:#fff;cursor:pointer}
+#ledgerAnnualNewYearPrompt button{color:#23483d;background:transparent}
+@media(prefers-color-scheme:dark){#ledgerAnnualNewYearPrompt{color:#eef5e5;background:#233a33;border-color:#587365}#ledgerAnnualNewYearPrompt button{color:#eef5e5;border-color:#9bb3a0}#ledgerAnnualNewYearPrompt a{background:#e2edb7;color:#233a33}}

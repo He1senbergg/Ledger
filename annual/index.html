@@ -1,22 +1,32 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#e9ede4"><title>Annual Review · Ledger 年度回顾</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#e9ede4"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Annual Review · Ledger 年度回顾</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="annual.svg">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="real.css">
 </head>
-<body>
+<body data-view="overview">
 <aside class="sidebar">
- <a class="brand" href="#overview"><img class="brand-icon" src="annual.svg" alt="" width="49" height="49"><span class="brand-copy"><b>Annual Review</b><small>Ledger · 年度回顾</small></span></a>
+ <a class="brand" href="../" target="_blank" rel="noopener noreferrer"><img class="brand-icon" src="annual.svg" alt="" width="49" height="49"><span class="brand-copy"><b>Annual Review</b><small>Ledger · 年度回顾</small></span></a>
  <div class="rail-label">年度档案</div><nav id="nav" aria-label="年度报告"></nav>
- <div class="rail-bottom"><span class="demo-badge">概念样稿</span><p>所有数值与文本均为虚构示例。<br>未连接正式账本。</p></div>
+ <div class="rail-bottom"><span class="demo-badge">只读真实数据</span><p>五个私有账本 · 私仓汇总<br>不上传或修改原始数据</p><a href="demo.html" target="_blank" rel="noopener noreferrer">查看虚构样稿</a></div>
 </aside>
 <main>
-<header class="topbar"><span class="crumb">我的账本 <span>／</span> 年度回顾</span><div class="controls"><label class="sr" for="year">年度</label><select id="year"><option value="2026">2026 年</option><option value="2025">2025 年</option></select><button id="compare" aria-pressed="false">年度对比</button><button id="export" class="primary">导出年报</button></div></header>
-<div class="sample"><b>仅供设计验收</b><span>以下数据与叙事均为模拟，不代表你的真实记录。</span></div>
+<header class="topbar"><span class="crumb">我的账本 <span>／</span> 年度回顾</span><div class="controls"><label class="sr" for="year">年度</label><select id="year"></select><button id="compare" aria-pressed="false">年度对比</button><button id="export" class="primary" disabled>导出年报</button></div></header>
+<div id="sourceStatus" class="sample" role="status" aria-live="polite"><b>正在准备</b><span>读取已生成的私有年度数据。</span></div>
+<div class="real-toolbar"><button id="connect" type="button">数据连接</button><button id="refresh" type="button">重新读取</button><a href="demo.html" target="_blank" rel="noopener noreferrer">虚构样稿 ↗</a></div>
 <div id="content"></div>
-<footer>Ledger · 个人历史档案 <span>概念版本 v0.4.3 · 暂不接入实际数据</span></footer>
+<footer>Ledger · 个人历史档案 <span>私仓汇总版 · 截至所选年度</span></footer>
 </main>
 <dialog id="detail"><div class="dialog-head"><h2 id="detailTitle"></h2><button id="close" aria-label="关闭">×</button></div><div id="detailBody"></div></dialog>
-<dialog id="story" aria-label="沉浸式年度回顾"><div class="story-top"><div id="storyProgress" class="story-progress"></div><button id="storyClose" aria-label="退出年度故事">×</button></div><div id="storyStage" class="story-stage"></div><div class="story-nav"><button id="storyPrev">上一章</button><span id="storyCount"></span><button id="storyNext">下一章</button></div></dialog><script src="app.js"></script><script src="extras.js"></script><script src="land.js"></script><script src="globe.js"></script><script src="annual-plus.js"></script><script src="reading.js"></script>
+<dialog id="connectDialog"><div class="dialog-head"><h2>年度回顾 · 数据连接</h2><button type="button" id="closeConnect" aria-label="关闭">×</button></div>
+<p>授权私有仓 AnnualReview-Data：Contents 读写、Actions 读写。读取已生成的年报、触发兜底及同步元旦已读状态。可复用包含该仓权限的账本令牌，也可单独绑定，仅需一个；不会覆盖各账本令牌。</p>
+<p class="muted">仅当你勾选记住，令牌才保存在此浏览器；否则只保存在当前标签页。元旦自动检查需要记住令牌。已读状态写入私仓，所有已连接设备共享。</p>
+<form id="connectionForm"><label for="annualToken">Annual 私仓令牌（可选）</label><input id="annualToken" type="password" maxlength="2048" placeholder="github_pat_…" autocomplete="off" spellcheck="false"><label class="remember-line"><input id="rememberAnnual" type="checkbox"> 在本机浏览器记住 Annual 令牌</label><p id="connectMessage" role="status" class="muted"></p><div class="real-actions"><button type="submit" class="primary">连接并读取</button><button id="disconnectAnnual" type="button">清除 Annual 令牌</button></div></form>
+<p class="muted">清除仅移除 Annual 单独保存的令牌，不会断开其它账本；可继续复用已有账本连接。仅写入年度私仓的任务锁和已读状态，不修改五个原始账本，也不会将令牌写入报告。</p>
+</dialog>
+<dialog id="story" aria-label="沉浸式年度回顾"><div class="story-top"><div id="storyProgress" class="story-progress"></div><button id="storyClose" aria-label="退出年度故事">×</button></div><div id="storyStage" class="story-stage"></div><div class="story-nav"><button id="storyPrev">上一章</button><span id="storyCount"></span><button id="storyNext">下一章</button></div></dialog>
+<script src="real-bridge.js"></script><script src="land.js"></script><script src="globe.js"></script><script src="flat.js"></script><script type="module" src="real.mjs"></script>
 </body></html>

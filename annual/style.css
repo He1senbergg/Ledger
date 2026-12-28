@@ -41,3 +41,5 @@ body:has(#story[open]),body:has(#detail[open]){overflow:hidden;overscroll-behavi
 .brand{gap:9px}.brand-copy{min-width:0}.brand b{font-size:18px;letter-spacing:-.65px;line-height:1.15;white-space:nowrap}.brand small{margin-top:4px;line-height:1.25}
 @media (min-width:761px) and (max-width:1100px){.brand-icon{width:37px;height:37px;border-radius:9px}.brand b{font-size:16px;letter-spacing:-.55px}.brand{gap:8px}}
 @media (max-width:760px){.brand{gap:9px;min-width:0;padding-right:75px}.brand b{font-size:clamp(17px,5.4vw,23px);letter-spacing:-.55px}.brand small{margin-top:3px}}
+
+.demo-entry-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.demo-top-annual{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:5px 9px;border-radius:10px;border:1px solid #b9c9cf;background:#e9eef0;color:#173748;font-size:13px;font-weight:650;white-space:nowrap}.demo-top-annual img{width:28px;height:28px}.demo-entry-header .entry-logo{margin:0}.demo-entry-header p{margin:0}

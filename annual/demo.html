@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#e9ede4"><title>Annual Review · Ledger 年度回顾</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="annual.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar">
+ <a class="brand" href="#overview"><img class="brand-icon" src="annual.svg" alt="" width="49" height="49"><span class="brand-copy"><b>Annual Review</b><small>Ledger · 年度回顾</small></span></a>
+ <div class="rail-label">年度档案</div><nav id="nav" aria-label="年度报告"></nav>
+ <div class="rail-bottom"><span class="demo-badge">概念样稿</span><p>所有数值与文本均为虚构示例。<br>未连接正式账本。</p><a href="./" target="_blank" rel="noopener noreferrer">返回真实年度回顾</a></div>
+</aside>
+<main>
+<header class="topbar"><span class="crumb">我的账本 <span>／</span> 年度回顾</span><div class="controls"><label class="sr" for="year">年度</label><select id="year"><option value="2026">2026 年</option><option value="2025">2025 年</option></select><button id="compare" aria-pressed="false">年度对比</button><button id="export" class="primary">导出年报</button></div></header>
+<div class="sample"><b>仅供设计验收</b><span>以下数据与叙事均为模拟，不代表你的真实记录。</span></div>
+<div id="content"></div>
+<footer>Ledger · 个人历史档案 <span>概念版本 v0.4.3 · 暂不接入实际数据</span></footer>
+</main>
+<dialog id="detail"><div class="dialog-head"><h2 id="detailTitle"></h2><button id="close" aria-label="关闭">×</button></div><div id="detailBody"></div></dialog>
+<dialog id="story" aria-label="沉浸式年度回顾"><div class="story-top"><div id="storyProgress" class="story-progress"></div><button id="storyClose" aria-label="退出年度故事">×</button></div><div id="storyStage" class="story-stage"></div><div class="story-nav"><button id="storyPrev">上一章</button><span id="storyCount"></span><button id="storyNext">下一章</button></div></dialog><script src="app.js"></script><script src="extras.js"></script><script src="land.js"></script><script src="globe.js"></script><script src="annual-plus.js"></script><script src="flat.js"></script><script src="reading.js"></script>
+</body></html>
