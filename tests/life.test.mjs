@@ -55,3 +55,23 @@ test('diet latest means 10 distinct recorded days, not a calendar window; direct
  assert.deepEqual(dietLevel([]).rows,[]);
  assert.throws(()=>dietLevel(days,'dates:2026-13'));
 });
+
+test('monthly meal review follows last day of its month and precedes next month; invalid folders and file dates are excluded',async()=>{
+ const {dietDays,dietLevel,mealEntry,orderDietSearchRows}=await import('../life/app.mjs');
+ const path=date=>'饮食记录/'+date.slice(0,4)+'/'+Number(date.slice(5,7))+'月/'+date+'.md';
+ const wanted=['2027-01-01','2026-12','2026-12-31','2026-12-29','2026-12-28','2026-11','2026-11-30'];
+ const paths=[...wanted.map(path).reverse(),'饮食记录/2025/12月/2026-12.md','饮食记录/2026/11月/2026-12.md','饮食记录/2026/12月/2026-11-30.md',path('2026-13'),path('2026-02-29')];
+ const rows=dietDays(paths);
+ assert.deepEqual(rows.map(x=>x.date),wanted);
+ assert.equal(rows[1].type,'monthly');assert.equal(rows[1].label,'2026-12 · 月度复盘');
+ assert.equal(rows[2].type,'daily');
+ assert.deepEqual(dietLevel(rows,'dates:2026-12').rows.map(x=>x.date),wanted.slice(1,5));
+ assert.equal(mealEntry(path('2026-13')),null);
+ assert.equal(searchPathHit(path('2026-12'),searchTerms('2026-12'))[0][0],'2026-12 · 月度复盘');
+ assert.equal(search(path('2026-12'),'# 合成标题\n测试内容','测试内容')[0][0],'2026-12 · 月度复盘');
+ const hits=[...wanted].reverse().map(date=>searchPathHit(path(date),searchTerms('饮食记录'))[0]);
+ const other=['其它','#reviews/example','', ''];hits.splice(2,0,other);
+ const ordered=orderDietSearchRows(hits);
+ assert.equal(ordered[2],other);
+ assert.deepEqual(ordered.filter(x=>x!==other).map(x=>decodeURIComponent(x[1].slice(6))),wanted.map(path));
+});
