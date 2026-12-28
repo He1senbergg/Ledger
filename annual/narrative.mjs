@@ -19,7 +19,7 @@ export function curatedFootprint(input,year){
  const point=x=>x&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)&&Math.abs(x.lat)<=90&&Math.abs(x.lon)<=180&&txt(x.name,100)?{name:txt(x.name,100),country:txt(x.country,100),lat:x.lat,lon:x.lon}:null;
  const stops=input.stops.slice(0,200).flatMap(x=>{
   const p=point(x);if(!p||!day(x.date)||!txt(x.id,80))return [];
-  return [{...p,id:txt(x.id,80),date:x.date,dateLabel:txt(x.dateLabel,100),title:txt(x.title,100),source:txt(x.source),evidence:txt(x.evidence,1000),path:txt(x.path),kind:['city','mountain','transit','base'].includes(x.kind)?x.kind:'city',confirmed:x.confirmed===true,connectFromPrevious:x.connectFromPrevious===true}];
+  return [{...p,id:txt(x.id,80),date:x.date,dateLabel:txt(x.dateLabel,100),tripId:txt(x.tripId,80),tripTitle:txt(x.tripTitle,100),title:txt(x.title,100),source:txt(x.source),evidence:txt(x.evidence,1000),path:txt(x.path),kind:['city','mountain','transit','base'].includes(x.kind)?x.kind:'city',confirmed:x.confirmed===true,connectFromPrevious:x.connectFromPrevious===true}];
  });
  const canceled=(Array.isArray(input.canceled)?input.canceled:[]).slice(0,100).flatMap(x=>{
   const from=point(x?.from),to=point(x?.to);if(!from||!to||!day(x.date))return [];

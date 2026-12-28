@@ -38,12 +38,149 @@ let globeRenderFrame=0;
 function disposeGlobe(){if(footprintState){cancelAnimationFrame(globeRenderFrame);footprintState.resize?.disconnect();footprintState=null}}
 const rad=x=>x*Math.PI/180, deg=x=>x*180/Math.PI;
 const v3=(lat,lon)=>[Math.cos(rad(lat))*Math.cos(rad(lon)),Math.sin(rad(lat)),Math.cos(rad(lat))*Math.sin(rad(lon))];
-const LAND_VECTORS=LAND_POINTS.map(p=>v3(p[0],p[1]));
+// Orthographic projection with the geographic Natural Earth mask. Shader lighting
+// is illustrative, not satellite imagery. No network request or geolocation.
+const earthImage=new Image();
+let earthSurface,earthHighSurface,earthFailed=false;
+const earthTiles=new Map();let earthTileClock=0;
+earthImage.onload=()=>{if(footprintState)drawGlobe(footprintState)};
+earthImage.onerror=()=>{earthFailed=true;if(footprintState)drawGlobe(footprintState)};
+earthImage.src=EARTH_LAND_MASK;
+const earthReady=()=>earthImage.complete&&earthImage.naturalWidth>0;
+function earthGPU(){
+ const c=document.createElement('canvas'),g=c.getContext('webgl',{alpha:true,antialias:false,preserveDrawingBuffer:true,premultipliedAlpha:false});
+ if(!g)return null;
+ const compile=(kind,src)=>{const a=g.createShader(kind);g.shaderSource(a,src);g.compileShader(a);if(!g.getShaderParameter(a,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(a));return a};
+ const p=g.createProgram();
+ g.attachShader(p,compile(g.VERTEX_SHADER,'attribute vec2 pos;void main(){gl_Position=vec4(pos,0.,1.);}'));
+ g.attachShader(p,compile(g.FRAGMENT_SHADER,`
+ precision highp float;uniform sampler2D mask;uniform vec2 size,center,geo;
+ uniform float radius,flat;uniform vec4 rect;
+ const float PI=3.141592653589793;
+ void main(){
+  vec2 xy=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y);
+  vec2 uv;float depth=1.;vec2 q=vec2(0.);
+  if(flat>0.5){uv=(xy-rect.xy)/rect.zw;if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))discard;uv.x=fract(uv.x+geo.x/(2.*PI)+1.);}
+  else{
+   q=vec2(xy.x-center.x,center.y-xy.y)/radius;
+   float z=1.-dot(q,q);if(z<0.)discard;depth=sqrt(z);
+   float L=geo.x,B=geo.y,sl=sin(L),cl=cos(L),sb=sin(B),cb=cos(B);
+   vec3 w=vec3(-q.x*sl-q.y*cl*sb+depth*cl*cb,q.y*cb+depth*sb,q.x*cl-q.y*sl*sb+depth*sl*cb);
+   uv=vec2((atan(w.z,w.x)+PI)/(2.*PI),.5-asin(clamp(w.y,-1.,1.))/PI);
+  }
+  float land=texture2D(mask,uv).r;
+  float lat=abs(uv.y-.5)*2.;
+  vec3 ocean=mix(vec3(.028,.115,.22),vec3(.07,.24,.31),max(0.,1.-lat));
+  vec3 green=mix(vec3(.245,.39,.255),vec3(.56,.58,.385),smoothstep(.15,.55,lat));
+  green=mix(green,vec3(.69,.79,.78),smoothstep(.69,.98,lat));
+  // Subtle shading variation, not claimed elevation or satellite data.
+  green+=.027*sin(uv.x*1370.+sin(uv.y*1510.)*2.)*sin(uv.y*1980.);
+  vec3 color=mix(ocean,green,smoothstep(.15,.85,land));
+  if(flat<.5){float light=.65+.35*max(0.,dot(vec3(q,depth),normalize(vec3(-.35,.45,.82))));color*=light;color+=vec3(.02,.07,.095)*pow(1.-depth,3.);}
+  gl_FragColor=vec4(color,1.);
+ }`));
+ g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));
+ g.useProgram(p);const b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW);const a=g.getAttribLocation(p,'pos');g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);g.enableVertexAttribArray(a);
+ const tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,tex);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);
+ let img=earthImage,max=Math.min(4096,g.getParameter(g.MAX_TEXTURE_SIZE));
+ if(max<earthImage.naturalWidth){img=document.createElement('canvas');img.width=max;img.height=max/2;img.getContext('2d').drawImage(earthImage,0,0,img.width,img.height)}
+ g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,img);if(g.getError()!==g.NO_ERROR)throw Error('地理纹理未上传');if(img!==earthImage){img.width=1;img.height=1;}
+ const uni=Object.fromEntries(['size','center','geo','radius','flat','rect'].map(k=>[k,g.getUniformLocation(p,k)]));
+ return {canvas:c,g,p,uni};
+}
+function earthCPU(){
+ const c=document.createElement('canvas'),source=document.createElement('canvas');
+ source.width=4096;source.height=2048;
+ const ctx=source.getContext('2d',{willReadFrequently:true});ctx.drawImage(earthImage,0,0,source.width,source.height);
+ const data=ctx.getImageData(0,0,source.width,source.height).data;
+ source.width=source.height=1;
+ return {canvas:c,mask:data,mw:4096,mh:2048};
+}
+function earthLoadTile(i,j){
+ const key=i+','+j,source=EARTH_TILES[key];
+ if(typeof source==='number')return source;
+ let tile=earthTiles.get(key);
+ if(tile){tile.used=++earthTileClock;return tile.data?tile:null;}
+ tile={used:++earthTileClock};earthTiles.set(key,tile);
+ const img=new Image();
+ img.onload=()=>{
+  const c=document.createElement('canvas');c.width=c.height=2048;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
+  const rgba=ctx.getImageData(0,0,2048,2048).data,data=new Uint8Array(2048*2048);for(let n=0;n<data.length;n++)data[n]=rgba[n*4];tile.data=data;c.width=c.height=1;
+  while(earthTiles.size>8){const oldest=[...earthTiles].filter(([k,v])=>v.data&&k!==key).sort((a,b)=>a[1].used-b[1].used)[0];if(!oldest)break;earthTiles.delete(oldest[0]);}
+  if(earthHighSurface)earthHighSurface.last=null;if(earthSurface)earthSurface.last=null;
+  if(footprintState)requestGlobeFrame();
+ };
+ img.onerror=()=>{tile.error=true};img.src=source;return null;
+}
+function earthRegionalTiles(a,s,R,W,H,rect){
+ a.regional=null;if(rect||s.zoom<8)return;
+ const radius=deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,.99)))+.2;
+ const lat=clamp(s.lat,-89.9,89.9),lon=((s.lon+540)%360+360)%360-180;
+ const lonSpan=Math.min(180,radius/Math.max(.05,Math.cos(rad(Math.min(89.9,Math.abs(lat)+radius)))));
+ const left=Math.floor((lon+180-lonSpan)/22.5),right=Math.floor((lon+180+lonSpan)/22.5),top=clamp(Math.floor((90-lat-radius)/22.5),0,7),bottom=clamp(Math.floor((90-lat+radius)/22.5),0,7);
+ if((right-left+1)*(bottom-top+1)>8)return;
+ const slots=Array(128);for(let j=top;j<=bottom;j++)for(let n=left;n<=right;n++){const i=(n%16+16)%16;slots[j*16+i]=earthLoadTile(i,j)}
+ a.regional=slots;
+}
+function earthSample(a,u,v){
+ if(a.regional){
+  const px=clamp(u*32768,0,32767.999),py=clamp(v*16384,0,16383.999),i=Math.floor(px/2048),j=Math.floor(py/2048),t=a.regional[j*16+i];
+  if(typeof t==='number')return t;
+  if(t?.data){const x=px-i*2048,y=py-j*2048,x0=Math.floor(x),y0=Math.floor(y),x1=Math.min(2047,x0+1),y1=Math.min(2047,y0+1),fx=x-x0,fy=y-y0,d=t.data;return ((d[y0*2048+x0]*(1-fx)+d[y0*2048+x1]*fx)*(1-fy)+(d[y1*2048+x0]*(1-fx)+d[y1*2048+x1]*fx)*fy)/255;}
+ }
+ let data=a.mask,w=a.mw,h=a.mh,x=u*(w-1),y=v*(h-1);
+ const t=a.tile,xx=u*(earthImage.naturalWidth-1),yy=v*(earthImage.naturalHeight-1);
+ if(t&&xx>=t.x&&xx<t.x+t.w-1&&yy>=t.y&&yy<t.y+t.h-1){data=t.data;w=t.w;h=t.h;x=xx-t.x;y=yy-t.y}
+ const x0=clamp(Math.floor(x),0,w-1),x1=Math.min(w-1,x0+1),y0=clamp(Math.floor(y),0,h-1),y1=Math.min(h-1,y0+1),fx=x-x0,fy=y-y0;
+ const read=(x,y)=>data[(y*w+x)*4];
+ return ((read(x0,y0)*(1-fx)+read(x1,y0)*fx)*(1-fy)+(read(x0,y1)*(1-fx)+read(x1,y1)*fx)*fy)/255;
+}
+function earthDetail(a,s,R,W,H,rect){
+ if(rect||s.zoom<8){a.tile=null;return;}
+ const lat=clamp(s.lat,-89.9,89.9),lon=((s.lon+540)%360+360)%360-180;
+ const radius=deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,.99)))+1.5;
+ const lonSpan=Math.min(180,radius/Math.max(.05,Math.cos(rad(Math.min(89.9,Math.abs(lat)+radius)))));
+ const fw=earthImage.naturalWidth,fh=earthImage.naturalHeight;
+ const x=Math.floor((lon+180-lonSpan)/360*fw),y=Math.floor((90-lat-radius)/180*fh),w=Math.ceil(2*lonSpan/360*fw)+3,h=Math.ceil(2*radius/180*fh)+3;
+ if(x<0||x+w>fw||y<0||y+h>fh||w*h>1_000_000){a.tile=null;return;}
+ if(a.tile&&x>=a.tile.x&&y>=a.tile.y&&x+w<=a.tile.x+a.tile.w&&y+h<=a.tile.y+a.tile.h)return;
+ const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(earthImage,x,y,w,h,0,0,w,h);
+ a.tile={x,y,w,h,data:ctx.getImageData(0,0,w,h).data};c.width=c.height=1;
+}
+function drawEarth(s,R,cx,cy,rect=null){
+ if(!earthReady())return false;
+ if(!earthSurface){try{earthSurface=earthGPU()||earthCPU()}catch{earthSurface=earthCPU()}}
+ if(earthSurface.g?.isContextLost())earthSurface=earthCPU();
+ const a=earthSurface.g&&s.zoom>=8&&!rect?(earthHighSurface??=earthCPU()):earthSurface,{canvas:c}=a,W=s.width,H=s.height,moving=s.play||s.anim||s.drag;
+ const scale=Math.min(a.g?(moving?1:1.6):(moving?.72:1.3),a.g?1200/Math.max(W,H):680/Math.max(W,H));
+ const w=Math.max(1,Math.round(W*scale)),h=Math.max(1,Math.round(H*scale));
+ if(c.width!==w)c.width=w;if(c.height!==h)c.height=h;
+ const sx=w/W,sy=h/H,L=rad(rect?(s.flatCenter||0):s.lon),B=rad(s.lat);
+ if(a.g){
+  const g=a.g,u=a.uni;g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(a.p);
+  g.uniform2f(u.size,w,h);g.uniform2f(u.center,cx*sx,cy*sy);g.uniform2f(u.geo,L,B);g.uniform1f(u.radius,R*sx);g.uniform1f(u.flat,rect?1:0);g.uniform4f(u.rect,rect?rect[0]*sx:0,rect?rect[1]*sy:0,rect?rect[2]*sx:1,rect?rect[3]*sy:1);g.drawArrays(g.TRIANGLE_STRIP,0,4);
+ }else{
+  const key=[w,h,R,cx,cy,L,B,rect].join(',');
+  if(a.last!==key){
+   a.last=key;earthRegionalTiles(a,s,R,W,H,rect);earthDetail(a,s,R,W,H,rect);const ctx=c.getContext('2d'),image=ctx.createImageData(w,h),out=image.data,{mask,mw,mh}=a,sl=Math.sin(L),cl=Math.cos(L),sb=Math.sin(B),cb=Math.cos(B);
+   for(let j=0;j<h;j++){const y=(j+.5)/sy;for(let i=0;i<w;i++){
+    const x=(i+.5)/sx;let u,v,light=1;
+    if(rect){u=(x-rect[0])/rect[2];v=(y-rect[1])/rect[3];if(u<0||u>1||v<0||v>1)continue;u=(u+L/(2*Math.PI)+1)%1;}
+    else{const q=(x-cx)/R,t=(cy-y)/R,z=1-q*q-t*t;if(z<=0)continue;const d=Math.sqrt(z),X=-q*sl-t*cl*sb+d*cl*cb,Y=t*cb+d*sb,Z=q*cl-t*sl*sb+d*sl*cb;u=(Math.atan2(Z,X)+Math.PI)/(2*Math.PI);v=.5-Math.asin(clamp(Y,-1,1))/Math.PI;light=.65+.35*Math.max(0,-q*.35+t*.45+d*.82);}
+    const k=(j*w+i)*4,land=earthSample(a,u,v),lat=Math.abs(v-.5)*2,ice=clamp((lat-.68)/.31,0,1);
+    const ocean=[8,31+(1-lat)*20,56+(1-lat)*13],green=[68+lat*62,100+lat*55,68+lat*26].map((n,k)=>n*(1-ice)+[174,200,190][k]*ice);
+    for(let k2=0;k2<3;k2++)out[k+k2]=(ocean[k2]*(1-land)+green[k2]*land)*light;
+    out[k+3]=255;
+   }}ctx.putImageData(image,0,0);
+  }
+ }
+ s.ctx.drawImage(c,0,0,W,H);return true;
+}
+
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 function vectorMix(a,b,t){let dot=clamp(a.reduce((s,x,i)=>s+x*b[i],0),-1,1),ang=Math.acos(dot);if(ang<1e-5)return a;let u=Math.sin((1-t)*ang)/Math.sin(ang),v=Math.sin(t*ang)/Math.sin(ang);return a.map((x,i)=>x*u+b[i]*v)}
-// Camera chapters are display-only: split disconnected trips and long flights.
-// The underlying trace, dates, evidence, and route connectivity stay unchanged.
-const GLOBE_MAX_ZOOM=12;
+// Logical trips break only at explicit trip IDs or disconnected stops. Camera shots may change scale independently.
+const GLOBE_MAX_ZOOM=120;
 const globeNorm=v=>{const m=Math.hypot(...v);return m>1e-8?v.map(x=>x/m):[1,0,0]};
 const globeAngle=(a,b)=>Math.acos(clamp(a.reduce((n,x,i)=>n+x*b[i],0),-1,1));
 const globeLatLon=v=>{v=globeNorm(v);return {lat:deg(Math.asin(clamp(v[1],-1,1))),lon:deg(Math.atan2(v[2],v[0]))}};
@@ -56,8 +193,8 @@ function globeCameraMix(a,b,t){
 function globeChapters(f){
  const groups=[];const a=f.stops;
  for(let i=0;i<a.length;i++){
-  const prev=i&&a[i-1],long=prev&&deg(globeAngle(globePoint(prev),globePoint(a[i])))>26;
-  if(!i||(f.real&&!a[i].connectFromPrevious)||long)groups.push({start:i,end:i});
+  const prev=i&&a[i-1],explicit=prev&&prev.tripId&&a[i].tripId&&prev.tripId!==a[i].tripId;
+  if(!i||a[i].connectFromPrevious===false||explicit)groups.push({start:i,end:i});
   else groups.at(-1).end=i;
  }
  return groups;
@@ -70,16 +207,18 @@ function globeFrame(s,g){
  for(const [x,y,z] of ps){mx=Math.max(mx,Math.abs(-x*Math.sin(L)+z*Math.cos(L)));my=Math.max(my,Math.abs(-x*Math.cos(L)*Math.sin(B)+y*Math.cos(B)-z*Math.sin(L)*Math.sin(B)));if(x*v[0]+y*v[1]+z*v[2]<0)back=true}
  // Keep a margin for city labels, not just for point centers.
  const fit=Math.min(((s.width||340)*.36)/Math.max(base*mx,1),((s.height||340)*.36)/Math.max(base*my,1));
- return {lat,lon,zoom:back?1:clamp(fit,1,7.2)};
+ return {lat,lon,zoom:back?1:clamp(fit,1,GLOBE_MAX_ZOOM),global:back||ps.some(a=>ps.some(b=>globeAngle(a,b)>rad(115)))};
 }
 function globeClose(s,i){
- const p=s.f.stops[i],g=globeChapter(s,i),wide=globeFrame(s,g);
- // Bring the current destination toward the center while still retaining
- // the regional context. Adjacent small locations receive extra magnification.
- const near=globeLatLon(globeCameraMix(globePoint(p),v3(wide.lat,wide.lon),.23));
- let nearest=Infinity;for(let j of [i-1,i+1])if(j>=g.start&&j<=g.end&&s.f.stops[j].id!==p.id)nearest=Math.min(nearest,deg(globeAngle(globePoint(p),globePoint(s.f.stops[j]))));
- const factor=nearest<1.6?1.8:1.28;
- return {...near,zoom:clamp(wide.zoom*factor,1.9,GLOBE_MAX_ZOOM)};
+ const p=s.f.stops[i],g=globeChapter(s,i),distance=j=>deg(globeAngle(globePoint(p),globePoint(s.f.stops[j])));
+ const candidates=[i-1,i+1].filter(j=>j>=g.start&&j<=g.end&&s.f.stops[j].id!==p.id);
+ const nearby=candidates.filter(j=>distance(j)<1.9);
+ const included=nearby.length?[i,...nearby]:[i,...candidates.filter(j=>distance(j)<15)];
+ const ps=included.map(j=>globePoint(s.f.stops[j])),center=globeNorm(ps.reduce((a,b)=>a.map((v,k)=>v+b[k]),[0,0,0]));
+ const {lat,lon}=globeLatLon(center),B=rad(lat),L=rad(lon),W=s.width||340,H=s.height||340,R=Math.min(W*.414,H*.43);
+ let mx=0,my=0;for(const [x,y,z] of ps){mx=Math.max(mx,Math.abs(-x*Math.sin(L)+z*Math.cos(L)));my=Math.max(my,Math.abs(-x*Math.cos(L)*Math.sin(B)+y*Math.cos(B)-z*Math.sin(L)*Math.sin(B)));}
+ const fit=Math.min(W*.29/Math.max(.25,R*mx),H*.29/Math.max(.25,R*my));
+ return {lat,lon,zoom:included.length>1?clamp(fit,2,GLOBE_MAX_ZOOM):Math.min(16,GLOBE_MAX_ZOOM)};
 }
 function globePlaybackPlan(s,start){
  const a=s.f.stops,phases=[],reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -87,7 +226,7 @@ function globePlaybackPlan(s,start){
  push('focus',start,650);push('hold',start,650);
  for(let i=start+1;i<a.length;i++){
   const old=globeChapter(s,i-1),g=globeChapter(s,i),newChapter=old.start!==g.start;
-  const connected=!s.f.real||a[i].connectFromPrevious===true;
+  const connected=!newChapter&&(!s.f.real||a[i].connectFromPrevious===true);
   const distance=deg(globeAngle(globePoint(a[i-1]),globePoint(a[i])));
   if(newChapter){push('overview',i-1,650,{g:old});push('overviewHold',i-1,1000,{g:old});}
   if(connected&&distance>.015){
@@ -124,7 +263,7 @@ function enterGlobePhase(s,t){
  player.started=t;player.from={lat:s.lat,lon:s.lon,zoom:s.zoom};player.to=globeTarget(s,p);s.cameraPhase=p.kind;s.cameraChapter=globeChapter(s,p.i);s.showAll=false;
  if(p.kind==='fly'){s.index=p.i;s.routeProgress=0;s.flightPoint=globePoint(s.f.stops[p.from]);}
  else {s.index=p.i;s.routeProgress=1;s.flightPoint=null;}
- updateGlobeUI(s);globeStatus(s,p);
+ if(p.kind==='overviewHold'&&globeFrame(s,p.g).global)globeSetMode(s,'flat');else if(p.kind!=='world')globeSetMode(s,'sphere');updateGlobeUI(s);globeStatus(s,p);
  if(p.kind==='world'){s.showAll=true;s.cameraChapter=null;globeSetMode(s,'flat');updateGlobeUI(s);stopPlayback();el('globeHint').textContent='全年足迹 · 世界地图';return false}
  return true;
 }
@@ -146,13 +285,13 @@ function stepGlobePlayer(s,t){
 function footprintMarkup(y){
  const f=makeFootprint(y);
  if(!f.stops.length)return '';
- return '<div class="section-title"><h2>年度足迹</h2><span>可旋转地球仪 · '+(f.real?'已明确记录的到访':'虚构示例')+'</span></div><section class="footprint" aria-label="年度足迹地球仪"><div class="globe-head"><div><span class="globe-kicker">WORLD IN MOTION · '+y+'</span><h3>这一年，走过的世界</h3></div><button data-footprint-rules>提取规则</button></div><div class="globe-layout"><div class="globe-map-panel"><div class="globe-toolbar"><div class="globe-mode"><button data-globe-mode="sphere" aria-pressed="true">地球仪</button><button data-globe-mode="flat" aria-pressed="false">世界地图</button></div><div class="globe-zoom"><button data-globe-zoom="-1" aria-label="缩小地球">−</button><button data-globe-zoom="1" aria-label="放大地球">＋</button></div></div><div class="globe-stage"><canvas id="globeCanvas" aria-label="拖动旋转地球，显示旅行示意线路"></canvas></div><div class="globe-hint" id="globeHint">拖动旋转 · 点击城市 · 播放年度足迹</div></div><div class="globe-information"><div class="globe-stats"><div><strong>'+f.cityCount+'</strong><span>记录地点</span></div><div><strong>'+f.countryCount+'</strong><span>国家/地区</span></div><div><strong>'+f.stops.length+'</strong><span>行程节点</span></div></div><div class="globe-current" id="globeCurrent"></div><div class="globe-legend"><span><i></i>有交通记录的连接</span><span><i class="dashed"></i>'+(f.real?'只连接明确起终点':'仅知道前后地点')+'</span><span><i class="canceled-line"></i>计划取消 · 未到访</span></div>'+(f.canceled.length?cancelledMarkup(f):'')+'<div class="globe-source-note">均为地理示意连线，并非实际飞行或出行轨迹。停留时长未核实，不自动推算。</div></div></div><div class="globe-controls"><button id="globePlay" class="globe-play" aria-label="播放足迹">▶ 播放</button><label for="globeRange" class="sr">足迹时间轴</label><input id="globeRange" type="range" min="0" max="'+(f.stops.length-1)+'" step="1" value="0"><button data-globe-all>全览</button></div><div class="globe-dates"><span>'+f.stops[0].date+'</span><span id="globeDate"></span><span>'+f.stops.at(-1).date+'</span></div><div id="globeStops" class="globe-stops">'+f.stops.map((s,i)=>'<button data-globe-index="'+i+'"><small>'+globeEsc(s.dateLabel||s.date.slice(5))+'</small><b>'+(s.kind==='mountain'?'△ ':'')+globeEsc(s.name)+'</b></button>').join('')+'</div><div class="globe-foot"><span>确定性流程：'+f.stops.length+' 个到访 · 去重 '+f.duplicates+' 条 · 排除 '+(f.rejectedCount??f.rejected.length)+' 条</span><div class="globe-foot-actions"><button data-footprint-review>查看排除记录</button><button data-footprint-export>导出足迹 JSON</button></div></div><p class="globe-attrib">地图底图：Natural Earth 1:110m 陆地数据（公共领域） · 点阵可视化</p></section>';
+ return '<div class="section-title"><h2>年度足迹</h2><span>可旋转地球仪 · '+(f.real?'已明确记录的到访':'虚构示例')+'</span></div><section class="footprint" aria-label="年度足迹地球仪"><div class="globe-head"><div><span class="globe-kicker">WORLD IN MOTION · '+y+'</span><h3>这一年，走过的世界</h3></div><button data-footprint-rules>提取规则</button></div><div class="globe-layout"><div class="globe-map-panel"><div class="globe-toolbar"><div class="globe-mode"><button data-globe-mode="sphere" aria-pressed="true">地球仪</button><button data-globe-mode="flat" aria-pressed="false">世界地图</button></div><div class="globe-zoom"><button data-globe-zoom="-1" aria-label="缩小地球">−</button><button data-globe-zoom="1" aria-label="放大地球">＋</button></div></div><div class="globe-stage"><canvas id="globeCanvas" aria-label="拖动旋转地球，显示旅行示意线路"></canvas></div><div class="globe-hint" id="globeHint">拖动旋转 · 点击城市 · 播放年度足迹</div></div><div class="globe-information"><div class="globe-stats"><div><strong>'+f.cityCount+'</strong><span>记录地点</span></div><div><strong>'+f.countryCount+'</strong><span>国家/地区</span></div><div><strong>'+f.stops.length+'</strong><span>行程节点</span></div></div><div class="globe-current" id="globeCurrent"></div><div class="globe-legend"><span><i></i>有交通记录的连接</span><span><i class="dashed"></i>'+(f.real?'只连接明确起终点':'仅知道前后地点')+'</span><span><i class="canceled-line"></i>计划取消 · 未到访</span></div>'+(f.canceled.length?cancelledMarkup(f):'')+'<div class="globe-source-note">连线及箭头仅示意记录中的出发与到达方向，并非实际飞行或 GPS 轨迹；既往已完成路线始终保留。停留时长未核实，不自动推算。</div></div></div><div class="globe-controls"><button id="globePlay" class="globe-play" aria-label="播放足迹">▶ 播放</button><label for="globeRange" class="sr">足迹时间轴</label><input id="globeRange" type="range" min="0" max="'+(f.stops.length-1)+'" step="1" value="0"><button data-globe-all>全览</button></div><div class="globe-dates"><span>'+globeEsc(f.stops[0].dateLabel||f.stops[0].date)+'</span><span id="globeDate"></span><span>'+globeEsc(f.stops.at(-1).dateLabel||f.stops.at(-1).date)+'</span></div><div id="globeStops" class="globe-stops">'+f.stops.map((s,i)=>'<button data-globe-index="'+i+'"><small>'+globeEsc(s.dateLabel||s.date.slice(5))+'</small><b>'+(s.kind==='mountain'?'△ ':'')+globeEsc(s.name)+'</b></button>').join('')+'</div><div class="globe-foot"><span>确定性流程：'+f.stops.length+' 个到访 · 去重 '+f.duplicates+' 条 · 排除 '+(f.rejectedCount??f.rejected.length)+' 条</span><div class="globe-foot-actions"><button data-footprint-review>查看排除记录</button><button data-footprint-export>导出足迹 JSON</button></div></div><p class="globe-attrib">地图底图：Natural Earth 1:10m 陆地多边形（公共领域） · 连续海陆地理底图，光照为示意</p></section>';
 }
 function cancelledMarkup(f){return '<div class="cancelled-card"><div class="cancelled-head"><b>未实现的旅行计划 · '+f.canceled.length+' 项</b><button data-cancel-toggle aria-pressed="true">隐藏取消计划</button></div>'+f.canceled.map((p,i)=>'<div class="cancelled-row"><div><span class="cancel-cross">×</span> <b>'+globeEsc(p.from.name)+' → '+globeEsc(p.to.name)+'</b><small>'+globeEsc(p.reason)+' · 未计入到访</small></div><div><button data-cancel-focus="'+i+'">地图定位</button><button data-cancel-evidence="'+i+'">取消原因</button></div></div>').join('')+'</div>'}
 function visibleCancel(s){if(s.cancelVisible===false)return [];let date=s.f.stops[s.index]?.date||'';return (s.f.canceled||[]).filter(p=>s.showAll||p.date<=date)}
 function drawCancelLines(s,ctx,project,flat=false){let plans=visibleCancel(s);ctx.strokeStyle='#e49a9c';ctx.lineWidth=1.9;ctx.setLineDash([2,5]);ctx.lineCap='round';for(let p of plans){let av=v3(p.from.lat,p.from.lon),bv=v3(p.to.lat,p.to.lon),prior=null;ctx.beginPath();for(let j=0;j<=80;j++){let q=project(vectorMix(av,bv,j/80));let near=project(vectorMix(av,bv,Math.min(1,(j+1)/80)));let dx=near[0]-q[0],dy=near[1]-q[1],norm=Math.hypot(dx,dy),off=4*Math.sin(Math.PI*j/80);if(norm>.01&&(!flat||Math.abs(dx)<s.width*.45)){q[0]+=-dy/norm*off;q[1]+=dx/norm*off}if(q[2]<0){prior=null;continue}if(prior&&(!flat||Math.abs(q[0]-prior[0])<s.width*.45))ctx.lineTo(q[0],q[1]);else ctx.moveTo(q[0],q[1]);prior=q}ctx.stroke()}ctx.setLineDash([]);ctx.lineCap='butt'}
 function drawCancelMarks(s,ctx,project,boxes){s.cancelMarkers=[];for(let plan of visibleCancel(s)){let p=project(v3(plan.to.lat,plan.to.lon));if(p[2]<.02||p[0]<5||p[0]>s.width-5||p[1]<5||p[1]>s.height-5)continue;let x=p[0],y=p[1],near=s.markers.find(m=>Math.hypot(m.x-x,m.y-y)<14);if(near){let dx=x-near.x,dy=y-near.y,n=Math.hypot(dx,dy);if(n<1){dx=1;dy=-1;n=Math.sqrt(2)}let ax=x,ay=y;x=clamp(x+dx/n*12,10,s.width-10);y=clamp(y+dy/n*12,10,s.height-10);ctx.strokeStyle='#e49a9c88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(x,y);ctx.stroke()}ctx.fillStyle='#192e35';ctx.strokeStyle='#e69b9c';ctx.lineWidth=1.8;ctx.beginPath();ctx.arc(x,y,7.5,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(x-3.1,y-3.1);ctx.lineTo(x+3.1,y+3.1);ctx.moveTo(x-3.1,y+3.1);ctx.lineTo(x+3.1,y-3.1);ctx.stroke();s.cancelMarkers.push({x,y,plan});let txt=plan.to.name+' · 取消';ctx.font='600 12px system-ui,sans-serif';let tw=ctx.measureText(txt).width;for(let q of [[x+11,y-11],[x-tw-11,y-11],[x+11,y+17],[x-tw-11,y+17]]){let a=clamp(q[0],3,s.width-tw-4),b=clamp(q[1],14,s.height-4),box={x:a-3,y:b-14,r:a+tw+3,b:b+3};if(boxes.some(z=>box.x<z.r&&box.r>z.x&&box.y<z.b&&box.b>z.y))continue;boxes.push(box);ctx.lineWidth=4;ctx.strokeStyle='#10232e';ctx.strokeText(txt,a,b);ctx.fillStyle='#f0b1b1';ctx.fillText(txt,a,b);break}}}
-function showCancelEvidence(p){modal('未成行 · '+p.to.name,'<div class="detail-box"><small>'+(footprintState?.f.real?'实际取消记录':'虚构样稿')+' · '+(p.status==='canceled'?'已取消':globeEsc(p.status))+' · '+p.date+'（记录日期）</small><strong>'+globeEsc(p.from.name)+' → '+globeEsc(p.to.name)+'</strong><p>'+globeEsc(p.reason)+'</p><p>依据：'+globeEsc(p.source)+'</p></div><p>保留本次计划与取消原因，不计入实际到访城市、国家或旅行节点，也不将取消后的地点作为下一段实际路线的出发地。</p>')}
+function showCancelEvidence(p){modal('未成行 · '+p.to.name,'<div class="detail-box"><small>'+(footprintState?.f.real?'实际取消记录':'虚构样稿')+' · '+(p.status==='canceled'?'已取消':globeEsc(p.status))+' · '+globeEsc(p.dateLabel||p.date)+'（记录日期）</small><strong>'+globeEsc(p.from.name)+' → '+globeEsc(p.to.name)+'</strong><p>'+globeEsc(p.reason)+'</p><p>依据：'+globeEsc(p.source)+'</p></div><p>保留本次计划与取消原因，不计入实际到访城市、国家或旅行节点，也不将取消后的地点作为下一段实际路线的出发地。</p>')}
 function initGlobe(y){
  let canvas=el('globeCanvas');if(!canvas)return;
  let f=makeFootprint(y),first=f.stops[0],s={cancelVisible:true,cancelMarkers:[],canvas,ctx:canvas.getContext('2d'),f,index:0,showAll:false,lat:first.lat,lon:first.lon,zoom:1,chapters:globeChapters(f),cameraChapter:null,cameraPhase:null,player:null,flightPoint:null,mode:'sphere',drag:null,play:false,at:0,anim:null,markers:[],width:0,height:0};
@@ -174,7 +313,7 @@ function globeAnimate(t){
  let s=footprintState;if(!s)return;let moving=false;
  if(s.play){moving=stepGlobePlayer(s,t);}
  else if(s.anim){let a=s.anim,p=clamp((t-a.t)/a.ms,0,1),q=p*p*(3-2*p),loc=globeLatLon(globeCameraMix(v3(a.lat0,a.lon0),v3(a.lat1,a.lon1),q));s.lon=loc.lon;s.lat=loc.lat;s.zoom=Math.exp(Math.log(a.zoom0)+(Math.log(a.zoom1)-Math.log(a.zoom0))*q);if(p>=1)s.anim=null;else moving=true;}
- drawGlobe(s);if(s.play||moving||s.anim)requestGlobeFrame();
+ if(!s.play&&!moving&&!s.anim||!s.lastDraw||t-s.lastDraw>32){drawGlobe(s);s.lastDraw=t;}if(s.play||moving||s.anim)requestGlobeFrame();
 }
 function globePlayLabel(s){let b=el('globePlay');if(b){b.textContent=s.play?'Ⅱ 暂停':'▶ 播放';b.setAttribute('aria-label',s.play?'暂停足迹':'播放足迹')}}
 function pausePlayback(){let s=footprintState;if(!s?.play)return;s.play=false;if(s.player)s.player.pausedAt=performance.now();globePlayLabel(s);el('globeHint').textContent='已暂停 · 继续播放将从此处开始';requestGlobeFrame()}
@@ -193,12 +332,23 @@ function setGlobeIndex(i,recenter,preserveAll=false){
  }
  updateGlobeUI(s);requestGlobeFrame()
 }
-function updateGlobeUI(s){let p=s.f.stops[s.index];el('globeRange').value=s.index;el('globeDate').textContent=s.showAll?'全年足迹':p.dateLabel||p.date;el('globeCurrent').innerHTML='<small>'+(s.showAll?'全年模式 · 当前焦点':globeEsc(p.dateLabel||p.date))+' · 节点 '+(s.index+1)+' / '+s.f.stops.length+'</small><h3>'+(p.kind==='mountain'?'△ ':p.kind==='transit'?'◇ ':'')+globeEsc(p.title||p.name)+'</h3><span>'+globeEsc(p.country)+' · '+globeEsc(p.source)+'</span><p>'+globeEsc(p.evidence)+(p.kind==='mountain'?'。仅展示明确记录的山峰位置。':p.kind==='transit'?'。仅为换乘，不计入到访。':'。仅展示已知城市级位置。')+'</p><button data-globe-source>查看记录依据</button>';for(let b of el('globeStops').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.globeIndex)===s.index));let current=el('globeStops').querySelector('[aria-pressed=true]');if(current){let rail=el('globeStops'),a=current.getBoundingClientRect(),r=rail.getBoundingClientRect();if(a.left<r.left)rail.scrollLeft+=a.left-r.left;else if(a.right>r.right)rail.scrollLeft+=a.right-r.right;}}
+function updateGlobeUI(s){let p=s.f.stops[s.index];el('globeRange').value=s.index;el('globeDate').textContent=s.showAll?'全年足迹':p.dateLabel||p.date;el('globeCurrent').innerHTML='<small>'+(s.showAll?'全年模式 · 当前焦点':globeEsc(p.dateLabel||p.date))+(p.tripTitle?' · '+globeEsc(p.tripTitle):'')+' · 节点 '+(s.index+1)+' / '+s.f.stops.length+'</small><h3>'+(p.kind==='mountain'?'△ ':p.kind==='transit'?'◇ ':'')+globeEsc(p.title||p.name)+'</h3><span>'+globeEsc(p.country)+' · '+globeEsc(p.source)+'</span><p>'+globeEsc(p.evidence)+(p.kind==='mountain'?'。仅展示明确记录的山峰位置。':p.kind==='transit'?'。仅为换乘，不计入到访。':'。仅展示已知城市级位置。')+'</p><button data-globe-source>查看记录依据</button>';for(let b of el('globeStops').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.globeIndex)===s.index));let current=el('globeStops').querySelector('[aria-pressed=true]');if(current){let rail=el('globeStops'),a=current.getBoundingClientRect(),r=rail.getBoundingClientRect();if(a.left<r.left)rail.scrollLeft+=a.left-r.left;else if(a.right>r.right)rail.scrollLeft+=a.right-r.right;}}
 function drawPlaceMarker(ctx,p,selected,kind){
  const [x,y]=p,r=selected?7:4.7;
  if(kind==='mountain'){ctx.moveTo(x,y-r);ctx.lineTo(x+r*.86,y+r*.73);ctx.lineTo(x-r*.86,y+r*.73);ctx.closePath();}
  else if(kind==='transit'){ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y);ctx.closePath();}
  else ctx.arc(x,y,selected?5.7:3.8,0,Math.PI*2);
+}
+function routePoint(project,av,bv,t,offset=3.5){
+ const q=project(globeCameraMix(av,bv,t)),prev=project(globeCameraMix(av,bv,Math.max(0,t-.003))),next=project(globeCameraMix(av,bv,Math.min(1,t+.003)));
+ const dx=next[0]-prev[0],dy=next[1]-prev[1],n=Math.hypot(dx,dy),off=offset*Math.sin(Math.PI*t);
+ if(n>.01&&n<1000){q[0]-=dy/n*off;q[1]+=dx/n*off;}return q;
+}
+function routeArrow(ctx,project,av,bv,extent,W,H,color){
+ if(extent<.55)return;
+ const q=routePoint(project,av,bv,.5),r=routePoint(project,av,bv,.515);
+ const dx=r[0]-q[0],dy=r[1]-q[1],n=Math.hypot(dx,dy);if(q[2]<0||q[0]<10||q[0]>W-10||q[1]<10||q[1]>H-10||n<.01||n>W*.4)return;
+ ctx.save();ctx.translate(q[0],q[1]);ctx.rotate(Math.atan2(dy,dx));ctx.beginPath();ctx.moveTo(5,0);ctx.lineTo(-4,-3.6);ctx.lineTo(-2,0);ctx.lineTo(-4,3.6);ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.restore();
 }
 function drawGlobe(s){
  if(s.mode==='flat'){drawFlatGlobe(s);return;}
@@ -210,18 +360,16 @@ function drawGlobe(s){
  for(let k=1;k<80;k++){const x=((k*193.37)%1000)/1000*W,y=((k*k*73.9)%1000)/1000*H;if(Math.hypot(x-cx,y-cy)<R*1.04)continue;ctx.fillStyle=k%11===0?'#d8e6bf99':'#92cad041';ctx.fillRect(x,y,k%11===0?1.5:1,k%11===0?1.5:1);}
  const glow=ctx.createRadialGradient(cx,cy,R*.82,cx,cy,R*1.15);glow.addColorStop(0,'rgba(75,178,180,.21)');glow.addColorStop(.64,'rgba(45,133,145,.06)');glow.addColorStop(1,'rgba(25,84,93,0)');ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);
  ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);let g=ctx.createRadialGradient(cx-R*.37,cy-R*.4,R*.05,cx,cy,R);g.addColorStop(0,'#1a4750');g.addColorStop(.7,'#102d38');g.addColorStop(1,'#0b202e');ctx.fillStyle=g;ctx.fill();ctx.strokeStyle='#4b9ba0';ctx.lineWidth=1.3;ctx.stroke();
- ctx.save();ctx.clip();
+ ctx.save();ctx.clip();drawEarth(s,R,cx,cy);
  function gridPath(points){ctx.beginPath();let last=false;for(let v of points){let q=project(v);if(q[2]<0){last=false;continue}if(last)ctx.lineTo(q[0],q[1]);else ctx.moveTo(q[0],q[1]);last=true}ctx.stroke()}
  ctx.strokeStyle='#7ed9cf25';ctx.lineWidth=.6;
  for(let a=-60;a<=60;a+=30)gridPath(Array.from({length:121},(_,i)=>v3(a,-180+i*3)));
  for(let l=-180;l<180;l+=30)gridPath(Array.from({length:61},(_,i)=>v3(-90+i*3,l)));
- ctx.fillStyle='#82c7a8';
- for(let v of LAND_VECTORS){let p=project(v);if(p[2]<=0||p[0]<-3||p[0]>W+3||p[1]<-3||p[1]>H+3)continue;let r=clamp(R/150,.8,2.1)*(.48+.52*p[2]);ctx.globalAlpha=.23+.64*p[2];ctx.beginPath();ctx.arc(p[0],p[1],r,0,Math.PI*2);ctx.fill()}
  ctx.globalAlpha=1;
  let end=s.showAll?s.f.stops.length-1:s.index;
- let start=s.cameraChapter&&!s.showAll?s.cameraChapter.start:0;if(s.cameraPhase==='fly')start=Math.min(start,Math.max(0,s.index-1));
+ let start=0;
  for(let i=start+1;i<=end;i++){
-  let a=s.f.stops[i-1],b=s.f.stops[i];if(a.id===b.id||s.f.real&&!b.connectFromPrevious)continue;let av=v3(a.lat,a.lon),bv=v3(b.lat,b.lon),prior=false;ctx.beginPath();for(let j=0;j<=60*(i===s.index&&!s.showAll?(s.routeProgress??1):1);j++){let v=vectorMix(av,bv,j/60),p=project(v);if(p[2]<0){prior=false;continue}if(prior)ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prior=true}ctx.strokeStyle=b.confirmed?'#b8e3bdeb':'#e5bf7d9e';ctx.lineWidth=i===s.index&&!s.showAll?2.5:1.4;ctx.setLineDash(b.confirmed?[]:[4,4]);if(i===s.index&&!s.showAll){ctx.shadowColor='#9fded0';ctx.shadowBlur=10}ctx.stroke();ctx.shadowBlur=0;
+  let a=s.f.stops[i-1],b=s.f.stops[i];if(a.id===b.id||s.f.real&&!b.connectFromPrevious||(a.tripId&&b.tripId&&a.tripId!==b.tripId))continue;let av=v3(a.lat,a.lon),bv=v3(b.lat,b.lon),prior=false;ctx.beginPath();for(let j=0;j<=60*(i===s.index&&!s.showAll?(s.routeProgress??1):1);j++){let p=routePoint(project,av,bv,j/60);if(p[2]<0){prior=false;continue}if(prior)ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prior=true}ctx.strokeStyle=b.confirmed?'#c9efc6eb':'#e5bf7d9e';ctx.lineWidth=i===s.index&&!s.showAll?2.5:1.4;ctx.setLineDash(b.confirmed?[]:[4,4]);if(i===s.index&&!s.showAll){ctx.shadowColor='#9fded0';ctx.shadowBlur=10}ctx.stroke();ctx.shadowBlur=0;routeArrow(ctx,project,av,bv,i===s.index&&!s.showAll?(s.routeProgress??1):1,W,H,'#d7efc9');
  }
  ctx.setLineDash([]);
  drawCancelLines(s,ctx,v=>project(v),false);
@@ -239,7 +387,7 @@ document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)ret
  else if(b.hasAttribute('data-globe-mode')&&s){stopPlayback();globeSetMode(s,b.dataset.globeMode);if(s.mode==='flat'){s.showAll=true;updateGlobeUI(s)}else{if(s.showAll)s.zoom=1;else Object.assign(s,globeClose(s,s.index));}drawGlobe(s)}
  else if(b.hasAttribute('data-globe-zoom')&&s){if(s.mode==='flat')return;stopPlayback();s.zoom=clamp(s.zoom*Math.pow(1.2,Number(b.dataset.globeZoom)),.76,GLOBE_MAX_ZOOM);drawGlobe(s)}
  else if(b.hasAttribute('data-globe-all')&&s){stopPlayback();s.showAll=true;s.zoom=1;updateGlobeUI(s);drawGlobe(s)}
- else if(b.hasAttribute('data-globe-source')&&s){let p=s.f.stops[s.index];modal('地点依据 · '+p.name,'<div class="detail-box"><small>'+(s.f.real?'真实记录 · ':'虚构来源 · ')+p.date+'</small><strong>'+globeEsc(p.name)+' · '+globeEsc(p.country)+'</strong><p>'+globeEsc(p.source)+'｜'+globeEsc(p.evidence)+'</p><p>固定城市坐标：'+p.lat.toFixed(3)+', '+p.lon.toFixed(3)+'</p></div><p>'+(s.f.real?'据原始复盘明确到达陈述，路径：'+globeEsc(p.path||''):'正式版链接至原始行程、照片或明确地点记录。此处没有访问真实数据。')+'</p>')}
+ else if(b.hasAttribute('data-globe-source')&&s){let p=s.f.stops[s.index];modal('地点依据 · '+p.name,'<div class="detail-box"><small>'+(s.f.real?'真实记录 · ':'虚构来源 · ')+globeEsc(p.dateLabel||p.date)+'</small><strong>'+globeEsc(p.name)+' · '+globeEsc(p.country)+'</strong><p>'+globeEsc(p.source)+'｜'+globeEsc(p.evidence)+'</p><p>固定城市坐标：'+p.lat.toFixed(3)+', '+p.lon.toFixed(3)+'</p></div><p>'+(s.f.real?'据原始复盘明确到达陈述，路径：'+globeEsc(p.path||''):'正式版链接至原始行程、照片或明确地点记录。此处没有访问真实数据。')+'</p>')}
  else if(b.hasAttribute('data-footprint-export')){let f=makeFootprint(year),url=URL.createObjectURL(new Blob([JSON.stringify(f,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='Ledger-'+year+'-年度足迹-'+(f.real?'私有真实数据':'样稿')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
  else if(b.hasAttribute('data-footprint-review')){let f=makeFootprint(year);modal('未绘制的地点记录','<p>未匹配或没有可靠地点证据的记录，不会点亮城市。</p>'+f.rejected.map(r=>'<div class="detail-box"><small>'+r.date+' · '+globeEsc(r.source)+'</small><p>'+globeEsc(r.reason)+'</p></div>').join('')+'<p class="use-note">对同日同城市的 '+f.duplicates+' 条重复记录去重。</p>')}
  else if(b.hasAttribute('data-footprint-rules'))modal('确定性年度足迹流程','<ol><li>读取明确有日期与城市的旅行档案、行程凭证以及带地点证据的照片。</li><li>固定地名映射表转换为城市坐标，无法匹配的记录进入待确认清单。</li><li>日期排序、同日同城去重，已确认连接、仅知实际起终点的连接、已取消计划分别标识，取消计划不进入实际统计。</li><li>导出足迹 JSON，网页按日期播放。</li></ol><p>不通过 AI 进行地点猜测；不将币种、线上交易、IP 或缺失信息推断为旅行事实。真实模式只读取实际到达陈述或已人工核对的私有结构化记录；不连接无确切路线的不同旅行。</p>');

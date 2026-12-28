@@ -2,7 +2,7 @@ import {BOOKS,BOOK_KEYS,ANNUAL_TOKEN_KEY} from './credentials.mjs';
 import {shanghaiDay,localStudySummary,annualWindow} from './data.mjs';
 import {cloudTokens,createCloudClient,readyForPrompt} from './cloud.mjs?v=manual-annual-1';
 import {FIRST_REVIEW_YEAR,patchState} from './prompt-state.mjs?v=manual-annual-1';
-import {validNarrative,narrativeMarkdown,curatedFootprint} from './narrative.mjs?v=manual-annual-1';
+import {validNarrative,narrativeMarkdown,curatedFootprint} from './narrative.mjs?v=earth-10m-1';
 import {journeyMarkup,initJourney} from './journey.mjs?v=2';
 
 const $=id=>document.getElementById(id);
