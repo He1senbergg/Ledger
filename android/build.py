@@ -1,6 +1,11 @@
 """Local Android SDK build, no network, no device access. Requires JDK 17+."""
 from pathlib import Path
-import re, os, sys, subprocess, tempfile, zipfile, hashlib, shutil, secrets
+import re, os, sys, subprocess, tempfile, zipfile, hashlib, shutil
+if __package__:
+    from . import signing
+else:
+    import signing
+
 ROOT=Path(__file__).resolve().parent
 ASSET=re.compile(r'(?:finance|life|time|learn|weekly)/[a-zA-Z0-9-]+[.](?:m?js|html|css|svg|webmanifest)')
 
@@ -42,13 +47,20 @@ def bundle(assets):
 def build(module):
     unsigned=module=='ci-unsigned'
     if unsigned:
-        module='release'
-    if module not in ('working','standalone','release','init-release-signing'):
-        raise SystemExit("build.py working | standalone | ci-unsigned | init-release-signing | release")
-    release=module in ('release','init-release-signing')
+        module=signing.OFFICIAL
+    if module in ('init-release-signing','init-test-signing'):
+        signing.local_key(module)
+        return
+    if module not in signing.PACKAGES:
+        raise SystemExit("build.py working | standalone | ci-unsigned | init-test-signing | init-release-signing | release")
+    release=module=='release'
     if module=='release' and not (ROOT.parent/'LICENSE').is_file():
         raise SystemExit('A release requires the project LICENSE.')
     standalone=module!='working'
+    package=signing.PACKAGES[module]
+    if not unsigned:
+        key,password=signing.local_key(module)
+        signing.check_key(key,password,*signing.signer(module))
     src=ROOT/'working'
     sdk=Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or str(Path.home()/'AppData/Local/Android/Sdk'))
     bt=Path(os.getenv('BUILD_TOOLS',str(sdk/'build-tools/35.0.0'))).resolve()
@@ -57,32 +69,9 @@ def build(module):
     def tool(name):
         return bt/(name+('.bat' if name in ('d8','apksigner') else '.exe') if os.name=='nt' else name)
     def run(*args):
-        subprocess.run(list(map(str,args)),check=True,env=env)
+        subprocess.run(list(map(str,args)),check=True)
     out=ROOT/'local'
     out.mkdir(exist_ok=True,mode=0o700)
-    env=os.environ.copy()
-    if not unsigned:
-        private=Path(os.environ.get('LOCALAPPDATA') or Path.home()/'.local/share')/'LedgerDev'/'signing'
-        private.mkdir(parents=True,exist_ok=True,mode=0o700)
-        alias='release' if release else 'debug'
-        key=private/(alias+'.p12')
-        pw=private/(alias+'.pass')
-        if module=='init-release-signing' and (key.exists() or pw.exists()):
-            raise SystemExit('Refusing to overwrite release signing material.')
-        if module=='release' and not key.exists():
-            raise SystemExit('Restore your release key. Only for a new app, run init-release-signing once.')
-        if key.exists()!=pw.exists():
-            raise SystemExit('Local signing pair incomplete. Restore from backup.')
-        if not key.exists() and not pw.exists():
-            with pw.open('x') as f:
-                os.chmod(pw,0o600)
-                f.write(secrets.token_hex(20))
-        env=dict(os.environ,LOCAL_APK_PASSWORD=pw.read_text().strip())
-        if not key.exists():
-            run('keytool','-genkeypair','-alias','release' if release else 'local','-keystore',key,
-                '-storetype','PKCS12','-storepass:env','LOCAL_APK_PASSWORD','-keyalg','RSA','-keysize','3072',
-                '-validity','10950' if release else '3650','-dname','CN=Ledger Android' if release else 'CN=Local Testing')
-        if module=='init-release-signing': return
     with tempfile.TemporaryDirectory() as tmp:
         dest=Path(tmp)
         classes=dest/'classes'
@@ -93,7 +82,6 @@ def build(module):
         if release:
             xml=xml.replace('-local"','"')
         # Only the application ID and label differ between build variants.
-        package='cn.ledger.mobile' if release else ('cn.ledger.mobile.local' if standalone else 'cn.ledger.mobile.dev')
         label='Ledger' if standalone else 'Ledger Dev'
         def localize(text):
             return text.replace('cn.ledger.check7',package).replace('android:label="Ledger"','android:label="'+label+'"')
@@ -129,11 +117,11 @@ def build(module):
         run(tool('zipalign'),'-f','4',dest/'packed.apk',dest/'base.apk')
         if unsigned:
             apk=dest/'Ledger-unsigned.apk'
+            signing.package_info(dest/'base.apk',module,tool)
             (dest/'base.apk').rename(apk)
         else:
-            apk=dest/('Ledger-release.apk' if release else ('Ledger-local.apk' if standalone else 'Ledger-dev.apk'))
-            run(tool('apksigner'),'sign','--ks',key,'--ks-pass','env:LOCAL_APK_PASSWORD','--out',apk,dest/'base.apk')
-            run(tool('apksigner'),'verify','--verbose',apk)
+            apk=dest/('Ledger-release.apk' if release else 'Ledger-local.apk' if standalone else 'Ledger-dev.apk')
+            signing.sign_apk(dest/'base.apk',apk,key,password,module,tool)
         run(tool('aapt2'),'dump','permissions',apk)
         with zipfile.ZipFile(apk) as z:
             if z.testzip(): raise ValueError('Corrupt APK')
@@ -145,4 +133,7 @@ def build(module):
                         raise ValueError('Check personal data in '+name)
         shutil.copyfile(apk,out/apk.name)
         print('[build]',apk.name,hashlib.sha256(apk.read_bytes()).hexdigest())
-if __name__=='__main__': build(sys.argv[1] if len(sys.argv)>1 else 'standalone')
+if __name__=='__main__':
+    if len(sys.argv)>2:
+        raise SystemExit('Specify exactly one build variant.')
+    build(sys.argv[1] if len(sys.argv)>1 else 'standalone')

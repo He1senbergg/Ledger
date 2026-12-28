@@ -9,55 +9,12 @@ import sys
 import tempfile
 import zipfile
 
+from signing import identity, sign_apk, check_components, package_info as public_package
 from build import ROOT, ASSET, bundle
 
 MANIFEST = ROOT / 'working/AndroidManifest.xml'
-CERT = '1d7ac382ec25224df77a8685a3f70369e26e3db4ee3c367030e59a01bf36f9bc'
 VERSION = r'(\d+\.\d+\.)(\d+)'
-TOOLS = Path(os.environ.get('BUILD_TOOLS', ''))
 SITES = ('finance', 'life', 'time', 'learn', 'weekly')
-
-
-def tool(name):
-    return TOOLS / (name + ('.bat' if name == 'apksigner' else '.exe') if os.name == 'nt' else name)
-
-
-def check_components(tree, code):
-    expected = {'.TimePunch': 'false', '.Ledger': 'true'}
-    if code >= 30:
-        expected['.IconStudio'] = 'false'
-    if code in (30, 31):
-        expected['.AlbumPicker'] = 'false'
-    components = []
-    for kind, attrs in re.findall(r'E: (activity(?:-alias)?|receiver|service|provider)\b([^\n]*(?:\n\s*A:[^\n]*)*)', tree):
-        name = re.search(r'android:name\([^)]*\)="([^"]+)"', attrs)
-        exported = re.search(r'android:exported\([^)]*\)=(true|false)', attrs)
-        if kind != 'activity' or not name or not exported:
-            raise ValueError('Unexpected public Android component')
-        components.append((name[1], exported[1]))
-    if sorted(components) != sorted(expected.items()):
-        raise ValueError('Review public Android components before releasing')
-
-
-def public_package(apk):
-    tree = subprocess.check_output([tool('aapt2'), 'dump', 'xmltree', apk, '--file', 'AndroidManifest.xml'], encoding='utf8')
-    info = subprocess.check_output([tool('aapt2'), 'dump', 'badging', apk], encoding='utf8')
-    match = re.match(r"package: name='cn\.ledger\.mobile' versionCode='(\d+)' versionName='(\d+\.\d+\.\d+)'", info)
-    expected = ['android.permission.INTERNET']
-    if match and int(match[1]) in (30, 31):
-        expected.extend(['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.READ_MEDIA_IMAGES',
-                         'android.permission.READ_MEDIA_VISUAL_USER_SELECTED'])
-    if not match or sorted(re.findall(r"^uses-permission[^:]*: name='([^']+)'", info, re.M)) != sorted(expected):
-        raise ValueError('Unexpected public application ID or permissions')
-    check_components(tree, int(match[1]))
-    return match[2], int(match[1])
-
-
-def identity(apk):
-    certs = subprocess.check_output([tool('apksigner'), 'verify', '--print-certs', apk], text=True)
-    if re.findall(r'certificate SHA-256 digest: (\w+)', certs) != [CERT]:
-        raise ValueError('Expected the published Ledger release certificate')
-    return public_package(apk)
 
 
 def snapshot():
@@ -141,9 +98,7 @@ def sign(source, dest):
         with store.open('xb') as f:
             os.chmod(store, 0o600)
             f.write(key)
-        subprocess.run([tool('apksigner'), 'sign', '--ks', store, '--ks-key-alias', 'release',
-                        '--ks-pass', 'env:APK_PASS', '--out', dest, source],
-                       env=dict(os.environ, APK_PASS=password), check=True)
+        sign_apk(source, dest, store, password)
 
 
 def verify(apk, version, code):

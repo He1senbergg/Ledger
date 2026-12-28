@@ -2,7 +2,7 @@
 
 适用于 Android 10 及以上。首页提供财务、生活、工时、学习和每周简报入口。APK 内置构建时的五套网页，之后可用页头刷新按钮更新。
 
-从仓库的 Releases 下载 APK。正式版包名为 `cn.ledger.mobile`，本地测试版为 `cn.ledger.mobile.local`。两者独立安装，浏览器和测试版的登录、缓存和未同步数据不会自动迁入。切换前请先在原应用完成同步，保留原应用直到核对新版本的数据。
+从仓库的 Releases 下载 APK。正式版包名为 `cn.ledger.mobile`，本地测试版为 `cn.ledger.mobile.preview`。两者独立安装，浏览器和测试版的登录、缓存和未同步数据不会自动迁入。切换前请先在原应用完成同步，保留原应用直到核对新版本的数据。
 
 ## 截图和隐私
 
@@ -53,17 +53,22 @@
 
 ```sh
 node --test tests/valuation-separation.test.mjs time/core.test.mjs time/sync.test.mjs
+# 仅在首次创建独立的本地测试身份时执行下一行
+python android/build.py init-test-signing
 python android/build.py standalone
+python android/working/tests/test_weekly.py
 node android/web/smoke.cjs
 javac -encoding UTF-8 -d android/local/test-classes android/working/src/cn/ledger/check7/WebAssets.java android/working/tests/WebTest.java
 java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
 ```
 
-网页模拟测试需要 Node.js 22+、Playwright 和 Chrome，使用虚构数据并拦截网络请求。模拟测试无法替代真机核验。APK 输出在 `android/local/Ledger-local.apk`，本地签名保存在用户应用数据目录下的 LedgerDev/signing。升级请沿用同一签名，勿公开签名文件、令牌、设备日志和账本数据。
+网页模拟测试需要 Node.js 22+、Playwright 和 Chrome，使用虚构数据并拦截网络请求。模拟测试无法替代真机核验。APK 输出在 `android/local/Ledger-local.apk`，本地测试包使用 LedgerDev/signing 下独立的 `public-test.p12`、`public-test.pass` 和 `public-test.sha256`。它与旧测试包分开安装，不会自动迁入数据。开发包 `working` 使用同一测试签名和 `cn.ledger.mobile.preview.dev`。已有测试身份时跳过初始化，缺失文件时从备份恢复。勿公开签名文件、令牌、设备日志和账本数据。
 
 ## 正式构建
 
-自行分发新应用时，先运行一次 `python android/build.py init-release-signing`，安全备份用户应用数据目录下 LedgerDev/signing 的 release.p12 和 release.pass。升级已有应用时沿用原签名，缺失时从备份恢复。请勿将签名材料提交到仓库或放入发布附件。自己构建的 APK 不能覆盖不同签名的官方安装包。
+本地和 Actions 的正式包都要求 `cn.ledger.mobile` 和 `android/signing.py` 固定的证书 SHA-256。签名前检查证书、别名、包名、版本格式、权限与组件，签名后复核唯一签名证书和包信息。任何不匹配均终止，不会替换原安装包。官方升级禁止改指纹绕过检查。
+
+仅在独立派生仓库自行分发新应用时，先运行一次 `python android/build.py init-release-signing`，安全备份用户应用数据目录下 LedgerDev/signing 的 release.p12 和 release.pass。升级已有应用时沿用原签名，缺失时从备份恢复。请勿将签名材料提交到仓库或放入发布附件。仅在自己的派生仓库中独立核实新证书后，将 `android/signing.py` 的 `CERT` 设置为该证书的 SHA-256。自己构建的 APK 不能覆盖不同签名的官方安装包。
 
 运行 `python android/build.py release`，生成 `android/local/Ledger-release.apk`。设置环境变量 `LEDGER_TEST_APK` 为这个文件的路径后，重新运行上述网页模拟测试和 WebTest。
 
