@@ -40,166 +40,164 @@ const rad=x=>x*Math.PI/180, deg=x=>x*180/Math.PI;
 const v3=(lat,lon)=>[Math.cos(rad(lat))*Math.cos(rad(lon)),Math.sin(rad(lat)),Math.cos(rad(lat))*Math.sin(rad(lon))];
 // Orthographic projection with the geographic Natural Earth mask. Shader lighting
 // is illustrative, not satellite imagery. No network request or geolocation.
-const earthImage=new Image(),terrainImage=new Image();
-const reliefTiles=new Map();let reliefClock=0;
-terrainImage.onload=()=>{earthSurface=null;earthHighSurface=null;if(footprintState)requestGlobeFrame()};
-terrainImage.src=TERRAIN_GLOBAL;
-let earthSurface,earthHighSurface,earthFailed=false;
-const earthTiles=new Map();let earthTileClock=0;
-earthImage.onload=()=>{if(footprintState)drawGlobe(footprintState)};
-earthImage.onerror=()=>{earthFailed=true;if(footprintState)drawGlobe(footprintState)};
-earthImage.src=EARTH_LAND_MASK;
+const terrainImage=new Image(),reliefTiles=new Map(),earthTiles=new Map();
+let earthSurface,tileClock=0;
+function terrainChanged(){if(earthSurface)earthSurface.last=null;if(footprintState){footprintState.forceFrame=true;requestGlobeFrame();}}
+terrainImage.onload=terrainChanged;terrainImage.src=TERRAIN_GLOBAL;
 const reducedGlobe=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
-const mapMoving=s=>Boolean(s.anim||s.drag||s.play&&(!["hold","overviewHold"].includes(s.cameraPhase)||reducedGlobe()));
-const earthReady=()=>earthImage.complete&&earthImage.naturalWidth>0&&terrainImage.complete&&terrainImage.naturalWidth>0;
+const earthReady=()=>terrainImage.complete&&terrainImage.naturalWidth>0;
+const TILE_COLUMNS=16,TILE_ROWS=8,RELIEF_SIZE=675,MASK_SIZE=2048;
+// Decode only the tiles near the camera. GPU uploads Image objects directly;
+// the CPU fallback reads pixels lazily from the same bounded cache.
+function mapTile(cache,sources,key){
+ const source=sources[key];if(typeof source==='number')return source;if(!source)return null;
+ let tile=cache.get(key);if(tile){tile.used=++tileClock;return tile.ready?tile:null;}
+ const img=new Image();tile={image:img,used:++tileClock};cache.set(key,tile);
+ img.onload=()=>{tile.ready=true;while(cache.size>(cache===earthTiles?8:12)){const oldest=[...cache].filter(([k,v])=>v.ready&&k!==key).sort((a,b)=>a[1].used-b[1].used)[0];if(!oldest)break;cache.delete(oldest[0]);}terrainChanged()};
+ img.onerror=()=>{tile.error=true};img.src=source;return null;
+}
+const reliefTile=key=>mapTile(reliefTiles,TERRAIN_TILES,key);
+const maskTile=key=>mapTile(earthTiles,EARTH_TILES,key);
+function tilePixels(tile,gray=false){
+ if(!tile||typeof tile==='number')return tile;
+ if(!tile.data){const c=document.createElement('canvas'),img=tile.image;c.width=tile.w=img.naturalWidth;c.height=tile.h=img.naturalHeight;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);const rgba=g.getImageData(0,0,c.width,c.height).data;
+  if(gray){tile.data=new Uint8Array(c.width*c.height);for(let n=0;n<tile.data.length;n++)tile.data[n]=rgba[4*n]}else tile.data=rgba;c.width=c.height=1;tile.image=null;
+ }return tile;
+}
+function regionalKeys(s,R,W,H,rect){
+ if(rect||s.zoom<2.8)return [];
+ const radius=deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,.99)))+.8;
+ const lat=clamp(s.lat,-89.9,89.9),lon=((s.lon+540)%360+360)%360-180;
+ const lonSpan=Math.min(180,radius/Math.max(.05,Math.cos(rad(Math.min(89.9,Math.abs(lat)+radius)))));
+ const left=Math.floor((lon+180-lonSpan)/22.5),right=Math.floor((lon+180+lonSpan)/22.5),top=clamp(Math.floor((90-lat-radius)/22.5),0,7),bottom=clamp(Math.floor((90-lat+radius)/22.5),0,7);
+ const cells=[];for(let j=top;j<=bottom;j++)for(let n=left;n<=right;n++){const i=(n%16+16)%16;cells.push({key:i+','+j,d:Math.hypot((n+.5-(lon+180)/22.5)*Math.cos(rad(lat)),j+.5-(90-lat)/22.5)})}
+ return [...new Set(cells.sort((a,b)=>a.d-b.d).map(c=>c.key))].slice(0,12);
+}
+function warmRegional(s,camera){
+ if(!camera||camera.zoom<3)return;const W=s.width||340,H=s.height||340,R=Math.min(W*.414,H*.43)*camera.zoom;
+ const keys=regionalKeys(camera,R,W,H,null);for(const key of keys)reliefTile(key);if(camera.zoom>=7)for(const key of keys.slice(0,8))maskTile(key);
+}
+function atlasTexture(g,unit,format,w,h,data=null){
+ const tex=g.createTexture();g.activeTexture(g.TEXTURE0+unit);g.bindTexture(g.TEXTURE_2D,tex);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);g.texImage2D(g.TEXTURE_2D,0,format,w,h,0,format,g.UNSIGNED_BYTE,data);return tex;
+}
+function makeAtlas(g,unit,format,tileSize,limit){
+ const max=g.getParameter(g.MAX_TEXTURE_SIZE),cols=Math.min(limit<=6?3:4,Math.floor(max/tileSize)),rows=Math.min(Math.floor(max/tileSize),Math.ceil(limit/Math.max(1,cols))),capacity=Math.min(limit,cols*rows);
+ if(!capacity)return null;
+ return {g,unit,format,tileSize,cols,rows,capacity,slots:Array(capacity).fill(null),tex:atlasTexture(g,unit,format,tileSize*cols,tileSize*rows)};
+}
+function atlasSync(a,keys,load,table,channel){
+ if(!a)return;const {g,unit,format,tileSize,cols,slots,capacity,tex}=a,desired=[];
+ for(const key of keys){const tile=load(key);if(typeof tile==='number'){const [i,j]=key.split(',').map(Number);table[(j*16+i)*4+2]=tile?2:1;continue;}if(tile)desired.push({key,tile});if(desired.length===capacity)break;}
+ const active=new Set(desired.map(x=>x.key));g.activeTexture(g.TEXTURE0+unit);g.bindTexture(g.TEXTURE_2D,tex);
+ for(const {key,tile} of desired){let i=slots.findIndex(x=>x===key);if(i<0){i=slots.findIndex(x=>x===null||!active.has(x));if(i<0)continue;g.texSubImage2D(g.TEXTURE_2D,0,(i%cols)*tileSize,Math.floor(i/cols)*tileSize,format,g.UNSIGNED_BYTE,tile.image);slots[i]=key;}}
+ for(let s=0;s<slots.length;s++){if(slots[s]===null)continue;const [i,j]=slots[s].split(',').map(Number);if(active.has(slots[s]))table[(j*16+i)*4+channel]=s+1;}
+}
 function earthGPU(){
  const c=document.createElement('canvas'),g=c.getContext('webgl',{alpha:true,antialias:false,preserveDrawingBuffer:true,premultipliedAlpha:false});
  if(!g)return null;
  const compile=(kind,src)=>{const a=g.createShader(kind);g.shaderSource(a,src);g.compileShader(a);if(!g.getShaderParameter(a,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(a));return a};
- const p=g.createProgram();
- g.attachShader(p,compile(g.VERTEX_SHADER,'attribute vec2 pos;void main(){gl_Position=vec4(pos,0.,1.);}'));
+ const p=g.createProgram();g.attachShader(p,compile(g.VERTEX_SHADER,'attribute vec2 pos;void main(){gl_Position=vec4(pos,0.,1.);}'));
  g.attachShader(p,compile(g.FRAGMENT_SHADER,`
- precision highp float;uniform sampler2D mask;uniform vec2 size,center,geo;
- uniform float radius,flat;uniform vec4 rect;
- const float PI=3.141592653589793;
+ precision highp float;uniform sampler2D globalTerrain,regionalTerrain,regionalMask,tileLookup;
+ uniform vec2 size,center,geo,reliefGrid,maskGrid;uniform float radius,isFlat,detailMix,maskMix;uniform vec4 rect;
+ const float PI=3.141592653589793;const vec2 tiles=vec2(16.,8.);
+ // Atlas lookup maps NED equirectangular tile coordinates to physical GPU slots.
+ vec2 slotOrigin(float code,vec2 grid){float i=code-1.;return vec2(mod(i,grid.x),floor(i/grid.x));}
+ vec4 tileCodes(vec2 cell){return floor(texture2D(tileLookup,(cell+.5)/tiles)*255.+.5);}
+ vec3 reliefTexel(vec2 px){px.x=mod(px.x+10800.,10800.);px.y=clamp(px.y,.5,5399.5);vec2 cell=floor(px/675.);float code=tileCodes(cell).r;if(code<.5)return texture2D(globalTerrain,px/vec2(10800.,5400.)).rgb;return texture2D(regionalTerrain,(slotOrigin(code,reliefGrid)+(px-cell*675.)/675.)/reliefGrid).rgb;}
+ vec3 terrainAt(vec2 uv){vec3 base=texture2D(globalTerrain,uv).rgb;if(detailMix<=0.)return base;vec2 px=uv*vec2(10800.,5400.),cell=floor(min(px,vec2(10799.999,5399.999))/675.),loc=px-cell*675.;float code=tileCodes(cell).r;vec3 high;
+  if(any(lessThan(loc,vec2(.5)))||any(greaterThan(loc,vec2(674.5)))){vec2 p0=floor(px-.5)+.5,f=px-p0;high=mix(mix(reliefTexel(p0),reliefTexel(p0+vec2(1.,0.)),f.x),mix(reliefTexel(p0+vec2(0.,1.)),reliefTexel(p0+vec2(1.,1.)),f.x),f.y);}
+  else if(code>.5)high=texture2D(regionalTerrain,(slotOrigin(code,reliefGrid)+loc/675.)/reliefGrid).rgb;
+  else high=base;return mix(base,high,detailMix);
+ }
+ float landAt(vec2 uv){vec2 t=uv*tiles,cell=floor(min(t,tiles-.000001)),loc=t-cell;vec4 code=tileCodes(cell);
+  if(code.b>.5)return code.b>1.5?1.:0.;if(code.g<.5)return -1.;vec2 pixel=clamp(loc*2048.,vec2(.5),vec2(2047.5));return texture2D(regionalMask,(slotOrigin(code.g,maskGrid)+pixel/2048.)/maskGrid).r;
+ }
  void main(){
-  vec2 xy=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y);
-  vec2 uv;float depth=1.;vec2 q=vec2(0.);
-  if(flat>0.5){uv=(xy-rect.xy)/rect.zw;if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))discard;uv.x=fract(uv.x+geo.x/(2.*PI)+1.);}
-  else{
-   q=vec2(xy.x-center.x,center.y-xy.y)/radius;
-   float z=1.-dot(q,q);if(z<0.)discard;depth=sqrt(z);
-   float L=geo.x,B=geo.y,sl=sin(L),cl=cos(L),sb=sin(B),cb=cos(B);
-   vec3 w=vec3(-q.x*sl-q.y*cl*sb+depth*cl*cb,q.y*cb+depth*sb,q.x*cl-q.y*sl*sb+depth*sl*cb);
-   uv=vec2((atan(w.z,w.x)+PI)/(2.*PI),.5-asin(clamp(w.y,-1.,1.))/PI);
+  vec2 xy=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y),uv;float depth=1.;vec2 q=vec2(0.);
+  if(isFlat>0.5){uv=(xy-rect.xy)/rect.zw;if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))discard;uv.x=fract(uv.x+geo.x/(2.*PI)+1.);}
+  else{q=vec2(xy.x-center.x,center.y-xy.y)/radius;float z=1.-dot(q,q);if(z<0.)discard;depth=sqrt(z);float L=geo.x,B=geo.y,sl=sin(L),cl=cos(L),sb=sin(B),cb=cos(B);vec3 w=vec3(-q.x*sl-q.y*cl*sb+depth*cl*cb,q.y*cb+depth*sb,q.x*cl-q.y*sl*sb+depth*sl*cb);uv=vec2((atan(w.z,w.x)+PI)/(2.*PI),.5-asin(clamp(w.y,-1.,1.))/PI);}
+  vec3 color=terrainAt(uv);
+  if(maskMix>0.){float land=landAt(uv);bool coloredLand=color.g>color.b-.00196;
+   if(land>=0.&&coloredLand)color=mix(color,vec3(10.,39.,56.)/255.,maskMix*(1.-smoothstep(.08,.92,land)));
+   else if(land>.08&&!coloredLand){float d=.000055;vec4 shore=vec4(landAt(vec2(clamp(uv.x-d,0.,1.),uv.y)),landAt(vec2(clamp(uv.x+d,0.,1.),uv.y)),landAt(vec2(uv.x,clamp(uv.y-d,0.,1.))),landAt(vec2(uv.x,clamp(uv.y+d,0.,1.))));float coast=1.-step(.3,shore.x)*step(.3,shore.y)*step(.3,shore.z)*step(.3,shore.w);if(land<.92||coast>.5&&all(greaterThanEqual(shore,vec4(0.))))color=mix(color,vec3(37.,80.,70.)/255.,maskMix*smoothstep(.08,.92,land));}
   }
-  vec3 color=texture2D(mask,uv).rgb;
-  if(flat<.5){float light=.79+.21*max(0.,dot(vec3(q,depth),normalize(vec3(-.35,.45,.82))));color*=light;color+=vec3(.02,.07,.095)*pow(1.-depth,3.);}
+  if(isFlat<.5){float light=.79+.21*max(0.,dot(vec3(q,depth),normalize(vec3(-.35,.45,.82))));color*=light;color+=vec3(.02,.07,.095)*pow(1.-depth,3.);}
   gl_FragColor=vec4(color,1.);
  }`));
  g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));
  g.useProgram(p);const b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW);const a=g.getAttribLocation(p,'pos');g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);g.enableVertexAttribArray(a);
- const tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,tex);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);
- let img=terrainImage,max=Math.min(4096,g.getParameter(g.MAX_TEXTURE_SIZE));
+ const base=atlasTexture(g,0,g.RGBA,1,1);let img=terrainImage,max=Math.min(4096,g.getParameter(g.MAX_TEXTURE_SIZE));
  if(max<terrainImage.naturalWidth){img=document.createElement('canvas');img.width=max;img.height=Math.round(max/2);img.getContext('2d').drawImage(terrainImage,0,0,img.width,img.height)}
- g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,img);if(g.getError()!==g.NO_ERROR)throw Error('地理纹理未上传');if(img!==terrainImage){img.width=1;img.height=1;}
- const uni=Object.fromEntries(['size','center','geo','radius','flat','rect'].map(k=>[k,g.getUniformLocation(p,k)]));
- return {canvas:c,g,p,uni};
+ g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,img);if(img!==terrainImage){img.width=1;img.height=1;}
+ const relief=makeAtlas(g,1,g.RGBA,RELIEF_SIZE,12),mask=makeAtlas(g,2,g.LUMINANCE,MASK_SIZE,6),lookup=atlasTexture(g,3,g.RGBA,16,8);
+ if(!relief||!mask||g.getError()!==g.NO_ERROR){g.getExtension('WEBGL_lose_context')?.loseContext();throw Error('地理纹理未上传');}
+ g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
+ const uni=Object.fromEntries(['size','center','geo','radius','isFlat','rect','reliefGrid','maskGrid','detailMix','maskMix','globalTerrain','regionalTerrain','regionalMask','tileLookup'].map(k=>[k,g.getUniformLocation(p,k)]));
+ g.uniform1i(uni.globalTerrain,0);g.uniform1i(uni.regionalTerrain,1);g.uniform1i(uni.regionalMask,2);g.uniform1i(uni.tileLookup,3);g.uniform2f(uni.reliefGrid,relief.cols,relief.rows);g.uniform2f(uni.maskGrid,mask.cols,mask.rows);
+ return {canvas:c,g,p,uni,base,relief,mask,lookup,table:new Uint8Array(512)};
 }
 function earthCPU(){
- const c=document.createElement('canvas'),source=document.createElement('canvas');
- source.width=4096;source.height=2048;
- const ctx=source.getContext('2d',{willReadFrequently:true});ctx.drawImage(earthImage,0,0,source.width,source.height);
- const data=ctx.getImageData(0,0,source.width,source.height).data;
- source.width=source.height=1;
- source.width=terrainImage.naturalWidth;source.height=terrainImage.naturalHeight;const rgbCtx=source.getContext('2d',{willReadFrequently:true});rgbCtx.drawImage(terrainImage,0,0);
- const tw=source.width,th=source.height,rgb=rgbCtx.getImageData(0,0,tw,th).data;source.width=source.height=1;
- return {canvas:c,mask:data,mw:4096,mh:2048,rgb,tw,th};
-}
-function earthLoadTile(i,j){
- const key=i+','+j,source=EARTH_TILES[key];
- if(typeof source==='number')return source;
- let tile=earthTiles.get(key);
- if(tile){tile.used=++earthTileClock;return tile.data?tile:null;}
- tile={used:++earthTileClock};earthTiles.set(key,tile);
- const img=new Image();
- img.onload=()=>{
-  const c=document.createElement('canvas');c.width=c.height=2048;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
-  const rgba=ctx.getImageData(0,0,2048,2048).data,data=new Uint8Array(2048*2048);for(let n=0;n<data.length;n++)data[n]=rgba[n*4];tile.data=data;c.width=c.height=1;
-  while(earthTiles.size>8){const oldest=[...earthTiles].filter(([k,v])=>v.data&&k!==key).sort((a,b)=>a[1].used-b[1].used)[0];if(!oldest)break;earthTiles.delete(oldest[0]);}
-  if(earthHighSurface)earthHighSurface.last=null;if(earthSurface)earthSurface.last=null;
-  if(footprintState){footprintState.forceFrame=true;requestGlobeFrame();}
- };
- img.onerror=()=>{tile.error=true};img.src=source;return null;
-}
-function reliefLoadTile(i,j){
- const key=i+','+j,source=TERRAIN_TILES[key];
- let tile=reliefTiles.get(key);if(tile){tile.used=++reliefClock;return tile.data?tile:null;}
- tile={used:++reliefClock};reliefTiles.set(key,tile);const img=new Image();
- img.onload=()=>{
-  const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
-  tile.w=c.width;tile.h=c.height;tile.data=ctx.getImageData(0,0,c.width,c.height).data;c.width=c.height=1;
-  while(reliefTiles.size>8){const oldest=[...reliefTiles].filter(([k,v])=>v.data&&k!==key).sort((a,b)=>a[1].used-b[1].used)[0];if(!oldest)break;reliefTiles.delete(oldest[0]);}
-  if(earthHighSurface)earthHighSurface.last=null;if(earthSurface)earthSurface.last=null;
-  if(footprintState){footprintState.forceFrame=true;requestGlobeFrame();}
- };img.onerror=()=>{tile.error=true};img.src=source;return null;
-}
-function reliefSample(a,u,v,out,k,light){
- let data=a.rgb,w=a.tw,h=a.th,x=u*(w-1),y=v*(h-1);
- if(a.reliefRegional){
-  const px=clamp(u*10800,0,10799.999),py=clamp(v*5400,0,5399.999),i=Math.floor(px/675),j=Math.floor(py/675),t=a.reliefRegional[j*16+i];
-  if(t?.data){data=t.data;w=t.w;h=t.h;x=px-i*675;y=py-j*675;}
- }
- const x0=clamp(Math.floor(x),0,w-1),x1=Math.min(w-1,x0+1),y0=clamp(Math.floor(y),0,h-1),y1=Math.min(h-1,y0+1),fx=x-x0,fy=y-y0;
- for(let c=0;c<3;c++){const read=(X,Y)=>data[(Y*w+X)*4+c];out[k+c]=((read(x0,y0)*(1-fx)+read(x1,y0)*fx)*(1-fy)+(read(x0,y1)*(1-fx)+read(x1,y1)*fx)*fy)*light;}
- // Source relief has 1:50m coastlines; the 1:10m regional mask preserves
- // small islands/coasts without inventing elevation. Leave actual inland lakes.
- if(a.regional){
-  const land=earthSample(a,u,v),coloredLand=out[k+1]>out[k+2]-.5;
-  if(land<.12&&coloredLand){out[k]=10*light;out[k+1]=39*light;out[k+2]=56*light;}
-  else if(land>.88&&!coloredLand){
-   const d=.000055,edge=earthSample(a,clamp(u-d,0,1),v)<.3||earthSample(a,clamp(u+d,0,1),v)<.3||earthSample(a,u,clamp(v-d,0,1))<.3||earthSample(a,u,clamp(v+d,0,1))<.3;
-   if(edge){out[k]=37*light;out[k+1]=80*light;out[k+2]=70*light;}
-  }
- }
+ const c=document.createElement('canvas'),source=document.createElement('canvas');source.width=terrainImage.naturalWidth;source.height=terrainImage.naturalHeight;const ctx=source.getContext('2d',{willReadFrequently:true});ctx.drawImage(terrainImage,0,0);const tw=source.width,th=source.height,rgb=ctx.getImageData(0,0,tw,th).data;source.width=source.height=1;return {canvas:c,rgb,tw,th};
 }
 function earthRegionalTiles(a,s,R,W,H,rect){
- a.regional=null;a.reliefRegional=null;if(rect||s.zoom<4||mapMoving(s))return;
- const radius=deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,.99)))+.2;
- const lat=clamp(s.lat,-89.9,89.9),lon=((s.lon+540)%360+360)%360-180;
- const lonSpan=Math.min(180,radius/Math.max(.05,Math.cos(rad(Math.min(89.9,Math.abs(lat)+radius)))));
- const left=Math.floor((lon+180-lonSpan)/22.5),right=Math.floor((lon+180+lonSpan)/22.5),top=clamp(Math.floor((90-lat-radius)/22.5),0,7),bottom=clamp(Math.floor((90-lat+radius)/22.5),0,7);
- if((right-left+1)*(bottom-top+1)>8)return;
- const slots=Array(128),relief=Array(128);for(let j=top;j<=bottom;j++)for(let n=left;n<=right;n++){const i=(n%16+16)%16;relief[j*16+i]=reliefLoadTile(i,j);if(s.zoom>=8)slots[j*16+i]=earthLoadTile(i,j)}
- a.regional=s.zoom>=8?slots:null;a.reliefRegional=relief;
+ const keys=regionalKeys(s,R,W,H,rect),slots=Array(128),relief=Array(128);
+ for(const [k,key] of keys.entries()){const [i,j]=key.split(',').map(Number),n=j*16+i;relief[n]=tilePixels(reliefTile(key));if(s.zoom>=7&&k<8)slots[n]=tilePixels(maskTile(key),true);}
+ a.regional=s.zoom>=7?slots:null;a.reliefRegional=keys.length?relief:null;
 }
 function earthSample(a,u,v){
- if(a.regional){
-  const px=clamp(u*32768,0,32767.999),py=clamp(v*16384,0,16383.999),i=Math.floor(px/2048),j=Math.floor(py/2048),t=a.regional[j*16+i];
-  if(typeof t==='number')return t;
-  if(t?.data){const x=px-i*2048,y=py-j*2048,x0=Math.floor(x),y0=Math.floor(y),x1=Math.min(2047,x0+1),y1=Math.min(2047,y0+1),fx=x-x0,fy=y-y0,d=t.data;return ((d[y0*2048+x0]*(1-fx)+d[y0*2048+x1]*fx)*(1-fy)+(d[y1*2048+x0]*(1-fx)+d[y1*2048+x1]*fx)*fy)/255;}
+ const px=clamp(u*32768,0,32767.999),py=clamp(v*16384,0,16383.999),i=Math.floor(px/2048),j=Math.floor(py/2048),t=a.regional?.[j*16+i];
+ if(typeof t==='number')return t;if(!t?.data)return -1;
+ const x=clamp(px-i*2048-.5,0,2047),y=clamp(py-j*2048-.5,0,2047),x0=Math.floor(x),y0=Math.floor(y),x1=Math.min(2047,x0+1),y1=Math.min(2047,y0+1),fx=x-x0,fy=y-y0,d=t.data;return ((d[y0*2048+x0]*(1-fx)+d[y0*2048+x1]*fx)*(1-fy)+(d[y1*2048+x0]*(1-fx)+d[y1*2048+x1]*fx)*fy)/255;
+}
+function blendSample(data,w,h,x,y,out,k,light,mix=1){
+ const x0=Math.floor(x),x1=Math.min(w-1,x0+1),y0=Math.floor(y),y1=Math.min(h-1,y0+1),fx=x-x0,fy=y-y0,a00=(y0*w+x0)*4,a10=(y0*w+x1)*4,a01=(y1*w+x0)*4,a11=(y1*w+x1)*4;
+ for(let c=0;c<3;c++){const v=((data[a00+c]*(1-fx)+data[a10+c]*fx)*(1-fy)+(data[a01+c]*(1-fx)+data[a11+c]*fx)*fy)*light;out[k+c]=mix===1?v:out[k+c]*(1-mix)+v*mix;}
+}
+function reliefBoundary(a,px,py,out,k,light,detail){
+ // The atlas uses adjacent source texels across a tile border; match that
+ // interpolation in the CPU fallback, too. Crossing a tile is not a map cut.
+ const x0=Math.floor(px-.5)+.5,y0=Math.floor(py-.5)+.5,fx=px-x0,fy=py-y0;
+ let r=0,g=0,b=0;
+ for(let j=0;j<2;j++)for(let i=0;i<2;i++){const x=((x0+i)%10800+10800)%10800,y=clamp(y0+j,.5,5399.5),tx=Math.floor(x/675),ty=Math.floor(y/675),tile=a.reliefRegional[ty*16+tx];let data,n;
+  if(tile?.data){data=tile.data;n=(Math.floor(y-ty*675)*675+Math.floor(x-tx*675))*4;}else{data=a.rgb;n=(Math.round(y/5400*(a.th-1))*a.tw+Math.round(x/10800*(a.tw-1)))*4;}
+  const w=(i?fx:1-fx)*(j?fy:1-fy);r+=data[n]*w;g+=data[n+1]*w;b+=data[n+2]*w;
+ }out[k]=out[k]*(1-detail)+r*light*detail;out[k+1]=out[k+1]*(1-detail)+g*light*detail;out[k+2]=out[k+2]*(1-detail)+b*light*detail;
+}
+function reliefSample(a,u,v,out,k,light,detail,maskMix){
+ let data=a.rgb,w=a.tw,h=a.th,x=u*(w-1),y=v*(h-1),mix=1,boundary=false;
+ if(detail>0&&a.reliefRegional){const px=clamp(u*10800,0,10799.999),py=clamp(v*5400,0,5399.999),i=Math.floor(px/675),j=Math.floor(py/675),lx=px-i*675,ly=py-j*675,t=a.reliefRegional[j*16+i];
+  if(lx<.5||lx>674.5||ly<.5||ly>674.5){if(detail<1)blendSample(data,w,h,x,y,out,k,light);reliefBoundary(a,px,py,out,k,light,detail);boundary=true;}
+  else if(t?.data){if(detail<1)blendSample(data,w,h,x,y,out,k,light);data=t.data;w=t.w;h=t.h;x=lx-.5;y=ly-.5;mix=detail;}}
+ if(!boundary)blendSample(data,w,h,x,y,out,k,light,mix);
+ if(a.regional&&maskMix>0){const land=earthSample(a,u,v),coloredLand=out[k+1]>out[k+2]-.5;if(land<0)return;const f=clamp((land-.08)/.84,0,1),t=f*f*(3-2*f);let a1=0,r=0,g=0,b=0;
+  if(coloredLand&&t<1){a1=(1-t)*maskMix;r=10;g=39;b=56;}
+  else if(!coloredLand&&t>0){let edge=t<1;if(!edge){const d=.000055,left=earthSample(a,clamp(u-d,0,1),v),right=earthSample(a,clamp(u+d,0,1),v),top=earthSample(a,u,clamp(v-d,0,1)),bottom=earthSample(a,u,clamp(v+d,0,1));edge=Math.min(left,right,top,bottom)>=0&&Math.min(left,right,top,bottom)<.3;}if(edge){a1=t*maskMix;r=37;g=80;b=70;}}
+  if(a1>0){out[k]=out[k]*(1-a1)+r*light*a1;out[k+1]=out[k+1]*(1-a1)+g*light*a1;out[k+2]=out[k+2]*(1-a1)+b*light*a1;}
  }
- let data=a.mask,w=a.mw,h=a.mh,x=u*(w-1),y=v*(h-1);
- const t=a.tile,xx=u*(earthImage.naturalWidth-1),yy=v*(earthImage.naturalHeight-1);
- if(t&&xx>=t.x&&xx<t.x+t.w-1&&yy>=t.y&&yy<t.y+t.h-1){data=t.data;w=t.w;h=t.h;x=xx-t.x;y=yy-t.y}
- const x0=clamp(Math.floor(x),0,w-1),x1=Math.min(w-1,x0+1),y0=clamp(Math.floor(y),0,h-1),y1=Math.min(h-1,y0+1),fx=x-x0,fy=y-y0;
- const read=(x,y)=>data[(y*w+x)*4];
- return ((read(x0,y0)*(1-fx)+read(x1,y0)*fx)*(1-fy)+(read(x0,y1)*(1-fx)+read(x1,y1)*fx)*fy)/255;
 }
-function earthDetail(a,s,R,W,H,rect){
- if(rect||s.zoom<8||mapMoving(s)){a.tile=null;return;}
- const lat=clamp(s.lat,-89.9,89.9),lon=((s.lon+540)%360+360)%360-180;
- const radius=deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,.99)))+1.5;
- const lonSpan=Math.min(180,radius/Math.max(.05,Math.cos(rad(Math.min(89.9,Math.abs(lat)+radius)))));
- const fw=earthImage.naturalWidth,fh=earthImage.naturalHeight;
- const x=Math.floor((lon+180-lonSpan)/360*fw),y=Math.floor((90-lat-radius)/180*fh),w=Math.ceil(2*lonSpan/360*fw)+3,h=Math.ceil(2*radius/180*fh)+3;
- if(x<0||x+w>fw||y<0||y+h>fh||w*h>1_000_000){a.tile=null;return;}
- if(a.tile&&x>=a.tile.x&&y>=a.tile.y&&x+w<=a.tile.x+a.tile.w&&y+h<=a.tile.y+a.tile.h)return;
- const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(earthImage,x,y,w,h,0,0,w,h);
- a.tile={x,y,w,h,data:ctx.getImageData(0,0,w,h).data};c.width=c.height=1;
-}
+
 function drawEarth(s,R,cx,cy,rect=null){
  if(!earthReady())return false;
  if(!earthSurface){try{earthSurface=earthGPU()||earthCPU()}catch{earthSurface=earthCPU()}}
  if(earthSurface.g?.isContextLost())earthSurface=earthCPU();
- const moving=mapMoving(s),a=earthSurface.g&&s.zoom>=4&&!rect&&!moving?(earthHighSurface??=earthCPU()):earthSurface,{canvas:c}=a,W=s.width,H=s.height;
- const scale=Math.min(a.g?(moving?.83:1.6):(moving?.4:1.3),a.g?1200/Math.max(W,H):680/Math.max(W,H));
- const w=Math.max(1,Math.round(W*scale)),h=Math.max(1,Math.round(H*scale));
+ const a=earthSurface,{canvas:c}=a,W=s.width,H=s.height,dpr=Math.min(2,window.devicePixelRatio||1);
+ // Screen-space resolution and geographic detail depend on the display and zoom, never on playback state.
+ const sourceScale=rect?1:clamp(1.8*5215/R/Math.max(.5,Math.cos(rad(s.lat))),.65,1);
+ const scale=Math.min(a.g?dpr:sourceScale,a.g?1800/Math.max(W,H):680/Math.max(W,H)),w=Math.max(1,Math.round(W*scale)),h=Math.max(1,Math.round(H*scale));
  if(c.width!==w)c.width=w;if(c.height!==h)c.height=h;
- const sx=w/W,sy=h/H,L=rad(rect?(s.flatCenter||0):s.lon),B=rad(s.lat);
- if(a.g){
-  const g=a.g,u=a.uni;g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(a.p);
-  g.uniform2f(u.size,w,h);g.uniform2f(u.center,cx*sx,cy*sy);g.uniform2f(u.geo,L,B);g.uniform1f(u.radius,R*sx);g.uniform1f(u.flat,rect?1:0);g.uniform4f(u.rect,rect?rect[0]*sx:0,rect?rect[1]*sy:0,rect?rect[2]*sx:1,rect?rect[3]*sy:1);g.drawArrays(g.TRIANGLE_STRIP,0,4);
- }else{
-  const key=[w,h,...[R,cx,cy,L,B].map(x=>Number(x.toFixed(7))),rect,moving].join(',');
-  if(a.last!==key){
-   a.last=key;earthRegionalTiles(a,s,R,W,H,rect);earthDetail(a,s,R,W,H,rect);const ctx=c.getContext('2d'),image=ctx.createImageData(w,h),out=image.data,{mask,mw,mh}=a,sl=Math.sin(L),cl=Math.cos(L),sb=Math.sin(B),cb=Math.cos(B);
-   for(let j=0;j<h;j++){const y=(j+.5)/sy;for(let i=0;i<w;i++){
+ const sx=w/W,sy=h/H,L=rad(rect?(s.flatCenter||0):s.lon),B=rad(s.lat),detail=rect?0:clamp((s.zoom-3)/2,0,1),maskMix=rect?0:clamp((s.zoom-7)/2,0,1);
+ const key=[w,h,...[R,cx,cy,L,B].map(x=>Number(x.toFixed(7))),rect,detail,maskMix].join(',');
+ if(a.last!==key){a.last=key;
+  if(a.g){const g=a.g,u=a.uni,keys=regionalKeys(s,R,W,H,rect);a.table.fill(0);atlasSync(a.relief,keys.slice(0,a.relief.capacity),reliefTile,a.table,0);if(maskMix>0)atlasSync(a.mask,keys.slice(0,a.mask.capacity),maskTile,a.table,1);g.activeTexture(g.TEXTURE3);g.bindTexture(g.TEXTURE_2D,a.lookup);g.texSubImage2D(g.TEXTURE_2D,0,0,0,16,8,g.RGBA,g.UNSIGNED_BYTE,a.table);
+   g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(a.p);g.uniform2f(u.size,w,h);g.uniform2f(u.center,cx*sx,cy*sy);g.uniform2f(u.geo,L,B);g.uniform1f(u.radius,R*sx);g.uniform1f(u.isFlat,rect?1:0);g.uniform1f(u.detailMix,detail);g.uniform1f(u.maskMix,maskMix);g.uniform4f(u.rect,rect?rect[0]*sx:0,rect?rect[1]*sy:0,rect?rect[2]*sx:1,rect?rect[3]*sy:1);g.drawArrays(g.TRIANGLE_STRIP,0,4);
+  }else{earthRegionalTiles(a,s,R,W,H,rect);const ctx=c.getContext('2d'),image=a.image?.width===w&&a.image?.height===h?a.image:(a.image=ctx.createImageData(w,h)),out=image.data,sl=Math.sin(L),cl=Math.cos(L),sb=Math.sin(B),cb=Math.cos(B);
+   out.fill(0);const qx=Float64Array.from({length:w},(_,i)=>((i+.5)/sx-cx)/R);
+   for(let j=0;j<h;j++){const y=(j+.5)/sy,t=(cy-y)/R;for(let i=0;i<w;i++){
     const x=(i+.5)/sx;let u,v,light=1;
     if(rect){u=(x-rect[0])/rect[2];v=(y-rect[1])/rect[3];if(u<0||u>1||v<0||v>1)continue;u=(u+L/(2*Math.PI)+1)%1;}
-    else{const q=(x-cx)/R,t=(cy-y)/R,z=1-q*q-t*t;if(z<=0)continue;const d=Math.sqrt(z),X=-q*sl-t*cl*sb+d*cl*cb,Y=t*cb+d*sb,Z=q*cl-t*sl*sb+d*sl*cb;u=(Math.atan2(Z,X)+Math.PI)/(2*Math.PI);v=.5-Math.asin(clamp(Y,-1,1))/Math.PI;light=.79+.21*Math.max(0,-q*.35+t*.45+d*.82);}
-    const k=(j*w+i)*4;reliefSample(a,u,v,out,k,light);
-    out[k+3]=255;
+    else{const q=qx[i],z=1-q*q-t*t;if(z<=0)continue;const d=Math.sqrt(z),X=-q*sl-t*cl*sb+d*cl*cb,Y=t*cb+d*sb,Z=q*cl-t*sl*sb+d*sl*cb;u=(Math.atan2(Z,X)+Math.PI)/(2*Math.PI);v=.5-Math.asin(clamp(Y,-1,1))/Math.PI;light=.79+.21*Math.max(0,-q*.35+t*.45+d*.82);}
+    const k=(j*w+i)*4;reliefSample(a,u,v,out,k,light,detail,maskMix);out[k+3]=255;
    }}ctx.putImageData(image,0,0);
   }
  }
@@ -252,7 +250,8 @@ function globeClose(s,i){
 function globePlaybackPlan(s,start){
  const a=s.f.stops,phases=[],reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const push=(kind,i,ms,detail={})=>phases.push({kind,i,ms:reduced?(kind==='hold'||kind==='overviewHold'?220:1):ms,...detail});
- push('focus',start,650);push('hold',start,650);
+ const first=globeClose(s,start),alreadyFramed=globeAngle(v3(s.lat,s.lon),v3(first.lat,first.lon))<rad(.01)&&Math.abs(Math.log(s.zoom/first.zoom))<.005;
+ if(!alreadyFramed)push('focus',start,500);push('hold',start,140);
  for(let i=start+1;i<a.length;i++){
   const old=globeChapter(s,i-1),g=globeChapter(s,i),newChapter=old.start!==g.start;
   const connected=!newChapter&&(!s.f.real||a[i].connectFromPrevious===true);
@@ -260,12 +259,10 @@ function globePlaybackPlan(s,start){
   if(newChapter){push('overview',i-1,650,{g:old});push('overviewHold',i-1,1000,{g:old});}
   if(connected&&distance>.015){
    const long=distance>26;
-   if(long)push('takeoff',i-1,650,{to:i});
-   push('fly',i,long?clamp(1700+distance*8,2100,3000):clamp(580+distance*18,650,1100),{from:i-1,long});
-   push('focus',i,long?800:480);
-  }else if(!connected){push('relocate',i,900);push('focus',i,450)}
-  else push('focus',i,500);
-  push('hold',i,650);
+   push('fly',i,long?clamp(2000+distance*8,2400,3300):clamp(680+distance*18,780,1350),{from:i-1,long});
+  }else if(!connected)push('relocate',i,900);
+  else push('focus',i,220);
+  push('hold',i,140);
  }
  const last=a.length-1;push('overview',last,650,{g:globeChapter(s,last)});push('overviewHold',last,1200,{g:globeChapter(s,last)});push('finalZoom',last,900);push('world',last,1);
  return phases;
@@ -279,22 +276,21 @@ const TRANSPORT_LABELS=Object.freeze({highspeed:'高铁',ferry:'轮船',plane:'�
 function transportName(mode){return Object.hasOwn(TRANSPORT_LABELS,mode)?TRANSPORT_LABELS[mode]:'';}
 function currentLeg(s){const p=s.player?.phases[s.player.step];return p?.kind==='fly'?{from:s.f.stops[p.from],to:s.f.stops[p.i],mode:s.f.stops[p.i].transportFromPrevious}:null;}
 function globeStatus(s,phase){
- const label={focus:'抵达 · 放大观察',hold:'地点停留',overview:'拉远 · 本段全景',overviewHold:'本段旅行全景',takeoff:'拉远 · 准备跨区域移动',fly:phase.long?'沿地球前进 · 跨区域旅行':'沿地球前进',relocate:'切换下一段行程 · 不绘制未确认连接',finalZoom:'拉远 · 回顾这一年',world:'全年足迹 · 世界地图'}[phase.kind];
- const leg=phase.kind==='fly'?currentLeg(s):phase.kind==='takeoff'?{from:s.f.stops[phase.i],to:s.f.stops[phase.to],mode:s.f.stops[phase.to]?.transportFromPrevious}:null;
+ const label={focus:'抵达 · 放大观察',hold:'抵达',overview:'拉远 · 本段全景',overviewHold:'本段旅行全景',fly:phase.long?'沿地球前进 · 跨区域旅行':'沿地球前进',relocate:'切换下一段行程 · 不绘制未确认连接',finalZoom:'拉远 · 回顾这一年',world:'全年足迹 · 世界地图'}[phase.kind];
+ const leg=phase.kind==='fly'?currentLeg(s):null;
  if(leg){const mode=transportName(leg.mode)||'交通方式未记录';el('globeHint').textContent=mode+' · '+leg.from.name+' → '+leg.to.name;}
  else if(label)el('globeHint').textContent=label;
 }
 function globeTarget(s,p){
  if(p.kind==='overview'||p.kind==='overviewHold')return globeFrame(s,p.g);
  if(p.kind==='focus'||p.kind==='hold'||p.kind==='relocate')return globeClose(s,p.i);
- if(p.kind==='takeoff')return {...globeLatLon(globePoint(s.f.stops[p.i])),zoom:1.45};
  if(p.kind==='finalZoom')return {...globeLatLon(globePoint(s.f.stops[p.i])),zoom:1};
- if(p.kind==='fly'){const near=globeClose(s,p.i);return {lat:near.lat,lon:near.lon,zoom:p.long?1.5:Math.min(near.zoom,globeClose(s,p.from).zoom)}}
+ if(p.kind==='fly'){const near=globeClose(s,p.i);return {...near,travelZoom:p.long?1.45:Math.min(near.zoom,globeClose(s,p.from).zoom)}}
  return {lat:s.lat,lon:s.lon,zoom:s.zoom};
 }
 function enterGlobePhase(s,t){
  const player=s.player,p=player.phases[player.step];if(!p){stopPlayback();return false;}
- player.started=t;player.from={lat:s.lat,lon:s.lon,zoom:s.zoom};player.to=globeTarget(s,p);s.cameraPhase=p.kind;s.cameraChapter=globeChapter(s,p.i);s.showAll=false;
+ player.started=t;player.from={lat:s.lat,lon:s.lon,zoom:s.zoom};player.to=globeTarget(s,p);warmRegional(s,player.to);s.cameraPhase=p.kind;s.cameraChapter=globeChapter(s,p.i);s.showAll=false;
  if(p.kind==='fly'){s.index=p.i;s.routeProgress=0;s.flightPoint=globePoint(s.f.stops[p.from]);}
  else {s.index=p.i;s.routeProgress=1;s.flightPoint=null;}
  if(p.kind==='overviewHold'&&globeFrame(s,p.g).global)globeSetMode(s,'flat');else if(p.kind!=='world')globeSetMode(s,'sphere');updateGlobeUI(s);globeStatus(s,p);
@@ -304,22 +300,23 @@ function enterGlobePhase(s,t){
 function stepGlobePlayer(s,t){
  const player=s.player;if(!player)return false;
  const p=player.phases[player.step];if(!p)return false;
- const q=clamp((t-player.started)/p.ms,0,1),ease=q*q*(3-2*q);const a=player.from,b=player.to;
- let loc;
+ const smooth=q=>q*q*(3-2*q),zoomMix=(a,b,q)=>Math.exp(Math.log(Math.max(.76,a))+(Math.log(Math.max(.76,b))-Math.log(Math.max(.76,a)))*q);
+ const q=clamp((t-player.started)/p.ms,0,1),ease=smooth(q);const a=player.from,b=player.to;
+ let loc,zoom;
  if(p.kind==='fly'){
-  const av=globePoint(s.f.stops[p.from]),bv=globePoint(s.f.stops[p.i]);s.flightPoint=globeCameraMix(av,bv,q);s.routeProgress=q;
-  loc=globeLatLon(s.flightPoint);
-  // Blend toward the moving point at takeoff and destination framing at arrival.
-  if(q<.18)loc=globeLatLon(globeCameraMix(v3(a.lat,a.lon),s.flightPoint,q/.18));
-  else if(q>.82)loc=globeLatLon(globeCameraMix(s.flightPoint,v3(b.lat,b.lon),(q-.82)/.18));
- }else loc=p.kind==='hold'||p.kind==='overviewHold'?{lat:b.lat,lon:b.lon}:globeLatLon(globeCameraMix(v3(a.lat,a.lon),v3(b.lat,b.lon),ease));
- s.lat=loc.lat;s.lon=loc.lon;s.zoom=p.kind==='hold'||p.kind==='overviewHold'?b.zoom:Math.exp(Math.log(Math.max(.76,a.zoom))+(Math.log(Math.max(.76,b.zoom))-Math.log(Math.max(.76,a.zoom)))*ease);
+  const av=globePoint(s.f.stops[p.from]),bv=globePoint(s.f.stops[p.i]),progress=p.long?ease:q,edge=p.long?.28:.20;
+  s.flightPoint=globeCameraMix(av,bv,progress);s.routeProgress=progress;loc=globeLatLon(s.flightPoint);zoom=b.travelZoom;
+  // Frame the flight within one continuous leg, arriving exactly at the next close camera.
+  if(q<edge){const k=smooth(q/edge);loc=globeLatLon(globeCameraMix(v3(a.lat,a.lon),s.flightPoint,k));zoom=zoomMix(a.zoom,b.travelZoom,k);}
+  else if(q>1-edge){const k=smooth((q-1+edge)/edge);loc=globeLatLon(globeCameraMix(s.flightPoint,v3(b.lat,b.lon),k));zoom=zoomMix(b.travelZoom,b.zoom,k);}
+ }else{const hold=p.kind==='hold'||p.kind==='overviewHold';loc=hold?{lat:b.lat,lon:b.lon}:globeLatLon(globeCameraMix(v3(a.lat,a.lon),v3(b.lat,b.lon),ease));zoom=hold?b.zoom:zoomMix(a.zoom,b.zoom,ease);}
+ s.lat=loc.lat;s.lon=loc.lon;s.zoom=zoom;
  if(q>=1){player.step++;return enterGlobePhase(s,t)}return true;
 }
 function footprintMarkup(y){
  const f=makeFootprint(y);
  if(!f.stops.length)return '';
- return '<div class="section-title"><h2>年度足迹</h2><span>可旋转地球仪 · '+(f.real?'已明确记录的到访':'虚构示例')+'</span></div><section class="footprint" aria-label="年度足迹地球仪"><div class="globe-head"><div><span class="globe-kicker">WORLD IN MOTION · '+y+'</span><h3>这一年，走过的世界</h3></div><button data-footprint-rules>提取规则</button></div><div class="globe-layout"><div class="globe-map-panel"><div class="globe-toolbar"><div class="globe-mode"><button data-globe-mode="sphere" aria-pressed="true">地球仪</button><button data-globe-mode="flat" aria-pressed="false">世界地图</button></div><div class="globe-zoom"><button data-globe-zoom="-1" aria-label="缩小地球">−</button><button data-globe-zoom="1" aria-label="放大地球">＋</button></div></div><div class="globe-stage"><canvas id="globeCanvas" aria-label="拖动旋转地球，显示旅行示意线路"></canvas></div><div class="globe-hint" id="globeHint">拖动旋转 · 点击城市 · 播放年度足迹</div></div><div class="globe-information"><div class="globe-stats"><div><strong>'+f.cityCount+'</strong><span>记录地点</span></div><div><strong>'+f.countryCount+'</strong><span>国家/地区</span></div><div><strong>'+f.stops.length+'</strong><span>行程节点</span></div></div><div class="globe-current" id="globeCurrent"></div><div class="globe-legend"><span><i></i>有交通记录的连接</span><span><i class="dashed"></i>'+(f.real?'只连接明确起终点':'仅知道前后地点')+'</span><span><i class="canceled-line"></i>计划取消 · 未到访</span><span class="globe-claim-legend"><i></i>中国主张的南海九段线（存在争议）</span></div>'+(f.canceled.length?cancelledMarkup(f):'')+'<div class="globe-source-note">连线及箭头仅示意记录中的出发与到达方向，并非实际飞行或 GPS 轨迹；既往已完成路线始终保留。停留时长未核实，不自动推算。</div></div></div><div class="globe-controls"><button id="globePlay" class="globe-play" aria-label="播放足迹">▶ 播放</button><label for="globeRange" class="sr">足迹时间轴</label><input id="globeRange" type="range" min="0" max="'+(f.stops.length-1)+'" step="1" value="0"><button data-globe-all>全览</button></div><div class="globe-dates"><span>'+globeEsc(f.stops[0].dateLabel||f.stops[0].date)+'</span><span id="globeDate"></span><span>'+globeEsc(f.stops.at(-1).dateLabel||f.stops.at(-1).date)+'</span></div><div id="globeStops" class="globe-stops">'+f.stops.map((s,i)=>'<button data-globe-index="'+i+'"><small>'+globeEsc(s.dateLabel||s.date.slice(5))+'</small><b>'+(s.kind==='mountain'?'△ ':'')+globeEsc(s.name)+'</b></button>').join('')+'</div><div class="globe-foot"><span>确定性流程：'+f.stops.length+' 个到访 · 去重 '+f.duplicates+' 条 · 排除 '+(f.rejectedCount??f.rejected.length)+' 条</span><div class="globe-foot-actions"><button data-footprint-review>查看排除记录</button><button data-footprint-export>导出足迹 JSON</button></div></div><p class="globe-attrib">地图：Natural Earth NE1_50M_SR_W 地形阴影、水深与土地覆盖；1:10m 海岸、国界、省级界线及河流（公共领域）。深色配色为改绘。九段线：<a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c" target="_blank" rel="noopener noreferrer">mapmakersami</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · 原地图数字化示意，非官方精确坐标或主权界线。</p></section>';
+ return '<div class="section-title"><h2>年度足迹</h2><span>可旋转地球仪 · '+(f.real?'已明确记录的到访':'虚构示例')+'</span></div><section class="footprint" aria-label="年度足迹地球仪"><div class="globe-head"><div><span class="globe-kicker">WORLD IN MOTION · '+y+'</span><h3>这一年，走过的世界</h3></div><button data-footprint-rules>提取规则</button></div><div class="globe-layout"><div class="globe-main"><div class="globe-map-panel"><div class="globe-toolbar"><div class="globe-mode"><button data-globe-mode="sphere" aria-pressed="true">地球仪</button><button data-globe-mode="flat" aria-pressed="false">世界地图</button></div><div class="globe-zoom"><button data-globe-zoom="-1" aria-label="缩小地球">−</button><button data-globe-zoom="1" aria-label="放大地球">＋</button></div></div><div class="globe-stage"><canvas id="globeCanvas" aria-label="拖动旋转地球，显示旅行示意线路"></canvas></div><div class="globe-hint" id="globeHint">拖动旋转 · 点击城市 · 播放年度足迹</div></div><div class="globe-controls"><button id="globePlay" class="globe-play" aria-label="播放足迹">▶ 播放</button><label for="globeRange" class="sr">足迹时间轴</label><input id="globeRange" type="range" min="0" max="'+(f.stops.length-1)+'" step="1" value="0"><button data-globe-all>全览</button></div><div class="globe-dates"><span>'+globeEsc(f.stops[0].dateLabel||f.stops[0].date)+'</span><span id="globeDate"></span><span>'+globeEsc(f.stops.at(-1).dateLabel||f.stops.at(-1).date)+'</span></div><div id="globeStops" class="globe-stops">'+f.stops.map((s,i)=>'<button data-globe-index="'+i+'"><small>'+globeEsc(s.dateLabel||s.date.slice(5))+'</small><b>'+(s.kind==='mountain'?'△ ':'')+globeEsc(s.name)+'</b></button>').join('')+'</div></div><div class="globe-information"><div class="globe-stats"><div><strong>'+f.cityCount+'</strong><span>记录地点</span></div><div><strong>'+f.countryCount+'</strong><span>国家/地区</span></div><div><strong>'+f.stops.length+'</strong><span>行程节点</span></div></div><div class="globe-current" id="globeCurrent"></div><div class="globe-legend"><span><i></i>有交通记录的连接</span><span><i class="dashed"></i>'+(f.real?'只连接明确起终点':'仅知道前后地点')+'</span><span><i class="canceled-line"></i>计划取消 · 未到访</span><span class="globe-claim-legend"><i></i>中国主张的南海九段线（存在争议）</span></div>'+(f.canceled.length?cancelledMarkup(f):'')+'<div class="globe-source-note">连线及箭头仅示意记录中的出发与到达方向，并非实际飞行或 GPS 轨迹；既往已完成路线始终保留。停留时长未核实，不自动推算。</div></div></div><div class="globe-foot"><span>确定性流程：'+f.stops.length+' 个到访 · 去重 '+f.duplicates+' 条 · 排除 '+(f.rejectedCount??f.rejected.length)+' 条</span><div class="globe-foot-actions"><button data-footprint-review>查看排除记录</button><button data-footprint-export>导出足迹 JSON</button></div></div><p class="globe-attrib">地图：Natural Earth NE1_50M_SR_W 地形阴影、水深与土地覆盖；1:10m 海岸、国界、省级界线及河流（公共领域）。深色配色为改绘。九段线：<a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c" target="_blank" rel="noopener noreferrer">mapmakersami</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · 原地图数字化示意，非官方精确坐标或主权界线。</p></section>';
 }
 function cancelledMarkup(f){return '<div class="cancelled-card"><div class="cancelled-head"><b>未实现的旅行计划 · '+f.canceled.length+' 项</b><button data-cancel-toggle aria-pressed="true">隐藏取消计划</button></div>'+f.canceled.map((p,i)=>'<div class="cancelled-row"><div><span class="cancel-cross">×</span> <b>'+globeEsc(p.from.name)+' → '+globeEsc(p.to.name)+'</b><small>'+globeEsc((transportName(p.transport||p.transportFromPrevious)?transportName(p.transport||p.transportFromPrevious)+' · ':'')+p.reason)+' · 未计入到访</small></div><div><button data-cancel-focus="'+i+'">地图定位</button><button data-cancel-evidence="'+i+'">取消原因</button></div></div>').join('')+'</div>'}
 function visibleCancel(s){if(s.cancelVisible===false)return [];let date=s.f.stops[s.index]?.date||'';return (s.f.canceled||[]).filter(p=>s.showAll||p.date<=date)}
@@ -335,39 +332,50 @@ function initGlobe(y){
  const pointer=e=>({x:e.clientX,y:e.clientY});
  canvas.addEventListener('pointerdown',e=>{stopPlayback();let p=pointer(e);s.anim=null;s.drag={...p,lat:s.lat,lon:s.lon,moved:false,touch:e.pointerType==='touch'};canvas.setPointerCapture(e.pointerId)});
  canvas.addEventListener('pointermove',e=>{if(!s.drag)return;let p=pointer(e),dx=p.x-s.drag.x,dy=p.y-s.drag.y;if(Math.abs(dx)+Math.abs(dy)>5)s.drag.moved=true;if(s.drag.moved&&s.mode!=='flat'&&(!s.drag.touch||Math.abs(dx)>=Math.abs(dy))){s.lon=s.drag.lon-dx*.37/s.zoom;s.lat=clamp(s.drag.lat+dy*.37/s.zoom,-78,78);drawGlobe(s)}});
- canvas.addEventListener('pointerup',e=>{if(!s.drag)return;let moved=s.drag.moved;s.drag=null;if(moved){drawGlobe(s);return;}let rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top,hit=s.markers.find(m=>Math.hypot(m.x-x,m.y-y)<17);let cancelled=s.cancelMarkers?.find(m=>Math.hypot(m.x-x,m.y-y)<13);if(cancelled&&(!hit||Math.hypot(cancelled.x-x,cancelled.y-y)<Math.hypot(hit.x-x,hit.y-y))){showCancelEvidence(cancelled.plan);return}if(hit)setGlobeIndex(hit.index,true,s.showAll)});
+ canvas.addEventListener('pointerup',e=>{if(!s.drag)return;let moved=s.drag.moved;s.drag=null;if(moved){drawGlobe(s);return;}let rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;const nearest=(markers,radius)=>{let hit=null;for(const m of markers||[]){const distance=Math.hypot(m.x-x,m.y-y);if(distance<radius){hit=m;radius=distance}}return hit};let hit=nearest(s.markers,17),cancelled=nearest(s.cancelMarkers,13);if(cancelled&&(!hit||Math.hypot(cancelled.x-x,cancelled.y-y)<Math.hypot(hit.x-x,hit.y-y))){showCancelEvidence(cancelled.plan);return}if(hit)setGlobeIndex(hit.index,true,s.showAll)});
  canvas.addEventListener('pointercancel',()=>{s.drag=null;drawGlobe(s);});
  canvas.addEventListener('wheel',e=>{if(!e.ctrlKey||s.mode==='flat')return;e.preventDefault();stopPlayback();s.anim=null;s.zoom=clamp(s.zoom*(e.deltaY<0?1.15:1/1.15),.76,GLOBE_MAX_ZOOM);drawGlobe(s)},{passive:false});
  el('globeRange').addEventListener('input',e=>{stopPlayback();setGlobeIndex(Number(e.target.value),true)});
- el('globePlay').addEventListener('click',()=>{if(s.play)pausePlayback();else startPlayback()});
+ const playButton=el('globePlay');let pointerPaused=false;
+ // Pause on press, rather than waiting for the touch-generated click on release.
+ // A keyboard/assistive click still toggles normally.
+ playButton.addEventListener('pointerdown',e=>{pointerPaused=false;if(e.isPrimary&&e.button===0&&s.play){pointerPaused=true;pausePlayback()}});
+ playButton.addEventListener('pointercancel',()=>{pointerPaused=false});
+ playButton.addEventListener('click',e=>{if(pointerPaused&&e.detail!==0){pointerPaused=false;return}pointerPaused=false;if(s.play)pausePlayback();else startPlayback()});
  updateGlobeUI(s);requestGlobeFrame();
 }
 function requestGlobeFrame(){cancelAnimationFrame(globeRenderFrame);globeRenderFrame=requestAnimationFrame(globeAnimate)}
 function globeAnimate(t){
  let s=footprintState;if(!s)return;let moving=false;
  if(s.play){
-  moving=stepGlobePlayer(s,t);
+  const player=s.player,first=player.renderAt==null,elapsed=first?0:Math.max(0,t-player.renderAt);
+  // A logical playback tick is committed only with a visual frame. Long
+  // main-thread stalls must slow the animation, never jump along the route.
+  if(!first&&!s.forceFrame&&elapsed<45){requestGlobeFrame();return}
+  player.renderAt=t;player.clock+=Math.min(elapsed,90);
+  moving=stepGlobePlayer(s,player.clock);
   // Reduced-motion playback jumps through zero-motion phases in one visual tick.
   // Never skip the hold phase showing each recorded location.
   let cap=12,p=s.player?.phases[s.player.step];
-  while(s.play&&reducedGlobe()&&p&&p.ms<=1&&cap-->0){moving=stepGlobePlayer(s,s.player.started+p.ms);p=s.player?.phases[s.player.step];}
- }
- else if(s.anim){let a=s.anim,p=clamp((t-a.t)/a.ms,0,1),q=p*p*(3-2*p),loc=globeLatLon(globeCameraMix(v3(a.lat0,a.lon0),v3(a.lat1,a.lon1),q));s.lon=loc.lon;s.lat=loc.lat;s.zoom=Math.exp(Math.log(a.zoom0)+(Math.log(a.zoom1)-Math.log(a.zoom0))*q);if(p>=1)s.anim=null;else moving=true;}
- const hold=s.play&&['hold','overviewHold'].includes(s.cameraPhase),step=s.player?.step;
- const force=s.forceFrame||!s.play&&!moving&&!s.anim||s.lastDrawStep!==step;
- if(force||!hold&&(!s.lastDraw||t-s.lastDraw>45)){
-  s.forceFrame=false;drawGlobe(s);s.lastDraw=t;s.lastDrawStep=step;
+  while(s.play&&reducedGlobe()&&p&&p.ms<=1&&cap-->0){player.clock=player.started+p.ms;moving=stepGlobePlayer(s,player.clock);p=s.player?.phases[s.player.step];}
+  const hold=s.play&&['hold','overviewHold'].includes(s.cameraPhase),step=s.player?.step;
+  if(first||s.forceFrame||!hold||s.lastDrawStep!==step){
+   s.forceFrame=false;drawGlobe(s);s.lastDraw=t;s.lastDrawStep=step;
+  }
+ }else{
+  if(s.anim){let a=s.anim,p=clamp((t-a.t)/a.ms,0,1),q=p*p*(3-2*p),loc=globeLatLon(globeCameraMix(v3(a.lat0,a.lon0),v3(a.lat1,a.lon1),q));s.lon=loc.lon;s.lat=loc.lat;s.zoom=Math.exp(Math.log(a.zoom0)+(Math.log(a.zoom1)-Math.log(a.zoom0))*q);if(p>=1)s.anim=null;else moving=true;}
+  if(s.forceFrame||!moving&&!s.anim||!s.lastDraw||t-s.lastDraw>45){s.forceFrame=false;drawGlobe(s);s.lastDraw=t;s.lastDrawStep=s.player?.step;}
  }
  if(s.play||moving||s.anim)requestGlobeFrame();
 }
 function globePlayLabel(s){let b=el('globePlay');if(b){b.textContent=s.play?'Ⅱ 暂停':'▶ 播放';b.setAttribute('aria-label',s.play?'暂停足迹':'播放足迹')}}
-function pausePlayback(){let s=footprintState;if(!s?.play)return;s.play=false;if(s.player)s.player.pausedAt=performance.now();globePlayLabel(s);const leg=currentLeg(s);el('globeHint').textContent=leg?'已暂停 · '+(transportName(leg.mode)||'交通方式未记录')+' · '+leg.from.name+' → '+leg.to.name:'已暂停 · 继续播放将从此处开始';requestGlobeFrame()}
-function stopPlayback(){let s=footprintState;if(!s)return;s.play=false;s.player=null;s.cameraChapter=null;s.cameraPhase=null;s.flightPoint=null;s.revealAt=0;s.routeProgress=1;s.anim=null;globePlayLabel(s);const hint=el('globeHint');if(hint)hint.textContent=s.mode==='flat'?'全球一次展示 · 点击城市查看记录':'拖动旋转 · 点击城市 · 播放年度足迹'}
+function pausePlayback(){let s=footprintState;if(!s?.play)return;s.play=false;if(s.player){s.player.pausedAt=performance.now();s.player.renderAt=null;}cancelAnimationFrame(globeRenderFrame);globePlayLabel(s);const leg=currentLeg(s);el('globeHint').textContent=leg?'已暂停 · '+(transportName(leg.mode)||'交通方式未记录')+' · '+leg.from.name+' → '+leg.to.name :'已暂停 · 继续播放将从此处开始'}
+function stopPlayback(){let s=footprintState;if(!s)return;const wasFlying=Boolean(currentLeg(s));s.play=false;s.player=null;s.cameraChapter=null;s.cameraPhase=null;s.flightPoint=null;s.revealAt=0;s.routeProgress=1;s.anim=null;globePlayLabel(s);const hint=el('globeHint');if(hint)hint.textContent=s.mode==='flat'?'全球一次展示 · 点击城市查看记录':'拖动旋转 · 点击城市 · 播放年度足迹';if(wasFlying&&el('globeCurrent'))updateGlobeUI(s)}
 function startPlayback(){
  let s=footprintState;if(!s)return;const now=performance.now();s.anim=null;
- if(s.player?.pausedAt){s.player.started+=now-s.player.pausedAt;s.player.pausedAt=null;s.play=true;globePlayLabel(s);globeStatus(s,s.player.phases[s.player.step]);requestGlobeFrame();return}
+ if(s.player?.pausedAt){s.player.pausedAt=null;s.player.renderAt=null;s.play=true;globePlayLabel(s);globeStatus(s,s.player.phases[s.player.step]);requestGlobeFrame();return}
  if(s.showAll||s.index>=s.f.stops.length-1)s.index=0;
- globeSetMode(s,'sphere');s.showAll=false;s.play=true;s.player={phases:globePlaybackPlan(s,s.index),step:0,started:now};globePlayLabel(s);enterGlobePhase(s,now);requestGlobeFrame()
+ globeSetMode(s,'sphere');s.showAll=false;s.play=true;s.player={phases:globePlaybackPlan(s,s.index),step:0,started:now,clock:now,renderAt:null};globePlayLabel(s);enterGlobePhase(s,now);requestGlobeFrame()
 }
 function setGlobeIndex(i,recenter,preserveAll=false){
  let s=footprintState;if(!s)return;s.index=clamp(i,0,s.f.stops.length-1);s.routeProgress=1;s.showAll=Boolean(preserveAll);
@@ -415,26 +423,24 @@ function drawGeography(s,ctx,project,R,flat=false){
   }ctx.stroke();
  };
  // Keep regional linework light and geographically grounded.
- const moving=mapMoving(s);
- if(!flat&&!moving&&zoom>=3)draw(TERRAIN_RIVER_LINES,'#5da7b49c',.85,zoom>=12?0:.05);
- draw(TERRAIN_COUNTRY_LINES,'#dfd9bb88',flat?.5:.8,moving?.55:zoom<2?.25:zoom<4?.06:0);
- if(!flat&&!moving&&zoom>=3)draw(TERRAIN_PROVINCE_LINES,'#cccfba65',.65,zoom<8?.06:0);
+ if(!flat&&zoom>=3)draw(TERRAIN_RIVER_LINES,'#5da7b49c',.85,zoom>=12?0:.05);
+ draw(TERRAIN_COUNTRY_LINES,'#dfd9bb88',flat?.5:.8,zoom<2?.25:zoom<4?.06:0);
+ if(!flat&&zoom>=3)draw(TERRAIN_PROVINCE_LINES,'#cccfba65',.65,zoom<8?.06:0);
  // Published nine separate claim dashes, not a sovereign boundary or journey.
  ctx.strokeStyle='#d68b82c9';ctx.lineWidth=flat?1.15:1.55;ctx.setLineDash([]);ctx.beginPath();
  for(const path of TERRAIN_CLAIM_LINES){let prior=null;for(const [lon,lat] of path){const p=project(v3(lat,lon));if(p[2]<0){prior=null;continue}if(prior&&(!flat||Math.abs(p[0]-prior[0])<W*.48))ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prior=p;}}
  ctx.stroke();
 }
-function drawTransportGlyph(ctx,mode,x,y,angle){
+function drawTransportGlyph(ctx,mode,x,y){
  ctx.save();ctx.translate(x,y);
  ctx.shadowColor='#cce8b3';ctx.shadowBlur=8;ctx.fillStyle='#153947';ctx.strokeStyle='#e7ebba';ctx.lineWidth=1.15;
- ctx.beginPath();ctx.arc(0,0,17,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.shadowBlur=0;ctx.rotate(angle);
+ ctx.beginPath();ctx.arc(0,0,17,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.shadowBlur=0;
  ctx.lineWidth=1;ctx.lineJoin='round';ctx.lineCap='round';ctx.fillStyle='#f9edc3';ctx.strokeStyle='#f9edc3';
  function polygon(points){ctx.beginPath();points.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));ctx.closePath();ctx.fill();}
  function windowBar(a,b,w,h){ctx.fillStyle='#265562';ctx.fillRect(a,b,w,h);ctx.fillStyle='#f9edc3';}
  if(mode==='plane'){
-  polygon([[14,0],[7,-2],[2,-3],[-4,-13],[-7,-13],[-4,-3],[-10,-2],[-13,-6],[-15,-6],[-13,0],[-15,6],[-13,6],[-10,2],[-4,3],[-7,13],[-4,13],[2,3],[7,2]]);
+  polygon([[0,-14],[-2,-7],[-3,-2],[-13,4],[-13,7],[-3,4],[-2,10],[-6,13],[-6,15],[0,13],[6,15],[6,13],[2,10],[3,4],[13,7],[13,4],[3,-2],[2,-7]]);
  }else if(mode==='ferry'){
-  // Hull, upper deck and wave are leg-direction oriented.
   polygon([[-13,-2],[13,-2],[10,5],[-10,5]]);
   ctx.fillRect(-8,-8,14,6);ctx.fillRect(-2,-11,5,3);windowBar(-6,-7,4,3);windowBar(0,-7,4,3);
   ctx.strokeStyle='#9cd6cb';for(let j of [-7,3]){ctx.beginPath();ctx.moveTo(j,8);ctx.quadraticCurveTo(j+3,10,j+6,8);ctx.stroke();}
@@ -453,8 +459,8 @@ function drawTransportGlyph(ctx,mode,x,y,angle){
 function drawMovingTransport(s,ctx,project){
  const leg=currentLeg(s);if(!leg||!s.flightPoint)return;
  const q=clamp(s.routeProgress??0,0,1),av=globePoint(leg.from),bv=globePoint(leg.to);
- const p=routePoint(project,av,bv,q),prior=routePoint(project,av,bv,Math.max(0,q-.008)),next=routePoint(project,av,bv,Math.min(1,q+.008)),dx=next[0]-prior[0],dy=next[1]-prior[1];
- if(p[2]>.01&&p[0]>=0&&p[0]<=s.width&&p[1]>=0&&p[1]<=s.height)drawTransportGlyph(ctx,leg.mode,p[0],p[1],Math.atan2(dy,dx));
+ const p=routePoint(project,av,bv,q);
+ if(p[2]>.01&&p[0]>=0&&p[0]<=s.width&&p[1]>=0&&p[1]<=s.height)drawTransportGlyph(ctx,leg.mode,p[0],p[1]);
 }
 function drawGlobe(s){
  if(s.mode==='flat'){drawFlatGlobe(s);return;}
