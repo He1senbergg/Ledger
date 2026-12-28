@@ -848,3 +848,87 @@ dialog:modal{overscroll-behavior:contain}
 @media(prefers-color-scheme:dark){#fxHistoryChart svg text{fill:var(--muted)}#fxHistoryChart svg line[stroke="#e6ddda"]{stroke:var(--line)}}
 :root[data-theme="dark"] #fxHistoryChart svg text{fill:var(--muted)}
 :root[data-theme="dark"] #fxHistoryChart svg line[stroke="#e6ddda"]{stroke:var(--line)}
+
+/* Shared detail pagination, matching the investment history controls. */
+.detail-pager{align-items:center;margin:14px 0;--detail-pager-height:42px;width:100%}
+.detail-pager[hidden]{display:none!important}
+.detail-pager>:is(button,select){box-sizing:border-box;height:var(--detail-pager-height);min-height:var(--detail-pager-height);padding-block:0;margin:0;min-width:0}
+.detail-pager-label{text-align:center;align-self:center;white-space:nowrap;min-width:0}
+#fxAllocationOverview,#overviewMonthList{scroll-margin-block-start:118px}
+#fxAllocationOverview .fx-allocation-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px;align-items:end}
+#fxAllocationOverview .fx-allocation-filters>label{margin:0;min-width:0;grid-column:auto}
+#fxAllocationOverview .fx-allocation-filters :is(input,button){min-width:0;height:42px;min-height:42px;box-sizing:border-box;margin:0}
+#fxAllocationOverview .fx-allocation-filters input{width:100%}
+#fxAllocationOverview .fx-allocation-filters button{justify-self:start;white-space:nowrap;padding-inline:12px;max-width:100%}
+#fxAllocationRows .fx-allocation-record{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);gap:3px 10px;align-items:start;max-width:100%;padding:12px 14px}
+#fxAllocationRows .fx-allocation-record>strong{grid-column:2;grid-row:1;justify-self:end;text-align:right;max-width:100%;overflow-wrap:anywhere}
+#fxAllocationRows .fx-allocation-record>.investment-event-meta{grid-column:1/-1;min-width:0;overflow-wrap:anywhere;line-height:1.55}
+#fxAllocationRows .fx-allocation-detail{grid-column:1/-1;display:grid;gap:2px;min-width:0;line-height:1.55;overflow-wrap:anywhere;font-weight:400}
+.fx-allocation-warning{color:#bc3a38;font-weight:650}
+@media (min-width:800px){#fxAllocationOverview .fx-allocation-filters{grid-template-columns:minmax(120px,1fr) minmax(120px,1fr) minmax(140px,2fr) max-content;gap:12px}}
+@media (max-width:420px){.detail-pager{--detail-pager-height:38px;gap:6px}.detail-pager>:is(button,select){padding-inline:8px}.detail-pager select{min-width:0}#fxAllocationRows .fx-allocation-record{padding:10px 10px;gap:3px 8px}}
+
+/* Give every currency its own investment-style card. The disclosure header
+   stays at the panel's left edge; the cards, rather than a second enclosing
+   border, establish the grouping. Each card keeps its natural block height. */
+#statsCurrencyBreakdown{padding:0;border:0}
+.overview-currency-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));align-items:start;gap:16px;margin-top:16px;min-width:0}
+.overview-currency-cards>.overview-currency-card{min-width:0;background:#fff;margin:0;padding:20px;box-sizing:border-box}
+.overview-currency-card [data-currency-gesture]{min-width:0}
+.overview-currency-card .currency-donut-region{max-width:640px;width:100%;margin-inline:auto}
+.overview-currency-card .category-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 24px}
+.overview-currency-card .category-stat-head>.category-amount{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.overview-currency-card .tag-stat-total>strong{max-width:100%;overflow-wrap:anywhere}
+.overview-currency-card>p:last-child{margin-bottom:0}
+.overview-currency-cards.currency-carousel-capable [data-currency-gesture]{touch-action:manipulation;cursor:pointer}
+.overview-currency-cards.currency-carousel-capable [data-currency-gesture]:focus-visible{outline:2px solid var(--primary-color);outline-offset:3px;border-radius:4px}
+/* The viewport is cropped to the active card's measured height, not to the
+   longest card. Only the chart region owns horizontal pointer gestures. */
+.overview-currency-cards.currency-carousel{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:100%;grid-template-rows:auto;gap:0;align-items:start;overflow:clip}
+.overview-currency-cards.currency-carousel [data-currency-gesture]{touch-action:pan-y pinch-zoom}
+.currency-carousel>.overview-currency-card{transform:translateX(calc(-100% * var(--currency-page,0) + var(--currency-drag,0px)));transition:transform 180ms ease-out}
+.currency-carousel.currency-dragging>.overview-currency-card{transition:none}
+.currency-carousel.currency-dragging [data-currency-gesture]{user-select:none}
+@media(max-width:360px){.overview-currency-cards>.overview-currency-card{padding:14px}}
+@media(prefers-reduced-motion:reduce){.currency-carousel>.overview-currency-card{transition:none}}
+@media(prefers-color-scheme:dark){.overview-currency-cards>.overview-currency-card{background:var(--night-panel);color:var(--night-text);border-color:var(--line)}}
+
+/* Expandable, bounded detail regions keep their original content and controls. */
+.ledger-region-heading{position:relative;min-block-size:40px;padding-inline-end:46px}
+.ledger-region-heading:not(summary){align-content:center}
+summary.ledger-region-heading{padding-block-end:6px;align-content:center}
+.ledger-region-icon{display:inline-grid;place-items:center;inline-size:38px;block-size:34px;padding:0;margin:0;border-radius:9px;flex:none;color:var(--muted);background:transparent;box-shadow:none}
+.ledger-region-icon svg{inline-size:20px;block-size:20px;pointer-events:none}
+.ledger-region-heading>.ledger-region-icon{position:absolute;inset-inline-end:0;inset-block-start:50%;transform:translateY(-50%)}
+.ledger-region-icon:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.ledger-detail-scroll{box-sizing:border-box;min-inline-size:0}
+#tagMonths.ledger-detail-scroll{border:1px solid #cbb8b0;border-radius:12px;padding-inline:10px;max-block-size:min(420px,58vh);overflow:auto;margin-block-start:8px}
+#tagMonths.ledger-detail-scroll:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}
+@media(prefers-color-scheme:dark){#tagMonths.ledger-detail-scroll{border-color:var(--line)}}
+
+/* The currency chart's pointer gestures are not text selection or keyboard
+   navigation. Suppress mobile WebView tap flash and rapid-tap selection only
+   when the narrow carousel surface is enabled; category buttons are separate. */
+.overview-currency-cards.currency-carousel-capable [data-currency-gesture],
+.overview-currency-cards.currency-carousel-capable [data-currency-gesture] *{
+ -webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+.overview-currency-cards.currency-carousel-capable [data-currency-gesture]:focus:not(:focus-visible),
+.currency-pointer-input .overview-currency-cards.currency-carousel-capable [data-currency-gesture]:focus{
+ outline:none;
+}
+
+/* Expanded detail is a normal, document-scrolling reading page. This is deliberately
+   neither a dialog nor an overlay: phone scrolling screenshots can capture all rows. */
+html.ledger-region-reading body>main,html.ledger-region-reading body>#sidebar{display:none!important}
+.ledger-region-page[hidden]{display:none}
+.ledger-region-page{display:block;width:min(1080px,100%);margin-inline:auto;padding:20px 24px 32px;min-width:0;min-height:100dvh;background:Canvas}
+.ledger-region-page-heading{display:flex;position:static;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap;margin:0 0 14px;padding-block:0 8px}
+.ledger-region-page-heading h2{margin:0;min-inline-size:0;overflow-wrap:anywhere;line-height:1.3}
+.ledger-region-page>.ledger-region-expanded,.ledger-region-page>#tagMonths.ledger-region-expanded,.ledger-region-page>#projectItems.ledger-region-expanded[role="region"]{display:block;position:static;flex:none;height:auto;block-size:auto;min-block-size:0;max-block-size:none;overflow:visible;overscroll-behavior:auto;margin-block:0;border-color:var(--line)}
+/* Horizontal overflow for a financial table is independent of page scrolling. */
+.ledger-region-page .table-wrap{max-block-size:none;height:auto;overflow-x:auto;overflow-y:visible}
+@media(max-width:760px){.ledger-region-page{padding:16px 12px 24px}}
+@media(prefers-color-scheme:dark){.ledger-region-page{background:var(--night-panel)}}
+/* No enclosing scroll box in reading mode; all rows participate in the page. */
+.ledger-region-page>#tagMonths.ledger-region-expanded,.ledger-region-page>#projectItems.ledger-region-expanded[role="region"]{border:0;border-radius:0;padding-inline:0}

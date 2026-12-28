@@ -1,7 +1,7 @@
 import {isRefundInflow,refundTargetIds,refundEquivalentOf,refundCandidates,refundLinks,refundOverviewRecords,validateRefundChange,compareLedgerRows} from './refunds.mjs';
 import {backupLabel,readBackupLabel} from './backup-config.mjs';
 import {publishNAV,NAV,sha as validNavSha} from './nav-direct.mjs';
-import {createOverviewV6} from './overview-v6.mjs';
+import {createOverviewV6,overviewPage,filterFxAllocationRows} from './overview-v6.mjs';
 import {profitScale,amountTextChunks} from './investment-ui.mjs';
 import {formatAmountAxis,formatMoney as money} from './chart-metrics.mjs';
 import {overviewFxRecords,overviewFxReference,refreshOverviewFx,historicalBalanceRates,readFxArchive,installFxArchive,activeFxArchive,newestFxArchive,needsDailyFx,shouldRequestFx,archiveRate,fxPurchaseLots,fxPurchaseAllocations,validateFxPurchaseChange,fxPurchaseTargetIds,fxPurchaseLaterAllowed} from './overview-fx.mjs';
@@ -17,7 +17,7 @@ import {createFinanceUI,maxFittingMetricFont} from './finance-ui.mjs';
 import {providentEntries,splitStockBalances,kindLabel,accountOfAsset,isInvestment,isValuation,normalizeTags,inferTags,tagsOf} from './finance.mjs';
 import {balanceHistory} from './history.mjs';
 function kindColor(kind){kind=kind.replaceAll('投资','理财');return ({'收入':'kind-income','其它':'kind-income','支出':'kind-expense','-':'kind-transfer','理财支出':'kind-investment','国债支出':'kind-investment','理财余额':'kind-balance','国债余额':'kind-balance'})[kind]||'kind-legacy';}
-import {createProjectsUI,mergeProjectMeta} from './projects.mjs';
+import {createProjectsUI,mergeProjectMeta,mountRegionFullscreen} from './projects.mjs';
 import {convertedBalance} from "./fx.mjs";
 import {KINDS,ACCOUNTS,validateLedger,mergePending,visibleRecords,totals,accountBalances,currencyBalances,csv,queueRecord,queueRecordBatch,acknowledge} from './core.mjs';
 const $=id=>document.getElementById(id), REPO='He1senbergg/FinanceLedger-Data', PATH='账本软件/账本数据/账本.json';
@@ -130,7 +130,7 @@ function renderOverview(){
  financeUI.statistics(statRecords,meta,fx);
  const info=$('overviewFxArchiveStatus');if(info)info.textContent=fxArchiveLabel()+' · 归档参考 '+fx.referenceCounts.archive+' 笔，公开备选参考 '+fx.referenceCounts.fallback+' 笔';
  overviewV6??=createOverviewV6({$,money,escape,table});
- const summary=$('fxAllocationOverview');summary.hidden=!allCurrency||!fx.fxPurchaseLinks.size;const allocations=$('fxAllocationRows');allocations.replaceChildren();if(!summary.hidden){for(const [id,x] of fx.fxPurchaseLinks){const r=records.find(r=>r.id===id);if(!r)continue;const y=fx.records.find(z=>z.id===id)?._overviewOriginal;const item=document.createElement('li'),b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=r.date+' · '+(r.category||r.description||'支出');b.onclick=()=>openEditor(id);item.append(b,document.createTextNode(' '+x.allocations.map(a=>a.date+' '+money(a.foreign/100,r.currency)+' → '+money(a.cny/100)).join('；')+(x.unallocated?'；未分配 '+money(x.unallocated/100,r.currency)+'（普通汇率规则）':'')+(x.invalidIds.length?'；关联已失效，请核对':'')+(y?'；综合 1 '+r.currency+' ≈ '+y.rate.toFixed(5)+' CNY':'')));allocations.append(item);}}
+ renderFxAllocationOverview(records,fx,allCurrency);
  const notice=$('overviewFxIssues');
  notice.hidden=!allCurrency||!fx.missing.length;
  const list=$('overviewFxMissing');list.replaceChildren();
@@ -139,6 +139,45 @@ function renderOverview(){
  overviewToLatest=false;
  if(allCurrency)void refreshHistoryRates();
 }
+
+// Keep this independent of the upper tag/date statistics, like investment history.
+let fxAllocationSource=null,fxAllocationIndex=[],fxAllocationPageNumber=1,fxAllocationTimer=null;
+function renderFxAllocationOverview(records,fx,allCurrency){
+ const summary=$('fxAllocationOverview');summary.hidden=!allCurrency||!fx.fxPurchaseLinks.size;
+ if(fxAllocationSource!==fx){
+  fxAllocationSource=fx;const byId=new Map(records.map(r=>[r.id,r])),converted=new Map(fx.records.map(r=>[r.id,r._overviewOriginal]));
+  fxAllocationIndex=[...fx.fxPurchaseLinks].map(([id,link])=>{const record=byId.get(id);if(!record)return null;const original=converted.get(id),allocationText=link.allocations.map(a=>a.date+' · '+money(a.foreign/100,record.currency)+' → '+money(a.cny/100));
+   const search=[record.date,record.category,record.description,record.account,record.currency,record.amount,money(record.amount,record.currency),money(link.cny/100),...allocationText,...link.allocations.map(a=>a.foreign/100),link.unallocated?'未分配':'',link.invalidIds.length?'关联失效':''].join(' ');
+   return {record,link,original,allocationText,search};}).filter(Boolean).sort((a,b)=>compareLedgerRows(a.record,b.record));
+ }
+ renderFxAllocationPage();
+}
+function renderFxAllocationPage(){
+ const summary=$('fxAllocationOverview');if(summary.hidden||!summary.open)return;
+ const filtered=filterFxAllocationRows(fxAllocationIndex,{from:$('fxAllocationFrom').value,to:$('fxAllocationTo').value,search:$('fxAllocationSearch').value});
+ const page=overviewPage(filtered||[],fxAllocationPageNumber,100);fxAllocationPageNumber=page.page;
+ $('fxAllocationCount').textContent=filtered?`共 ${page.total.toLocaleString()} 笔 · ${page.total?`第 ${page.offset+1}—${page.offset+page.rows.length} 笔 · `:''}每页100笔`:'开始日期不能晚于结束日期。';
+ for(const id of ['fxAllocationPrev','fxAllocationPrevBottom'])$(id).disabled=page.page<=1;
+ for(const id of ['fxAllocationNext','fxAllocationNextBottom'])$(id).disabled=page.page>=page.pages;
+ const picker=$('fxAllocationPage');picker.disabled=!page.total;if(picker.options.length!==page.pages)picker.innerHTML=Array.from({length:page.pages},(_,i)=>`<option value="${i+1}">第 ${i+1} / ${page.pages} 页</option>`).join('');picker.value=String(page.page);$('fxAllocationPageBottom').textContent=`第 ${page.page} / ${page.pages} 页`;
+ $('fxAllocationRows').innerHTML=!filtered?'<p class="notice">请调整日期区间。</p>':page.rows.map(({record:r,link:x,original:y,allocationText})=>{
+  const converted=Number.isFinite(y?.rate)?money(Math.round(r.amount*y.rate*100)/100):money(x.cny/100);
+  const details=[...allocationText.map(text=>`<span>${escape(text)}</span>`),x.unallocated?`<span>未分配 ${escape(money(x.unallocated/100,r.currency))}（普通汇率规则）</span>`:'',x.invalidIds.length?'<span class="fx-allocation-warning">关联已失效，请核对</span>':'',Number.isFinite(y?.rate)?`<span>综合 1 ${escape(r.currency)} ≈ ${y.rate.toFixed(5)} CNY</span>`:'<span>仅显示已分配购汇成本</span>'].filter(Boolean).join('');
+  return `<button type="button" class="investment-event secondary fx-allocation-record" data-fx-allocation-id="${escape(r.id)}"><span class="investment-event-title">${escape(r.date)} · ${escape(r.category||r.description||'支出')}</span><strong>${escape(converted)}</strong><small class="investment-event-meta">${escape([r.description,r.account,r.currency,money(r.amount,r.currency)].filter(Boolean).join(' · '))}</small><small class="fx-allocation-detail">${details}</small></button>`;
+ }).join('')||'<p class="empty">没有匹配的购汇关联记录。可调整日期或清空搜索。</p>';
+}
+function resetFxAllocationPage(){clearTimeout(fxAllocationTimer);fxAllocationPageNumber=1;renderFxAllocationPage();}
+function turnFxAllocationPage(page){clearTimeout(fxAllocationTimer);fxAllocationPageNumber=page;renderFxAllocationPage();$('fxAllocationOverview').scrollIntoView({block:'start',behavior:'auto'});}
+$('fxAllocationOverview').addEventListener('toggle',renderFxAllocationPage);
+for(const id of ['fxAllocationFrom','fxAllocationTo'])$(id).onchange=resetFxAllocationPage;
+$('fxAllocationSearch').oninput=()=>{clearTimeout(fxAllocationTimer);fxAllocationTimer=setTimeout(resetFxAllocationPage,150);};
+$('fxAllocationSearch').onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();resetFxAllocationPage();}};
+$('fxAllocationReset').onclick=()=>{$('fxAllocationFrom').value=$('fxAllocationTo').value=$('fxAllocationSearch').value='';resetFxAllocationPage();};
+for(const id of ['fxAllocationPrev','fxAllocationPrevBottom'])$(id).onclick=()=>turnFxAllocationPage(fxAllocationPageNumber-1);
+for(const id of ['fxAllocationNext','fxAllocationNextBottom'])$(id).onclick=()=>turnFxAllocationPage(fxAllocationPageNumber+1);
+$('fxAllocationPage').onchange=()=>turnFxAllocationPage(Number($('fxAllocationPage').value));
+$('fxAllocationRows').onclick=ev=>{const b=ev.target.closest('[data-fx-allocation-id]');if(b)openEditor(b.dataset.fxAllocationId);};
+mountRegionFullscreen({heading:$('tagMonths').previousElementSibling,content:$('tagMonths'),title:'区间内各月收支'});
 
 $('overviewFxRetry').onclick=async()=>{const b=$('overviewFxRetry');b.disabled=true;try{const changed=await refreshHistoryRates(true);overviewFxCache=null;renderOverview();if(!changed)toast('未取得新的汇率归档，可稍后重试。');}finally{b.disabled=false;}};
 let fxArchiveToken=null,fxArchiveRequest=null,fxArchiveChecked=0,fxArchiveCheckedDay='',fxArchiveCheckedPhase='',fxArchiveCached=false,fxArchiveError='';

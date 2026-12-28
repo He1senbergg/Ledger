@@ -50,6 +50,20 @@ export function rangeOverview(data,from,to) {
  return data.filter(p=>(!from||p.key>=from)&&(!to||p.key<=to));
 }
 
+// All detail pagers share the same bounds; empty and invalid queries never
+// retain a page beyond the current filtered result.
+export function overviewPage(rows,page=1,size=12){
+ size=Math.max(1,Math.floor(Number(size)||12));const total=rows.length,pages=Math.max(1,Math.ceil(total/size));
+ page=Math.min(pages,Math.max(1,Math.floor(Number(page)||1)));const offset=(page-1)*size;
+ return {rows:rows.slice(offset,offset+size),page,pages,offset,total,size};
+}
+const normalizeFxQuery=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/(?<=\d)[,，](?=\d)/g,'');
+export function filterFxAllocationRows(rows,{from='',to='',search=''}={}){
+ if(from&&to&&from>to)return null;
+ const terms=normalizeFxQuery(search).trim().split(/\s+/).filter(Boolean);
+ return rows.filter(x=>(!from||x.record.date>=from)&&(!to||x.record.date<=to)&&terms.every(term=>normalizeFxQuery(x.search).includes(term)));
+}
+
 const titleCase = type=>type==='income'?'Income':'Investment';
 const config = {
  income:{chart:'chart',scroll:'incomeChartScroll',detail:'chartDetail',label:'每月收支',mode:'line',baseSeries:[
@@ -112,7 +126,7 @@ export function createOverviewV6({$,money,escape,table}){
  const prefix=type=>'month'+titleCase(type);
  const states = Object.keys(config).reduce((o,type)=>(o[type]={selection:{},unitState:{},points:[],unit:'month',mode:config[type].mode,spacing:55,positions:[]},o),{});
  let current={records:[],currency:'CNY',allCurrency:false};
- let monthData=[];
+ let monthData=[],monthPage=1,monthCurrency=null;
  function createControls(type){
   const id=prefix(type), c=config[type];
   if(!$(id+'Mode')){
@@ -144,24 +158,36 @@ export function createOverviewV6({$,money,escape,table}){
    d.className='finance-disclosure';d.id='overviewMonthList';
    d.innerHTML='<summary>每月收支明细</summary><div class="lab-overview-month-range"><label>起始月（含）<input id="overviewMonthsFrom" type="month"></label><label>结束月（含）<input id="overviewMonthsTo" type="month"></label><button type="button" id="overviewMonthsReset" class="secondary">全部月份</button></div><p class="muted small" id="overviewMonthsStatus" role="status"></p>';
    original.before(d);d.append(original);
+   const top=document.createElement('div');top.className='investment-event-pagination detail-pager';top.id='overviewMonthPager';top.innerHTML='<button type="button" id="overviewMonthPrev" class="secondary">上一页</button><select id="overviewMonthPage" aria-label="每月收支明细页码"></select><button type="button" id="overviewMonthNext" class="secondary">下一页</button>';original.before(top);
+   const bottom=document.createElement('div');bottom.className='investment-event-pagination detail-pager';bottom.id='overviewMonthPagerBottom';bottom.innerHTML='<button type="button" id="overviewMonthPrevBottom" class="secondary">上一页</button><span class="detail-pager-label" id="overviewMonthPageBottom"></span><button type="button" id="overviewMonthNextBottom" class="secondary">下一页</button>';original.after(bottom);
   }
   $('overviewMonthList').addEventListener('toggle',renderTable);
-  for(const input of ['overviewMonthsFrom','overviewMonthsTo'])$(input).addEventListener('change',renderTable);
+  const reset=()=>{monthPage=1;renderTable();};
+  for(const input of ['overviewMonthsFrom','overviewMonthsTo'])$(input).addEventListener('change',reset);
   $('overviewMonthsReset').addEventListener('click',()=>{
-   $('overviewMonthsFrom').value='';$('overviewMonthsTo').value='';renderTable();
+   $('overviewMonthsFrom').value='';$('overviewMonthsTo').value='';reset();
   });
+  const move=page=>{monthPage=page;renderTable();$('overviewMonthList').scrollIntoView({block:'start',behavior:'auto'});};
+  for(const id of ['overviewMonthPrev','overviewMonthPrevBottom'])$(id).onclick=()=>move(monthPage-1);
+  for(const id of ['overviewMonthNext','overviewMonthNextBottom'])$(id).onclick=()=>move(monthPage+1);
+  $('overviewMonthPage').onchange=()=>move(Number($('overviewMonthPage').value));
  }
  function renderTable(){
   const details=$('overviewMonthList'), target=$('monthlyTable');
   if(!details.open){target.replaceChildren();return;}
   const left=$('overviewMonthsFrom').value, right=$('overviewMonthsTo').value,
    selected=rangeOverview(monthData,left,right), status=$('overviewMonthsStatus');
-  if(!selected){status.textContent='起始月不能晚于结束月。';target.replaceChildren();return;}
-  status.textContent=selected.length+' 个月 · 起止月均包含 · 此筛选只影响下方明细';
+  if(!selected){status.textContent='起始月不能晚于结束月。';target.replaceChildren();$('overviewMonthPager').hidden=$('overviewMonthPagerBottom').hidden=true;return;}
+  const page=overviewPage([...selected].reverse(),monthPage,12);monthPage=page.page;
+  status.textContent=selected.length+' 个月 · '+(page.total?`第 ${page.offset+1}—${page.offset+page.rows.length} 月 · `:'')+'每页12个月 · 起止月均包含 · 此筛选只影响下方明细';
+  $('overviewMonthPager').hidden=$('overviewMonthPagerBottom').hidden=!page.total;
+  for(const id of ['overviewMonthPrev','overviewMonthPrevBottom'])$(id).disabled=page.page<=1;
+  for(const id of ['overviewMonthNext','overviewMonthNextBottom'])$(id).disabled=page.page>=page.pages;
+  const picker=$('overviewMonthPage');if(picker.options.length!==page.pages)picker.innerHTML=Array.from({length:page.pages},(_,i)=>`<option value="${i+1}">第 ${i+1} / ${page.pages} 页</option>`).join('');picker.value=String(page.page);$('overviewMonthPageBottom').textContent=`第 ${page.page} / ${page.pages} 页`;
   if(!selected.length){target.innerHTML='<p class="muted">所选范围内暂无记录。</p>';return;}
   const c=current.currency;
   target.innerHTML=table(['月份','收入','日常支出','日常结余','投资后剩余','投资 / 国债净投入','历史净流出（负数为净流入）'],
-   [...selected].reverse().map(t=>[t.key,...['income','expense','net','netCash','investment','legacyNet'].map(k=>
+   page.rows.map(t=>[t.key,...['income','expense','net','netCash','investment','legacyNet'].map(k=>
     k==='legacyNet'&&!t.legacy?'—':t.unknownSplit&&k!=='legacyNet'?'—':money(k==='net'?t.income-t.expense:k==='netCash'?t.net:t[k],c))]),true);
  }
  function summary(type,t){
@@ -286,6 +312,7 @@ export function createOverviewV6({$,money,escape,table}){
  });
  createMonthlyList();
  return {render(records,currency,{allCurrency=false,latest=false,missing=0}={}){
+  if(monthCurrency!==currency){monthPage=1;monthCurrency=currency;}
   current={records,currency,allCurrency};
   $('overviewCurrencyNote').textContent=allCurrency?(missing?'有 '+missing+' 笔外币流水缺少历史汇率，暂不显示不完整的人民币汇总。':'全部币种按实际购汇／手工汇率或交易日或此前最近归档发布日的参考汇率（归档不可用时为公开备选）折合人民币 CNY。每月图保留完整历史。'):'当前统计币种：'+currency;
   for(const type of Object.keys(config))renderChart(type,{latest});

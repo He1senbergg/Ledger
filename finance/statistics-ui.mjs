@@ -2,6 +2,7 @@ import {periodStatistics} from './statistics.mjs';
 import {formatAmountAxis} from './chart-metrics.mjs';
 import {tagsOf} from './finance.mjs';
 import {availableTags} from './tags.mjs';
+import {swipePage} from './investment-carousel.mjs';
 import {overviewFxDetailLabel,activeFxArchive} from './overview-fx.mjs';
 const icons={'饮食':'食','个人护理':'剪','账户验证':'验','住房水电':'⌂','电子设备':'▣','餐饮':'餐','交通':'车','食品饮料':'食','娱乐学习':'娱','日用服饰':'衣','医疗健康':'＋','旅行':'旅','工资奖金':'薪','公积金':'金','待分类':'?'};
 const dailyColors={expense:'#e95f64',income:'#238052'};
@@ -135,12 +136,162 @@ function createFxHistoryDialog(ctx){
  return {open,update};
 }
 
+// Preserve the chosen currency, not just its ordinal, when filters or sync
+// change the list of cards. If it disappears, retain the nearest position.
+export function currencyCardIndex(codes,selected,index){
+ const match=codes.indexOf(selected);
+ return match>=0?match:Math.max(0,Math.min(codes.length-1,index));
+}
+
+// Use the Ledger mobile viewport breakpoint itself. A narrow central panel
+// inside a wide desktop viewport must not enable the touch carousel.
+export const CURRENCY_CAROUSEL_MEDIA='(max-width:760px)';
+export const currencyCarouselEnabled=(narrow,count)=>Boolean(narrow)&&count>1;
+
+// The investment cards and currency cards use the same deliberate swipe
+// threshold and triple-tap layout switch. Only the currency chart header is
+// a gesture surface: category buttons must remain independent controls.
+function createCurrencyCarousel(root){
+ const key='financeledger-overview-currency-layout',narrow=matchMedia(CURRENCY_CAROUSEL_MEDIA);
+ let preferred=false;
+ try{preferred=localStorage.getItem(key)==='carousel';}catch{}
+ let selected='',page=0,enabled=false,active=false,taps=null,gesture=null,suppressedUntil=0;
+ const container=()=>root.querySelector('[data-currency-cards]');
+ const slides=()=>[...(container()?.children||[])];
+ const targetCard=target=>target.closest?.('[data-currency-gesture]')?.closest('[data-currency-card]');
+ const interactive=target=>target.closest?.('button,a,input,select,textarea,[contenteditable]');
+ function measure(){
+  const cards=container(),card=slides()[page];
+  if(!active||!cards||!card)return;
+  const height=Math.ceil(card.getBoundingClientRect().height);
+  if(height>0&&cards.style.height!==height+'px')cards.style.height=height+'px';
+ }
+ function paint(){
+  const cards=container(),dots=root.querySelector('[data-currency-dots]');
+  if(!cards||!dots)return;
+  const list=slides();
+  page=currencyCardIndex(list.map(card=>card.dataset.currencyCard),selected,page);
+  selected=list[page]?.dataset.currencyCard||selected;
+  cards.classList.toggle('currency-carousel-capable',enabled);
+  cards.classList.toggle('currency-carousel',active);
+  cards.style.setProperty('--currency-page',String(page));
+  if(!active)cards.style.removeProperty('height');
+  list.forEach((card,i)=>{
+   card.inert=active&&i!==page;
+   if(active&&i!==page)card.setAttribute('aria-hidden','true');else card.removeAttribute('aria-hidden');
+   const zone=card.querySelector('[data-currency-gesture]');
+   if(zone){zone.tabIndex=enabled?0:-1;zone.setAttribute('aria-label',`${card.dataset.currencyCard} 分类图表${enabled?'，快速连点三次或按回车切换排列，横向模式左右滑动或按方向键切换币种':''}`);}
+  });
+  dots.hidden=!active||list.length<2;
+  const label=list.length?`${selected}（${page+1}/${list.length}）`:'';
+  if(dots.getAttribute('aria-label')!==label){
+   dots.setAttribute('aria-label',label);
+   dots.replaceChildren(...list.map((_,i)=>{
+    const dot=document.createElement('span');dot.className=i===page?'active':'';return dot;
+   }));
+  }
+  measure();
+ }
+ function stopDrag(){
+  gesture=null;
+  const cards=container();cards?.classList.remove('currency-dragging');cards?.style.setProperty('--currency-drag','0px');
+ }
+ function refresh(){
+  const cards=container(),count=slides().length;
+  if(!cards){stopDrag();enabled=active=false;return;}
+  enabled=currencyCarouselEnabled(narrow.matches,count);
+  const next=enabled&&preferred;
+  if(next!==active){stopDrag();taps=null;active=next;}
+  paint();
+ }
+ const observer=new ResizeObserver(refresh);
+ narrow.addEventListener('change',refresh);
+ function updated(){
+  stopDrag();taps=null;observer.disconnect();observer.observe(root);
+  for(const card of slides())observer.observe(card);
+  refresh();
+ }
+ function select(index,focus=false){
+  const list=slides(),old=page;
+  const target=list[Math.max(0,Math.min(list.length-1,index))];
+  if(!target)return;
+  selected=target.dataset.currencyCard;page=list.indexOf(target);
+  paint();
+  // Inert is removed by paint; keyboard navigation must focus the new card.
+  if(focus&&page!==old)target.querySelector('[data-currency-gesture]')?.focus({preventScroll:true});
+ }
+ function toggle(card){
+  if(!enabled)return;
+  const top=card.getBoundingClientRect().top;
+  preferred=!preferred;selected=card.dataset.currencyCard;page=slides().indexOf(card);
+  stopDrag();
+  try{localStorage.setItem(key,preferred?'carousel':'grid');}catch{}
+  refresh();
+  const shift=card.getBoundingClientRect().top-top;
+  if(shift)window.scrollBy({top:shift,behavior:'instant'});
+ }
+ root.addEventListener('click',ev=>{
+  const card=targetCard(ev.target);
+  if(!card||interactive(ev.target)||ev.detail===0){taps=null;return;}
+  if(!enabled)return;
+  if(performance.now()<suppressedUntil){ev.preventDefault();taps=null;return;}
+  const time=performance.now(),x=ev.clientX,y=ev.clientY;
+  taps=taps&&taps.card===card&&time-taps.time<=380&&Math.hypot(x-taps.x,y-taps.y)<=28?{card,time,x,y,count:taps.count+1}:{card,time,x,y,count:1};
+  if(taps.count===3){taps=null;toggle(card);}
+ });
+ // A pointer may focus a chart region, but must not display a browser focus
+ // ring. Tab navigation from anywhere restores the keyboard-only ring.
+ document.addEventListener('keydown',ev=>{if(ev.key==='Tab'||targetCard(ev.target))root.classList.remove('currency-pointer-input');},true);
+ root.addEventListener('mousedown',ev=>{if(enabled&&ev.button===0&&targetCard(ev.target)&&!interactive(ev.target))ev.preventDefault();});
+ root.addEventListener('keydown',ev=>{
+  if(!enabled||interactive(ev.target)||!ev.target.matches?.('[data-currency-gesture]'))return;
+  const card=targetCard(ev.target);
+  if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();toggle(card);}
+  else if(active&&(ev.key==='ArrowLeft'||ev.key==='ArrowRight')){ev.preventDefault();select(page+(ev.key==='ArrowRight'?1:-1),true);}
+ });
+ root.addEventListener('pointerdown',ev=>{
+  if(!enabled||!ev.isPrimary||ev.button!==0||!targetCard(ev.target)||interactive(ev.target))return;
+  root.classList.add('currency-pointer-input');
+  if(!active)return;
+  stopDrag();suppressedUntil=0;
+  const cards=container();
+  gesture={id:ev.pointerId,x:ev.clientX,y:ev.clientY,width:cards.clientWidth,axis:null,peak:0};
+ });
+ root.addEventListener('pointermove',ev=>{
+  if(!gesture||gesture.id!==ev.pointerId)return;
+  const dx=ev.clientX-gesture.x,dy=ev.clientY-gesture.y,cards=container();
+  if(!gesture.axis&&Math.max(Math.abs(dx),Math.abs(dy))>=8){
+   gesture.axis=Math.abs(dx)>Math.abs(dy)?'x':'y';taps=null;
+   if(gesture.axis==='x'){cards.classList.add('currency-dragging');try{cards.setPointerCapture(ev.pointerId);}catch{}}
+  }
+  if(gesture.axis!=='x')return;
+  if(!gesture.peak||(Math.sign(dx)===Math.sign(gesture.peak)&&Math.abs(dx)>Math.abs(gesture.peak)))gesture.peak=dx;
+  if(ev.cancelable)ev.preventDefault();
+  const width=gesture.width,edge=(page===0&&dx>0)||(page===slides().length-1&&dx<0);
+  cards.style.setProperty('--currency-drag',Math.max(-width,Math.min(width,edge?0:dx))+'px');
+ });
+ function finish(ev,cancel=false){
+  if(!gesture||gesture.id!==ev.pointerId)return;
+  let next=page;
+  if(gesture.axis==='x'){
+   if(!cancel){const dx=ev.clientX-gesture.x,peak=!gesture.peak||(Math.sign(dx)===Math.sign(gesture.peak)&&Math.abs(dx)>Math.abs(gesture.peak))?dx:gesture.peak;next=swipePage(page,dx,gesture.width,slides().length,peak);}
+   suppressedUntil=performance.now()+350;taps=null;
+  }
+  stopDrag();select(next);
+ }
+ root.addEventListener('pointerup',ev=>finish(ev));
+ root.addEventListener('pointercancel',ev=>finish(ev,true));
+ root.addEventListener('lostpointercapture',ev=>{if(ev.target===container())finish(ev,true);});
+ return {updated};
+}
+
 export function createStatisticsUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let categoryResults=new Map,activeCategory=null,entryLimit=60;
  let data=null,dailyMode='expense',selection=null,lastRecords,lastMeta,lastFx,lastKey='',choicesRecords,choicesMeta;
  let chartScope=null,chartSeries=[],chartCurrency='CNY',customCurrencies=['ALL'];
  const historyDialog=createFxHistoryDialog(ctx);
+ const currencyCarousel=createCurrencyCarousel($('tagStats'));
  $('tagStats').addEventListener('click',ev=>{if(ev.target.closest('[data-open-fx-history]'))historyDialog.open();});
  const choices=$('dailyChoices');
  choices.innerHTML=currencyKeys.map(c=>'<button type="button" data-currency="'+c+'" style="--series-color:'+currencyColors[c]+'">'+currencyNames[c]+'</button>').join('');
@@ -215,7 +366,7 @@ export function createStatisticsUI(ctx){
   if(!$('statsFrom').value)$('statsFrom').value=ctx.today().slice(0,7)+'-01';if(!$('statsTo').value)$('statsTo').value=ctx.today();
   if(records!==choicesRecords||meta!==choicesMeta){choicesRecords=records;choicesMeta=meta;const tags=availableTags(records,meta,tagsOf).map(t=>t.name).sort(),chosen=$('statsTag').value;$('statsTag').innerHTML='<option value="">全部标签</option>'+tags.map(t=>`<option ${t===chosen?'selected':''}>${e(t)}</option>`).join('');}
   const from=$('statsFrom').value,to=$('statsTo').value,currency=$('statsCurrency').value,side=$('statsSide').value,key=[from,to,currency,side,$('statsTag').value].join('|');
-  if(!from||!to||from>to){$('tagStats').innerHTML='<p class="notice">请选择有效的起止日期。</p>';$('dailyChart').innerHTML='';$('dailyAxis').innerHTML='';$('dailyAxisRight').innerHTML='';$('dailyAxisRight').hidden=true;$('dailyScroll').parentElement.classList.remove('dual-axis');$('dailyDetail').hidden=true;$('tagMonths').innerHTML='';data=null;chartScope=null;return;}
+  if(!from||!to||from>to){$('tagStats').innerHTML='<p class="notice">请选择有效的起止日期。</p>';currencyCarousel.updated();$('dailyChart').innerHTML='';$('dailyAxis').innerHTML='';$('dailyAxisRight').innerHTML='';$('dailyAxisRight').hidden=true;$('dailyScroll').parentElement.classList.remove('dual-axis');$('dailyDetail').hidden=true;$('tagMonths').innerHTML='';data=null;chartScope=null;return;}
   if(data&&records===lastRecords&&meta===lastMeta&&fx===lastFx&&key===lastKey)return;lastRecords=records;lastMeta=meta;lastFx=fx;lastKey=key;
   const currencies=currency==='ALL'?[...new Set(records.filter(r=>!r.deleted&&r.date>=from&&r.date<=to&&['支出','收入','其它','其他','历史净额'].includes(r.kind)).map(r=>r.currency))].sort():[currency];
   if(!currencies.length)currencies.push('CNY');
@@ -225,11 +376,17 @@ export function createStatisticsUI(ctx){
   const missing=isAll&&fx?fx.missing.filter(r=>r.date>=from&&r.date<=to||r.date>=combined.previous.from&&r.date<=combined.previous.to):[];
   if($('statsCurrencyBreakdown'))breakdownOpen=$('statsCurrencyBreakdown').open;
 
-  const section=(data)=>{const currency=data.currency;
-  return `<div class="tag-stat-total"><strong>${e(money(data.total,currency))}</strong><span>${data.count} 笔 · ${data.pending} 笔待分类</span></div>${data.legacyCount?`<p class="muted small">历史净流出（负数为净流入）：${e(money(data.legacyNet,currency))} · ${data.legacyCount} 笔旧账，未拆入收入或支出。</p>`:''}<div class="tag-distribution"><div>${donut(data,currency)}<p class="muted small">${data.negative?'环图及分类百分比按正净额合计计算；退款净流入 '+e(money(data.negative,currency))+' 单列，不绘成负扇区。':'小于4%的分类不标在图外，全部分类均列于下方。'}</p></div><div class="category-list">${data.groups.filter(g=>g.count||g.amount).map(g=>{const increase=g.change>=0,good=side==='income'?increase:!increase,interactive=side==='expense'&&g.count>0,element=interactive?'button':'div';return `<${element} class="category-stat" ${interactive?`type="button" data-expense-group="${e(g.tag)}" data-expense-currency="${e(data.scope||currency)}" aria-haspopup="dialog" aria-label="${e(g.tag)}，查看 ${g.count} 笔支出流水"`:''}><span class="category-icon" style="background:${g.color}">${e(icons[g.tag]||g.tag.slice(0,1))}</span><span class="category-content"><span class="category-stat-head"><span><strong>${e(g.tag)}</strong> <small>${g.amount<0?'退款净流入':(g.share*100).toFixed(2)+'%'}</small></span><strong class="category-amount">${e(money(g.amount,currency))}</strong></span><span class="category-change ${good?'cash-in':'cash-out'}">${!data.previousComplete?'同期尚未完整分类，暂不比较':`较${data.previous.label} ${increase?'↑ +':'↓ '}${e(money(g.change,currency))}${g.changeRate===null?(g.amount?' · 新增':''):' · '+(g.changeRate>=0?'+':'')+(g.changeRate*100).toFixed(1)+'%'}`}</span><span class="category-track"><span style="background:${g.color};width:${Math.max(0,g.share*100)}%"></span></span></span></${element}>`;}).join('')||'<p class="muted">此区间没有匹配的收支。</p>'}</div></div><p class="muted small">对比：${data.previous.from} 至 ${data.previous.to}（${data.previous.label}）。每笔按首个标签统计一次；2025-06前 ${data.early} 笔不参与标签统计。</p>`;
+  const section=(data,card=false)=>{const currency=data.currency;
+  const amount=`<div class="tag-stat-total"><strong>${e(money(data.total,currency))}</strong><span>${data.count} 笔 · ${data.pending} 笔待分类</span></div>${data.legacyCount?`<p class="muted small">历史净流出（负数为净流入）：${e(money(data.legacyNet,currency))} · ${data.legacyCount} 笔旧账，未拆入收入或支出。</p>`:''}`;
+  const chart=`<div class="currency-donut-region">${donut(data,currency)}<p class="muted small">${data.negative?'环图及分类百分比按正净额合计计算；退款净流入 '+e(money(data.negative,currency))+' 单列，不绘成负扇区。':'小于4%的分类不标在图外，全部分类均列于下方。'}</p></div>`;
+  const categories=`<div class="category-list">${data.groups.filter(g=>g.count||g.amount).map(g=>{const increase=g.change>=0,good=side==='income'?increase:!increase,interactive=side==='expense'&&g.count>0,element=interactive?'button':'div';return `<${element} class="category-stat" ${interactive?`type="button" data-expense-group="${e(g.tag)}" data-expense-currency="${e(data.scope||currency)}" aria-haspopup="dialog" aria-label="${e(g.tag)}，查看 ${g.count} 笔支出流水"`:''}><span class="category-icon" style="background:${g.color}">${e(icons[g.tag]||g.tag.slice(0,1))}</span><span class="category-content"><span class="category-stat-head"><span><strong>${e(g.tag)}</strong> <small>${g.amount<0?'退款净流入':(g.share*100).toFixed(2)+'%'}</small></span><strong class="category-amount">${e(money(g.amount,currency))}</strong></span><span class="category-change ${good?'cash-in':'cash-out'}">${!data.previousComplete?'同期尚未完整分类，暂不比较':`较${data.previous.label} ${increase?'↑ +':'↓ '}${e(money(g.change,currency))}${g.changeRate===null?(g.amount?' · 新增':''):' · '+(g.changeRate>=0?'+':'')+(g.changeRate*100).toFixed(1)+'%'}`}</span><span class="category-track"><span style="background:${g.color};width:${Math.max(0,g.share*100)}%"></span></span></span></${element}>`;}).join('')||'<p class="muted">此区间没有匹配的收支。</p>'}</div>`;
+  const caption=`<p class="muted small">对比：${data.previous.from} 至 ${data.previous.to}（${data.previous.label}）。每笔按首个标签统计一次；2025-06前 ${data.early} 笔不参与标签统计。</p>`;
+  if(card)return `<div data-currency-gesture role="group"><h3>${e(currency)}</h3>${amount}${chart}</div>${categories}${caption}`;
+  return amount+`<div class="tag-distribution">${chart}${categories}</div>`+caption;
   };
-  const parts=results.map(d=>`<section class="currency-stat-section"><h3>${e(d.currency)}</h3>${section(d)}</section>`).join('');
-  $('tagStats').innerHTML=isAll?`<section class="currency-stat-section overview-combined"><div class="list-heading fx-history-entry"><h3>汇总 · 折合人民币<button type="button" class="lab-help-trigger" data-lab-help="labHelpOverviewFx" data-lab-help-title="汇总 · 折合人民币" aria-label="人民币汇总汇率说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></h3><button type="button" class="secondary" data-open-fx-history aria-haspopup="dialog" aria-controls="fxHistoryDialog">历史汇率</button></div><div id="labHelpOverviewFx" class="lab-help-source" hidden><p class="muted small" id="overviewFxArchiveStatus"></p><p>仅将外币流水折合人民币作收支统计，不修改原来的币种、金额、日期或账户余额。</p><p>关联实际购汇的部分按各笔购汇成本折算；未关联或额度不足的部分按手工、同日实际购汇、当日归档汇率依次处理。</p><p><strong>1. 已关联实际购汇：</strong>在外币支出中勾选一笔或多笔购汇流水。先用最新一笔购汇尚未分配的额度，不足再使用更早的购汇；每部分按其购入汇率分别折算后相加。例：100 美元消费关联两笔购汇，新购汇剩 3.64 美元、旧购汇剩 96.36 美元，就分别按这两个汇率折算。</p><p>多笔支出可共享同一购汇，但合计分配不会超过购汇金额。较早的支出先分配，同日先录入者优先。绿色表示已有支出关联，仍可勾选。尚未分配额度仅扣除已关联支出，并非实际账户余额；未关联支出不会自动占用额度。</p><p><strong>2. 未关联或额度不足的部分：</strong>优先使用流水保存的实际汇率，或关联项目唯一有效的手工汇率；否则当天有实际购汇取同日实际汇率（多组取平均）；没有则使用 GitHub Actions 每日归档的 CFETS 人民币中间价。非交易日或当天尚未更新时，取此前最后一个有效汇率，绝不取未来汇率。今天缺少归档时，首次联网打开触发独立汇率任务，不额外查询基金；凌晨未发布的报价会在工作日 10:00 后或晚间复核。</p><p>例如今天消费 100 美元，没有关联或购汇，暂按 7.00 折算为 ¥700；同步到当日中间价 7.05 后，统计变为 ¥705。离线可使用上次同步到本机的归档；归档不可用时标明公开备选，无有效汇率不显示不完整汇总。</p><p>关联回款按实际到账日折算，再归入原支出日期，实际到账金额不变。</p></div>${missing.length?'<p class="notice">所选或对比区间有 '+missing.length+' 笔缺少历史汇率，暂不显示不完整汇总。</p>':section(combined)}</section><details id="statsCurrencyBreakdown" class="finance-disclosure" ${breakdownOpen?'open':''}><summary>各币种明细</summary>${parts}</details>`:parts;
+  const parts=results.map(d=>isAll?`<section class="overview-currency-card investment-card" data-currency-card="${e(d.currency)}">${section(d,true)}</section>`:`<section class="currency-stat-section"><h3>${e(d.currency)}</h3>${section(d)}</section>`).join('');
+  $('tagStats').innerHTML=isAll?`<section class="currency-stat-section overview-combined"><div class="list-heading fx-history-entry"><h3>汇总 · 折合人民币<button type="button" class="lab-help-trigger" data-lab-help="labHelpOverviewFx" data-lab-help-title="汇总 · 折合人民币" aria-label="人民币汇总汇率说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></h3><button type="button" class="secondary" data-open-fx-history aria-haspopup="dialog" aria-controls="fxHistoryDialog">历史汇率</button></div><div id="labHelpOverviewFx" class="lab-help-source" hidden><p class="muted small" id="overviewFxArchiveStatus"></p><p>仅将外币流水折合人民币作收支统计，不修改原来的币种、金额、日期或账户余额。</p><p>关联实际购汇的部分按各笔购汇成本折算；未关联或额度不足的部分按手工、同日实际购汇、当日归档汇率依次处理。</p><p><strong>1. 已关联实际购汇：</strong>在外币支出中勾选一笔或多笔购汇流水。先用最新一笔购汇尚未分配的额度，不足再使用更早的购汇；每部分按其购入汇率分别折算后相加。例：100 美元消费关联两笔购汇，新购汇剩 3.64 美元、旧购汇剩 96.36 美元，就分别按这两个汇率折算。</p><p>多笔支出可共享同一购汇，但合计分配不会超过购汇金额。较早的支出先分配，同日先录入者优先。绿色表示已有支出关联，仍可勾选。尚未分配额度仅扣除已关联支出，并非实际账户余额；未关联支出不会自动占用额度。</p><p><strong>2. 未关联或额度不足的部分：</strong>优先使用流水保存的实际汇率，或关联项目唯一有效的手工汇率；否则当天有实际购汇取同日实际汇率（多组取平均）；没有则使用 GitHub Actions 每日归档的 CFETS 人民币中间价。非交易日或当天尚未更新时，取此前最后一个有效汇率，绝不取未来汇率。今天缺少归档时，首次联网打开触发独立汇率任务，不额外查询基金；凌晨未发布的报价会在工作日 10:00 后或晚间复核。</p><p>例如今天消费 100 美元，没有关联或购汇，暂按 7.00 折算为 ¥700；同步到当日中间价 7.05 后，统计变为 ¥705。离线可使用上次同步到本机的归档；归档不可用时标明公开备选，无有效汇率不显示不完整汇总。</p><p>关联回款按实际到账日折算，再归入原支出日期，实际到账金额不变。</p></div>${missing.length?'<p class="notice">所选或对比区间有 '+missing.length+' 笔缺少历史汇率，暂不显示不完整汇总。</p>':section(combined)}</section><details id="statsCurrencyBreakdown" class="finance-disclosure" ${breakdownOpen?'open':''}><summary>各币种明细</summary><div data-currency-cards class="overview-currency-cards">${parts}</div><div data-currency-dots class="investment-card-dots" role="img" hidden></div></details>`:parts;
+  currencyCarousel.updated();
   data=isAll?(missing.length?null:combined):results[0];chartScope={from,to,records,meta,fx,tag:$('statsTag').value};selection=null;
   $('tagMonths').innerHTML=data?table(['月份 · '+data.currency,'收入（含其它）','日常支出'],data.months.map(m=>[m.month,money(m.income,data.currency),money(m.expense,data.currency)]),true):'';
   renderDaily();

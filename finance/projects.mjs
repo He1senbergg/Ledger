@@ -41,6 +41,74 @@ export function mergeProjectMeta(remote,pending){
  for(const[k,v]of Object.entries(pending)){if(!k.startsWith('project:')){result[k]=v;continue;}const current=remote?.[k];if(current?.version===v.version){result[k]=current;continue;}if((current?.version??null)!==(v._baseVersion??null)){conflicts.push(k);continue;}const {_baseVersion,...clean}=v;result[k]=clean;}
  return {meta:result,conflicts};
 }
+// Keep the same live detail region and make the expanded view an ordinary reading page.
+// A dedicated history state sits underneath native modal entries (dialog-back.js copies
+// existing history.state). Hence one Back closes an editor/picker first, then this page.
+export function mountRegionFullscreen({heading, content, title, onClose}) {
+ const doc=heading.ownerDocument, win=doc.defaultView, root=doc.documentElement, history=win.history;
+ const page=doc.createElement('section'), open=doc.createElement('button'), close=doc.createElement('button');
+ const placeholder=doc.createElement('div'), head=doc.createElement('header'), label=doc.createElement('h2');
+ const historyKey='financeRegionPage';let saved=null,sequence=0,exitPending=false,returningToInline=false;
+ const glyph=(expanded=false)=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${expanded?'M4 10h6V4M20 10h-6V4M4 14h6v6M20 14h-6v6':'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5'}"/></svg>`;
+ page.id=content.id+'FullscreenPage';page.className='ledger-region-page';page.hidden=true;page.setAttribute('role','main');
+ label.id=page.id+'Title';label.textContent=title;page.setAttribute('aria-labelledby',label.id);
+ head.className='ledger-region-page-heading';
+ for(const [button,expanded] of [[open,false],[close,true]]){
+  const action=expanded?'退出全屏':'全屏查看';button.type='button';button.className='secondary ledger-region-icon';button.innerHTML=glyph(expanded);button.title=action;
+  button.setAttribute('aria-label',title+' · '+action);
+ }
+ open.setAttribute('aria-controls',page.id);open.setAttribute('aria-expanded','false');
+ head.append(label,close);page.append(head);doc.body.append(page);
+ heading.classList.add('ledger-region-heading');heading.append(open);
+ content.classList.add('ledger-detail-scroll');placeholder.className='ledger-region-placeholder';placeholder.setAttribute('aria-hidden','true');
+ if(heading.tagName==='SUMMARY'){
+  // The bounded inline table remains keyboard-scrollable and named by its heading.
+  if(!heading.id)heading.id=content.id+'InlineTitle';
+  content.setAttribute('role','region');content.setAttribute('aria-labelledby',heading.id);content.tabIndex=0;
+  for(const type of ['keydown','keyup'])open.addEventListener(type,event=>{if(event.key==='Enter'||event.key===' ')event.stopPropagation();});
+ }
+ function restore(){
+  if(!saved)return;
+  const {role,tabIndex,ariaLabelledby,top,left,windowX,windowY,scrollRestoration}=saved;
+  const scrollToOrigin=()=>{if(!root.classList.contains('ledger-region-reading'))win.scrollTo({left:windowX,top:windowY,behavior:'instant'});};
+  placeholder.replaceWith(content);content.classList.remove('ledger-region-expanded');page.hidden=true;
+  root.classList.remove('ledger-region-reading');
+  for(const [attr,value] of [['role',role],['tabindex',tabIndex],['aria-labelledby',ariaLabelledby]])value===null?content.removeAttribute(attr):content.setAttribute(attr,value);
+  content.scrollTop=top;content.scrollLeft=left;saved=null;exitPending=false;returningToInline=false;open.setAttribute('aria-expanded','false');
+  if(scrollRestoration)try{history.scrollRestoration=scrollRestoration;}catch{}
+  if(open.isConnected&&!open.disabled)open.focus({preventScroll:true});
+  scrollToOrigin();win.requestAnimationFrame(scrollToOrigin);onClose?.();
+ }
+ function exit(){
+  if(!saved||returningToInline||doc.querySelector('dialog:modal'))return;
+  if(saved.pushed&&history.state?.[historyKey]===saved.token){
+   // A just-closed nested dialog may still be unwinding its own history entry.
+   if(history.state?.financeDialogDepth>0){exitPending=true;return;}
+   returningToInline=true;history.back();
+  }else restore();
+ }
+ win.addEventListener('popstate',event=>{
+  if(!saved)return;
+  if(event.state?.[historyKey]!==saved.token){restore();return;}
+  if(exitPending&&!(event.state?.financeDialogDepth>0)){exitPending=false;exit();}
+ });
+ win.addEventListener('keydown',event=>{if(saved&&event.key==='Escape'&&!doc.querySelector('dialog:modal')){event.preventDefault();exit();}});
+ open.addEventListener('click',event=>{
+  // Clicking (or keyboard activating) a summary's expand button does not toggle the disclosure.
+  event.preventDefault();event.stopPropagation();if(saved||root.classList.contains('ledger-region-reading')||doc.querySelector('dialog:modal')||history.state?.financeDialogDepth>0)return;
+  const token=page.id+':'+Date.now()+':'+(++sequence);
+  saved={role:content.getAttribute('role'),tabIndex:content.getAttribute('tabindex'),ariaLabelledby:content.getAttribute('aria-labelledby'),top:content.scrollTop,left:content.scrollLeft,windowX:win.scrollX,windowY:win.scrollY,scrollRestoration:history.scrollRestoration,token,pushed:false};
+  // Store the original (including whether the disclosure was collapsed); the reading
+  // page starts at its own top, and Back restores the original position, not this scroll.
+  content.before(placeholder);page.append(content);content.classList.add('ledger-region-expanded');
+  content.setAttribute('role','region');content.setAttribute('aria-labelledby',label.id);if(!content.hasAttribute('tabindex'))content.tabIndex=0;
+  try{history.scrollRestoration='manual';history.pushState({...history.state,[historyKey]:token},'');saved.pushed=true;}catch{}
+  root.classList.add('ledger-region-reading');page.hidden=false;open.setAttribute('aria-expanded','true');
+  close.focus({preventScroll:true});win.scrollTo({left:0,top:0,behavior:'instant'});
+ });
+ close.addEventListener('click',exit);
+ return {button:open,page,isOpen:()=>!!saved};
+}
 export function createProjectsUI(api){
  const $=id=>document.getElementById(id),e=api.escape,m=api.money;let selected=null,query='',from='',to='',formDirty=false,formVersion=null,lastReview=null;
  const expandedGroups=new Map,expandedReview=new Map,expandedEvidence=new Map;let renderedProject=null;
@@ -57,6 +125,7 @@ export function createProjectsUI(api){
  projectHelp.setAttribute('aria-haspopup','dialog');
  projectHelp.textContent='?';
  linkedHeading.append(' ',projectHelp);
+ const linkedFullscreen=mountRegionFullscreen({heading:linkedHeading,content:linkedItems,title:'已关联流水与计算依据',onClose:()=>{if(linkedFullscreen.button.disabled){for(const attr of ['role','aria-labelledby','tabindex'])linkedItems.removeAttribute(attr);projectHelp.focus({preventScroll:true});}}});
  let candidateProject=null,candidatePageNumber=1;const candidateSelection=new Set;
  const flow=(i,r)=>{const f=projectCashFlow(i,r);return `<span class="project-flow-${f.incoming?'in':'out'}">${f.sign}${e(m(f.amount,r.currency))}</span>`;};
  const defaultGroups=p=>[...new Set(p.items.map(i=>i.group?.trim()).filter(g=>g&&g!=='其它'))].concat('快递费');
@@ -91,9 +160,10 @@ export function createProjectsUI(api){
   const keepLinkedPosition=renderedProject===p.id, linkedScroll=keepLinkedPosition?linkedItems.scrollTop:0;
   const active=document.activeElement;
   const focusKey=keepLinkedPosition&&linkedItems.contains(active)?Object.entries(active.dataset).find(([key])=>['itemRole','itemGroup','openRecord','removeItem'].includes(key)):null;
-  if(p.items.length){
+  linkedFullscreen.button.disabled=!p.items.length;
+  if(p.items.length||linkedFullscreen.isOpen()){
    linkedItems.setAttribute('role','region');
-   linkedItems.setAttribute('aria-labelledby','labProjectLinksTitle');
+   linkedItems.setAttribute('aria-labelledby',linkedFullscreen.isOpen()?linkedFullscreen.page.id+'Title':'labProjectLinksTitle');
    linkedItems.tabIndex=0;
   }else{
    linkedItems.removeAttribute('role');
