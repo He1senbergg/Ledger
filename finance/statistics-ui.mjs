@@ -73,7 +73,7 @@ export function fxChartScale(values,metric='rate'){
 export function fxChartSegments(points){
  return points.slice(1).map((p,i)=>({from:i,to:i+1,dashed:!points[i].observed||!p.observed}));
 }
-function createFxHistoryDialog(ctx){
+export function createFxHistoryDialog(ctx){
  const $=id=>document.getElementById(id),e=ctx.escape;
  const options=fxCodes.map(c=>'<option value="'+c+'">'+currencyNames[c]+' '+c+'</option>').join('');
  document.body.insertAdjacentHTML('beforeend',`<dialog id="fxHistoryDialog" aria-labelledby="fxHistoryTitle"><div class="dialog-head"><h2 id="fxHistoryTitle">历史汇率</h2><button type="button" class="icon-button" id="closeFxHistory" aria-label="关闭历史汇率" autofocus>×</button></div><div class="fx-history-heading"><p class="muted small" id="fxHistoryStatus"></p><div id="fxHistoryMetric" role="group" aria-label="汇率显示方式"><button type="button" data-fx-metric="rate" aria-pressed="true">汇率</button><button type="button" data-fx-metric="change" aria-pressed="false">涨跌幅</button></div></div><details id="fxHistoryFilters" open><summary>图表筛选</summary><div class="stats-controls compact-chart-filters fx-history-filters"><label>开始日期<input id="fxHistoryFrom" type="date"></label><label>结束日期<input id="fxHistoryTo" type="date"></label><label>曲线<select id="fxHistoryMode">${options}<option value="multi">多线</option><option value="custom">自选</option></select></label><label>粒度<select id="fxHistoryUnit"><option value="year">年</option><option value="month" selected>月</option><option value="day">日</option></select></label><label>横坐标间距<select id="fxHistorySpacing"><option value="110">宽松</option><option value="55" selected>标准</option><option value="30">紧凑（斜排）</option><option value="12">密集（竖排）</option></select></label></div></details><div id="fxHistoryLegend" class="chart-legend"></div><div id="fxHistoryChoices" role="group" aria-label="自选汇率曲线" hidden></div><div id="fxHistoryPlot" class="profit-plot"><div id="fxHistoryAxis" class="profit-axis" aria-hidden="true"></div><div id="fxHistoryScroll" class="chart-scroll" tabindex="0" aria-label="历史汇率折线图，可左右滑动"><div id="fxHistoryChart"></div></div></div><div id="fxHistoryDetail" class="chart-detail" hidden></div><p class="muted small" id="fxHistoryNote">来自 Frankfurter / CFETS 日度归档；月、年取区间内最后一日有效值，虚线表示没有新发布的汇率，沿用此前实际发布日。</p></dialog>`);
@@ -128,7 +128,8 @@ function createFxHistoryDialog(ctx){
  $('fxHistoryDetail').onclick=ev=>{if(ev.target.closest('[data-clear-fx]'))clearPoint();};
  choices.onclick=ev=>{const b=ev.target.closest('[data-fx-currency]');if(!b)return;const c=b.dataset.fxCurrency;custom=custom.includes(c)?custom.filter(x=>x!==c):fxCodes.filter(x=>x===c||custom.includes(x));clearPoint();render();};
  $('fxHistoryMetric').onclick=ev=>{const b=ev.target.closest('[data-fx-metric]');if(b){selectMetric(b.dataset.fxMetric);render();}};
- $('fxHistoryMode').onchange=()=>{const mode=$('fxHistoryMode').value;selectMetric(mode==='multi'||mode==='custom'?'change':'rate');clearPoint();render({latest:true});};
+ // The chart metric is a dialog-wide user preference, independent of currency selection.
+ $('fxHistoryMode').onchange=()=>{clearPoint();render({latest:true});};
  for(const id of ['fxHistoryFrom','fxHistoryTo','fxHistoryUnit','fxHistorySpacing'])$(id).onchange=()=>{clearPoint();render({latest:true});};
  $('fxHistoryChart').onclick=ev=>{const b=ev.target.closest('[data-fx-point]');if(b)paintPoint(Number(b.dataset.fxPoint));};
  $('fxHistoryChart').onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){const b=ev.target.closest('[data-fx-point]');if(b){ev.preventDefault();paintPoint(Number(b.dataset.fxPoint));}}};
