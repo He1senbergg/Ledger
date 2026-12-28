@@ -1,8 +1,9 @@
 import {BOOKS,BOOK_KEYS,ANNUAL_TOKEN_KEY} from './credentials.mjs';
 import {shanghaiDay,localStudySummary,annualWindow} from './data.mjs';
-import {cloudTokens,createCloudClient,readyForPrompt} from './cloud.mjs?v=annual-editorial-1';
-import {promptYear,patchState} from './prompt-state.mjs';
-import {validNarrative,narrativeMarkdown} from './narrative.mjs';
+import {cloudTokens,createCloudClient,readyForPrompt} from './cloud.mjs?v=manual-annual-1';
+import {FIRST_REVIEW_YEAR,patchState} from './prompt-state.mjs?v=manual-annual-1';
+import {validNarrative,narrativeMarkdown,curatedFootprint} from './narrative.mjs?v=manual-annual-1';
+import {journeyMarkup,initJourney} from './journey.mjs?v=1';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -17,7 +18,7 @@ const today=shanghaiDay(),current=Number(today.slice(0,4)),requested=Number(new 
 let selected=Number.isInteger(requested)&&requested>=1900&&requested<=current?requested:today.endsWith('-01-01')?current-1:current;
 let active=Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'overview',report=null,compareReport=null,footprint=null,travelStatus='',sequence=0,controller,comparison=false,connectionDisabled=false,storyStep=0,narrative=null,storyPages=[];
 const archiveKey='annual.real.archive.v1',letterKey='annual.real.letter.v1',history=new Map(),drafts=new Map();
-let readingIndex=[],pollTimer=null,waitingRefresh=false;
+let readingIndex=[],pollTimer=null;
 const stored=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
 const save=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}};
 const storedToken=()=>{try{return sessionStorage.getItem(ANNUAL_TOKEN_KEY)||localStorage.getItem(ANNUAL_TOKEN_KEY)||'';}catch{return '';}};
@@ -54,16 +55,16 @@ function updateReading(){
  document.querySelector('.reading-fab')?.remove();document.querySelector('.reading-index')?.remove();readingIndex=[];
  if(active!=='overview')return;
  const hero=$('content').querySelector('.hero');if(!hero)return;
- [...$('content').querySelectorAll('.section-title h2')].forEach((h,j)=>{if(!jumpNames[h.textContent])return;const sec=h.closest('.section-title'),id='annual-section-'+j;sec.id=id;sec.classList.add('reading-anchor');readingIndex.push({id,title:jumpNames[h.textContent]});});
+ [...$('content').querySelectorAll('.section-title h2,.journey-intro h2,.journey-asset-head h2')].forEach((h,j)=>{const label=jumpNames[h.textContent]||(h.closest('.journey-intro')?'年度记忆':h.closest('.journey-asset-head')?'资产轨迹':'');if(!label)return;const sec=h.closest('.section-title,.journey-stories,.journey-assets'),id='annual-section-'+j;sec.id=id;sec.classList.add('reading-anchor');readingIndex.push({id,title:label});});
  const row=document.createElement('div');row.className='reading-index';row.innerHTML='<span class="reading-label">快速定位</span><div class="reading-chips">'+readingIndex.map(x=>'<button type="button" data-jump="'+x.id+'">'+esc(x.title)+'</button>').join('')+'</div>';hero.after(row);
  const fab=document.createElement('button');fab.className='reading-fab';fab.type='button';fab.setAttribute('aria-label','打开年报目录');fab.setAttribute('data-reading-index','');fab.textContent='☰ 目录';fab.hidden=!matchMedia('(max-width:760px)').matches&&window.scrollY<650;document.body.appendChild(fab);
 }
 window.addEventListener('scroll',()=>{const fab=document.querySelector('.reading-fab');if(fab)fab.hidden=active!=='overview'||!matchMedia('(max-width:760px)').matches&&window.scrollY<650;},{passive:true});
 function statusText(loading=false){
- if(loading){$('sourceStatus').innerHTML='<b>正在读取</b><span>正在读取私有年度数据仓，不逐个读取五个原始账本。</span>';return;}
- if(!report){$('sourceStatus').innerHTML='<b>尚未读取</b><span>请连接年度私有数据仓。不会展示模拟数据替代真实记录。</span>';return;}
+ if(loading){$('sourceStatus').innerHTML='<b>正在读取</b><span>正在读取私有年度纪实和统计快照，不逐个读取五个原始账本。</span>';return;}
+ if(!report){$('sourceStatus').innerHTML=narrative?'<b>已读取年度纪实</b><span>统计快照未取得。</span>':'<b>尚未读取</b><span>请连接年度私有数据仓。不会展示模拟数据替代真实记录。</span>';return;}
  const ready=BOOK_KEYS.filter(k=>report.sections[k].state==='ready').length;
- const status=report.archived?'本机历史快照':report.generation?.phase==='preclose'?'年末预生成 · 截至 '+report.to:report.provisional?'本年度进行中 · 截至 '+report.to:'年度截止 '+report.to;
+ const status=report.archived?'本机历史快照':report.provisional?'统计快照 · 截至 '+report.to:'年度统计 · 截至 '+report.to;
  $('sourceStatus').innerHTML='<b>'+esc(status)+'</b><span>'+ready+'/5 数据源可读 · '+(report.ready?'已取得报告':'部分数据暂不可用')+' · '+esc(new Date(report.generatedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}))+' 生成；未记录不等于零。</span>';
 }
 function setView(v,scroll=true){
@@ -109,15 +110,16 @@ function editorialOverview(){
 function overview(){
  const l=value('life'),f=value('finance'),t=value('time'),learn=value('learn'),w=value('weekly');
  const sc=report?sourceCards(report):drawEmpty('没有取得真实数据。请连接 AnnualReview-Data。');
- const state=hasData()?'五种记录，一个人生。根据私有年度仓中已生成的五个账本汇总，回顾这一年留下的变化。':'等待年度私有仓连接。未读取的数据不会显示成零或模拟数字。';
+ const state=(hasData()||narrative)?'五种记录，一个人生。年度纪实与原始账本的统计快照，回顾这一年留下的变化。':'等待年度私有仓连接。未读取的数据不会显示成零或模拟数字。';
  let html=heading('LEDGER ANNUAL REVIEW · 年度档案',selected+'\n把这一年，留下来。',state,'<div class="hero-actions"><button type="button" data-story-start '+(!hasData()&&!narrative?'disabled':'')+'>▶ 开始年度故事</button><button type="button" data-report-view="archive">历年档案</button><button type="button" data-open-connect>数据连接</button></div>');
+ html+=journeyMarkup(narrative?.journey,selected);
+ html+='<div id="realFootprint">'+footprintMarkupReal()+'</div>';
  html+=editorialOverview();
  html+=title('数据来源','只读 · 固定提交版本')+sc;
  html+=title('这一年的四个数字','点击五个维度获取统计依据')+metrics([
   ['复盘日档',l?fmt(l.reviewDays)+' 日':'—','LifeLedger · 日期文件去重'],['截止日总资产',money(f?.assetEnd?.amount),'FinanceLedger · '+(f?.assetEnd?.warnings?.length?'估值待核实':'截至 '+(report?.to||'所选日期'))],
   ['已记录净工时',hour(t?.minutes),'TimeLedger · 完整上下班记录'],['明确完成日期的学习事项',learn?.recordedCompletions!=null?fmt(learn.recordedCompletions)+' 项':'未记录','LearnLedger · 不推算学习时长']
  ]);
- html+='<div id="realFootprint">'+footprintMarkupReal()+'</div>';
  const preview=[[l?fmt(l.reviewDays)+' 个复盘日期':'未读取','这一年，我经历了什么','life'],[money(f?.assetEnd?.amount),'这一年，我积累了什么','finance'],[hour(t?.minutes),'这一年，我的时间去了哪里','time'],[learn?.recordedCompletions!=null?fmt(learn.recordedCompletions)+' 项明确完成事项':'年度完成时间未记录','这一年，我学会了什么','learn'],[w?fmt(w.published)+' 篇已归档':'未读取','这一年，世界发生了什么','weekly']];
  html+=title('五个 Ledger，五份年报','选择维度深入回看')+'<div class="grid">'+preview.map(([amount,h,k])=>'<article class="card"><div class="eyebrow" style="color:'+colors[k]+'">'+esc(BOOKS[k].name)+'</div><h3>'+esc(h)+'</h3><div class="real-metric"><strong>'+esc(amount)+'</strong><span>真实记录口径</span></div><button type="button" data-report-view="'+k+'">查看年报</button></article>').join('')+'</div>';
  if(!narrative)html+=title('年度叙事','不凭空生成 AI 评价')+'<div class="card"><p>目前仅从明确的原始资料提取日期、记录数量和财务汇总；未经核实的经历、学习时长、目标与结果不编造。</p></div>';
@@ -126,12 +128,12 @@ function overview(){
  return html;
 }
 function footprintMarkupReal(){
- if(footprint?.stops?.length)return window.footprintMarkup(selected)+(!footprint.complete?warning('足迹提取尚未覆盖全部日期复盘，图中城市只是已读取部分。'):'')+unknownCancel();
+ if(footprint?.stops?.length)return window.footprintMarkup(selected)+(footprint.curated?warning('经人工核对的行程示意；不是 GPS 轨迹。中转与取消行程不计入到访，日期待核处明确标注。'):!footprint.complete?warning('足迹提取尚未覆盖全部日期复盘，图中城市只是已读取部分。'):'')+unknownCancel();
  let content=title('年度足迹','确定性提取 · 不猜测所在地');
  const l=value('life');
- if(!l)return content+drawEmpty('尚未读取 LifeLedger；不展示虚构足迹。');
- content+='<div class="card"><p>'+esc(travelStatus||'年度生成任务从日期复盘提取明确到达记录；不会推测未记录的行踪。')+'</p>'+
- '<button type="button" id="readFootprint">'+(travelStatus.startsWith('正在')?'正在提取…':'提取真实足迹')+'</button></div>';
+ if(!l)return content+drawEmpty('该年度未取得实际足迹。');
+ content+='<div class="card"><p>'+esc(travelStatus||'待核实实际行程记录；不会推测未记录的行踪。')+'</p>'+
+ '<button type="button" id="readFootprint">'+(travelStatus.startsWith('正在')?'正在提取…':'重新读取足迹')+'</button></div>';
  if(footprint)content+=warning('没有提取到符合明确到达规则的城市。未到访不等于未旅行；可补入经核对的私有结构化地点记录。')+unknownCancel();
  return content;
 }
@@ -229,44 +231,41 @@ function render(){
  updateNav();
  window.setAnnualRealFootprint(selected,footprint);
  $('content').innerHTML=views[active]();
+ initJourney($('content'));
  if(active==='overview'&&footprint?.stops?.length)window.initGlobe?.(selected);
  updateReading();
  $('export').disabled=!hasData();
 }
-async function load({force=false,poll=false}={}){
+async function load({force=false}={}){
  const gen=++sequence;controller?.abort();controller=new AbortController();clearTimeout(pollTimer);
- if(!poll&&!force){waitingRefresh=false;report=null;compareReport=null;footprint=null;narrative=null;travelStatus='';}
+ if(!force){report=null;compareReport=null;footprint=null;narrative=null;travelStatus='';}
  const creds=auth();
  if(!creds?.length){statusText();render();return;}
  if(!report){statusText(true);render();}$('refresh').disabled=true;
  try{
   const c=createCloudClient(creds,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])});
   const forYear=selected;
-  void c.getNarrative(forYear).then(doc=>{if(gen===sequence&&selected===forYear){narrative=doc;render();}}).catch(()=>{});
-  const result=await c.getReport(selected);
+  const docs=await Promise.allSettled([c.getReport(forYear),c.getNarrative(forYear)]);
   if(gen!==sequence)return;
-  if(result){
-   report=result;footprint=result.footprint||null;travelStatus=result.footprintStatus||'年度任务尚未提取完整足迹';
-   if(result.sections.learn.state==='ready')result.sections.learn.value.localStudy=localStudySummary(stored('learnledger.entries.v1',[]),result);
-   history.set(selected,result);statusText();render();
-   if(!readOnly&&promptYear()===selected&&readyForPrompt(result,selected)){
-    // Only successful render followed by verified remote receipt counts.
-    void c.markViewed(selected).then(ok=>{if(ok){patchState(result.year,{viewedAt:new Date().toISOString()});}else if(gen===sequence){$('sourceStatus').insertAdjacentHTML('beforeend','<small>已读尚未跨设备同步，请确认年度私仓 Contents 读写权限。</small>');}}).catch(()=>{if(gen===sequence)$('sourceStatus').insertAdjacentHTML('beforeend','<small>已读同步失败，请重试。</small>');});
-   }
-   if(comparison)void loadCompare();
-  }else if(readOnly){$('sourceStatus').textContent='尚无已生成的年度报告；只读模式不会触发任务。';}
-  const close=!!result&&result.generation?.phase==='preclose'&&promptYear()===selected;
-  if(!readOnly&&(!result||force||close)){
-   const state=await c.requestGeneration(selected,{refresh:!!result,autoClose:close&&!force});
-   if(gen!==sequence)return;
-   if(state.state!=='ready'){
-    waitingRefresh=!!result;
-    const text=state.state==='retry-later'?'上一次生成未完成，稍后自动重试。':'年报生成任务已提交或正在运行，完成后自动读取。';
-    $('sourceStatus').insertAdjacentHTML('beforeend','<span>'+text+'</span>');
-    pollTimer=setTimeout(()=>{if(gen===sequence)void load({poll:true});},20000);
-   }else waitingRefresh=false;
-  }else if(poll&&waitingRefresh&&result&&!readOnly){const running=await c.running();if(running.active||running.recentFailure){pollTimer=setTimeout(()=>{if(gen===sequence)void load({poll:true});},20000);}else waitingRefresh=false;}
- }catch(e){if(gen!==sequence)return;$('sourceStatus').textContent='读取或触发未完成。请检查 AnnualReview-Data 权限及 Actions 状态，或稍后重试；不会以样稿替代真实数据。';}
+  report=docs[0].status==='fulfilled'?docs[0].value:null;
+  narrative=docs[1].status==='fulfilled'?docs[1].value:null;
+  footprint=curatedFootprint(narrative?.footprint,selected)||report?.footprint||null;travelStatus=report?.footprintStatus||'年度足迹以经核实的纪实为准';
+  if(report){
+   if(report.sections.learn.state==='ready')report.sections.learn.value.localStudy=localStudySummary(stored('learnledger.entries.v1',[]),report);
+   history.set(selected,report);
+  }
+  statusText();render();
+  if(!narrative){$('sourceStatus').insertAdjacentHTML('beforeend','<span>年度纪实尚未制作，请在与 dot 的对话中请我整理。统计快照仅供参考。</span>');}
+  else if(!readyForPrompt(narrative,selected)){$('sourceStatus').insertAdjacentHTML('beforeend','<span>年度纪实仍在准备或验收中。</span>');}
+  else if(!readOnly&&selected>=FIRST_REVIEW_YEAR){
+   // A rendered, manually marked ready review counts as read even if viewed
+   // before New Year. Only the canonical private repo receipt is authoritative.
+   const viewedYear=selected;
+   void c.markViewed(viewedYear).then(ok=>{if(ok){patchState(viewedYear,{viewedAt:new Date().toISOString()});}else if(gen===sequence){$('sourceStatus').insertAdjacentHTML('beforeend','<small>已读尚未跨设备同步，请确认年度私仓 Contents 读写权限。</small>');}}).catch(()=>{if(gen===sequence)$('sourceStatus').insertAdjacentHTML('beforeend','<small>已读同步失败，请重试。</small>');});
+  }
+  if(docs.some(x=>x.status==='rejected'))$('sourceStatus').insertAdjacentHTML('beforeend','<small>部分私仓文件读取失败，可检查权限后重新读取。</small>');
+  if(comparison&&report)void loadCompare();
+ }catch(e){if(gen!==sequence)return;$('sourceStatus').textContent='读取未完成。请检查 AnnualReview-Data 权限或稍后重试。';}
  finally{if(gen===sequence)$('refresh').disabled=false;}
 }
 function refreshFootprintRegion(){
@@ -274,11 +273,11 @@ function refreshFootprintRegion(){
  window.disposeGlobe?.();window.setAnnualRealFootprint(selected,footprint);
  root.innerHTML=footprintMarkupReal();if(footprint?.stops?.length)window.initGlobe?.(selected);updateReading();
 }
-async function readFootprint(){if(!report||readOnly)return;travelStatus='正在请求更新云端足迹…';refreshFootprintRegion();void load({force:true});}
+async function readFootprint(){travelStatus='正在重新读取私仓足迹…';refreshFootprintRegion();void load({force:true});}
 async function loadCompare(){
  const gen=sequence,y=selected-1;if(y<1900)return;
  try{const c=createCloudClient(auth()||[],{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])});const r=history.get(y)||await c.getReport(y);if(gen!==sequence)return;
-  if(!r){if(readOnly){modal('年度对比','<p>上一年度尚未生成；只读模式不会触发任务。</p>');return;}const state=await c.requestGeneration(y);if(gen===sequence)modal('年度对比','<p>上一年度尚未生成，已请求生成。稍后再次查看年度对比。</p>');return;}
+  if(!r){if(gen===sequence)modal('年度对比','<p>上一年度尚未制作。请在与 dot 的对话中请我整理该年报告。</p>');return;}
   history.set(y,r);compareReport=r;if(active==='overview')render();
  }catch{if(gen===sequence)modal('年度对比','<p>未取得前一年度数据。可重新连接后读取。</p>');}
 }
