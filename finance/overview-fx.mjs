@@ -11,7 +11,7 @@ export function readFxArchive(input){
  !Array.isArray(input.currencies)||currencies.some(c=>!input.currencies.includes(c))||!input.rates||typeof input.rates!=='object')return null;
  const keys=Object.keys(input.rates).sort();
  if(!keys.length||keys.length>30000||keys[0]!==input.start||keys.at(-1)!==input.asOf)return null;
- for(const d of keys){const r=input.rates[d];if(!dayValid(d)||!r||!dayValid(r.sourceDate)||r.sourceDate>d||!r.values||currencies.some(c=>!valid(r.values[c])))return null;}
+ for(const d of keys){const r=input.rates[d];if(!dayValid(d)||!r||!dayValid(r.sourceDate)||r.sourceDate>d||!r.values||currencies.some(c=>!valid(r.values[c])||r.values[c]>=1000))return null;}
  return input;
 }
 let archive=null, archiveDays=[];
@@ -39,6 +39,50 @@ export function historicalBalanceRates(balances,date,reference=referenceRates){
  const rates={CNY:1},dates={};
  for(const b of balances){const hit=historicalRate(b.currency,date,reference);if(hit){rates[b.currency]=hit.rate;dates[b.currency]=hit.date;}}
  return {rates,dates};
+}
+
+// CFETS publishes daily central parity, not an intraday executable quote.
+// Match the archive's direction and provider, require complete common dates.
+export const fxArchiveSource='Frankfurter / CFETS';
+const dayOffset=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+export async function fetchCfetsSeries(from,to,request=fetch){
+ if(!dayValid(from)||!dayValid(to)||from>to)throw Error('无效汇率日期');
+ const all=await Promise.all(currencies.map(async c=>{
+  const q=new URLSearchParams({base:c,quotes:'CNY',from,to});
+  const response=await request('https://api.frankfurter.dev/v2/providers/cfets/rates?'+q,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error('CFETS 汇率更新失败');
+  const rows=await response.json(),dates=new Map();
+  if(!Array.isArray(rows)||!rows.length)throw Error('CFETS 汇率缺失');
+  for(const r of rows){
+   if(r.base!==c||r.quote!=='CNY'||!dayValid(r.date)||r.date<dayOffset(from,-14)||r.date>to||!valid(r.rate)||r.rate>=1000||(dates.has(r.date)&&dates.get(r.date)!==r.rate))throw Error('CFETS 返回无效汇率');
+   dates.set(r.date,r.rate);
+  }
+  return dates;
+ }));
+ const days=[...all[0].keys()].sort();
+ if(all.some(m=>m.size!==days.length||days.some(d=>!m.has(d))))throw Error('CFETS 五币种报价日期不完整');
+ return Object.fromEntries(days.map(d=>[d,Object.fromEntries(currencies.map((c,i)=>[c,all[i].get(d)]))]));
+}
+// Exactly one Actions dispatch per missing day per device window; the job
+// itself deduplicates all devices against the current cloud file.
+export function needsDailyFx(today,archive,phase='daytime'){
+ if(!dayValid(today)||!archive)return false;
+ if(archive.asOf<today)return true;
+ if(archive.asOf>today||archive.rates[today]?.sourceDate===today)return false;
+ const weekday=new Date(today+'T00:00:00Z').getUTCDay(),check=archive.lastCheck;
+ return phase==='daytime'&&weekday>0&&weekday<6&&(check?.day!==today||check?.phase==='early');
+}
+export function shouldRequestFx(today,archive,lastRequest,now,windowMs=10*60_000,phase='daytime'){
+ return needsDailyFx(today,archive,phase)&&(!lastRequest||lastRequest.day!==today||lastRequest.phase!==phase||!Number.isFinite(lastRequest.at)||now-lastRequest.at>=windowMs||now<lastRequest.at);
+}
+// A newer archive date cannot be overwritten by a stale cached snapshot;
+// prefer a later check timestamp when two devices update the same day.
+export function newestFxArchive(old,incoming){
+ old=readFxArchive(old);incoming=readFxArchive(incoming);
+ if(!old)return incoming;if(!incoming)return old;
+ if(old.asOf>incoming.asOf)return old;if(old.asOf<incoming.asOf)return incoming;
+ const a=Date.parse(old.lastCheck?.checkedAt||''),b=Date.parse(incoming.lastCheck?.checkedAt||'');
+ return Number.isFinite(a)&&Number.isFinite(b)&&a>b?old:incoming;
 }
 // A purchase lot is identified by its unique foreign-credit record; ambiguous
 // same-day/memo groups are never inferred as a selectable lot.
@@ -179,9 +223,14 @@ export function refreshOverviewFx(today,{force=false}={}){
  if(!force&&(today<=last||attempted===today))return Promise.resolve(false);
  if(pending)return pending;
  attempted=today;
- // Request a generic calendar interval, not a user's individual transactions.
- pending=fetch('https://api.frankfurter.dev/v2/rates?base=CNY&quotes='+currencies.join(',')+'&from='+(force?new Date(Date.parse(today+'T00:00:00Z')-14*86400000).toISOString().slice(0,10):last)+'&to='+today,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)})
- .then(r=>{if(!r.ok)throw Error('参考汇率暂不可用');return r.json();})
- .then(rows=>{if(!Array.isArray(rows))throw Error('参考汇率格式异常');let changed=false;for(const r of rows){if(r.base!=='CNY'||!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||!valid(r.rate)||!currencies.includes(r.quote))continue;overviewFxReference[r.date]??=Array(currencies.length).fill(null);overviewFxReference[r.date][currencies.indexOf(r.quote)]=r.rate;changed=true;}return changed;})
- .catch(()=>false).finally(()=>{pending=null;});return pending;
+ // Request only generic currency/date data, never transaction information.
+ const from=force?dayOffset(today,-14):last;
+ pending=fetchCfetsSeries(from,today).then(series=>{
+  let changed=false;
+  for(const [d,values] of Object.entries(series)){
+   const row=currencies.map(c=>1/values[c]);
+   if(JSON.stringify(overviewFxReference[d])!==JSON.stringify(row)){overviewFxReference[d]=row;changed=true;}
+  }
+  return changed;
+ }).catch(()=>false).finally(()=>{pending=null;});return pending;
 }
