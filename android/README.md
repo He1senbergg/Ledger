@@ -60,7 +60,9 @@
 
 ## 构建和检查
 
-准备 Python 3.9+、JDK 17、Android SDK Platform 35、Build Tools 35.0.0。将 JDK 工具加入 PATH，设置 ANDROID_HOME 或分别设置 ANDROID_JAR 和 BUILD_TOOLS。在 Ledger 根目录运行以下命令。
+用 Android Studio 打开 `android/`。原生 Kotlin 源码位于 `app/src/main/kotlin/`，JVM 回归测试位于 `simulation/src/test/kotlin/`。`working/` 保留版本清单与资源。构建脚本按目标包名准备组件、快捷方式和内置网页，Gradle 负责 Kotlin 编译、资源处理与打包。不要编辑 `app/build/` 下的生成文件。
+
+准备 Python 3.9+、JDK 17、Android SDK Platform 35 和 Build Tools 36.0.0。将 JDK 工具加入 PATH，设置 JAVA_HOME、ANDROID_HOME。工程自带 Gradle Wrapper，首次运行需要联网下载已固定版本的构建工具。在 Ledger 根目录运行以下命令。
 
 ```sh
 node --test tests/valuation-separation.test.mjs time/core.test.mjs time/sync.test.mjs
@@ -69,8 +71,7 @@ python android/build.py init-test-signing
 python android/build.py standalone
 python android/working/tests/test_weekly.py
 node android/web/smoke.cjs
-javac -encoding UTF-8 -d android/local/test-classes android/working/src/cn/ledger/check7/WebAssets.java android/working/src/cn/ledger/check7/GitHubScope.java android/working/tests/WebTest.java
-java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
+python android/working/tests/web.py
 ```
 
 网页模拟测试需要 Node.js 22+、Playwright 和 Chrome，使用虚构数据并拦截网络请求。模拟测试无法替代真机核验。APK 输出在 `android/local/Ledger-local.apk`，本地测试包使用 LedgerDev/signing 下独立的 `public-test.p12`、`public-test.pass` 和 `public-test.sha256`。它与旧测试包分开安装，不会自动迁入数据。开发包 `working` 使用同一测试签名和 `cn.ledger.mobile.preview.dev`。已有测试身份时跳过初始化，缺失文件时从备份恢复。勿公开签名文件、令牌、设备日志和账本数据。
@@ -81,7 +82,7 @@ java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
 
 仅在独立派生仓库自行分发新应用时，先运行一次 `python android/build.py init-release-signing`，安全备份用户应用数据目录下 LedgerDev/signing 的 release.p12 和 release.pass。升级已有应用时沿用原签名，缺失时从备份恢复。请勿将签名材料提交到仓库或放入发布附件。仅在自己的派生仓库中独立核实新证书后，将 `android/signing.py` 的 `CERT` 设置为该证书的 SHA-256。自己构建的 APK 不能覆盖不同签名的官方安装包。
 
-运行 `python android/build.py release`，生成 `android/local/Ledger-release.apk`。设置环境变量 `LEDGER_TEST_APK` 为这个文件的路径后，重新运行上述网页模拟测试和 WebTest。
+运行 `python android/build.py release`，生成 `android/local/Ledger-release.apk`。设置环境变量 `LEDGER_TEST_APK` 为这个文件的路径后，重新运行上述网页模拟测试和 Kotlin 网页资源测试。
 
 本版源码及由此构建的 APK 采用 [MIT + No Capture License（MITNC-1.1）](../LICENSE)。符合许可条件的非排除主体可商用。APK 的 `assets/mobile/` 内含完整英文许可、中文参考译本及第三方说明，分发时须保留。历史发布包的许可见各版本随附文件。
 

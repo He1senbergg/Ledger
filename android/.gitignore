@@ -22,3 +22,6 @@ local/
 **/.idea/
 **/.gradle/
 local.properties
+**/build/
+**/.kotlin/
+**/*.iml

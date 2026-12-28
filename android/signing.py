@@ -82,7 +82,7 @@ def tool(name):
     return Path(os.environ.get('BUILD_TOOLS', '')) / (name + suffix)
 
 
-def check_components(tree, code):
+def check_components(tree, code, package=PACKAGES[OFFICIAL]):
     expected = {'.TimePunch': 'false', '.Ledger': 'true'}
     if code >= 30:
         expected['.IconStudio'] = 'false'
@@ -94,7 +94,11 @@ def check_components(tree, code):
         exported = re.search(r'android:exported\([^)]*\)=(true|false)', attrs)
         if kind != 'activity' or not name or not exported:
             raise ValueError('Unexpected public Android component')
-        components.append((name[1], exported[1]))
+        # AGP expands relative component names. Accept only the exact installed namespace.
+        component = name[1]
+        if component.startswith(package + '.'):
+            component = component[len(package):]
+        components.append((component, exported[1]))
     if sorted(components) != sorted(expected.items()):
         raise ValueError('Review public Android components before releasing')
 
@@ -111,7 +115,7 @@ def package_info(apk, module=OFFICIAL, sdk=tool):
                          'android.permission.READ_MEDIA_VISUAL_USER_SELECTED'])
     if not match or sorted(re.findall(r"^uses-permission[^:]*: name='([^']+)'", info, re.M)) != sorted(expected):
         raise ValueError('Unexpected public application ID or permissions')
-    check_components(tree, int(match[1]))
+    check_components(tree, int(match[1]), PACKAGES[module])
     return match[2], int(match[1])
 
 
