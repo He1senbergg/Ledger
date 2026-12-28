@@ -122,3 +122,50 @@ test('explicit imported debit links are exact and preserve legacy net record typ
  assert.throws(()=>validateRecord({...old,source:undefined}),/历史购汇关联/);
  assert.throws(()=>validateRecord({...old,legacyFxPurchaseIds:['old']}),/历史购汇关联/);
 });
+
+test('CFETS supplement validates the same provider, full currency set, date and direction',async()=>{
+ const {fetchCfetsSeries}=await import('../finance/overview-fx.mjs');
+ const codes=['EUR','GBP','HKD','JPY','USD'],calls=[];
+ const request=async url=>{
+  const u=new URL(url),c=u.searchParams.get('base');calls.push(c);
+  assert.equal(u.pathname,'/v2/providers/cfets/rates');assert.equal(u.searchParams.get('quotes'),'CNY');
+  return {ok:true,json:async()=>[{base:c,quote:'CNY',date:'2026-12-25',rate:c==='JPY'?0.041342:7}]};
+ };
+ const s=await fetchCfetsSeries('2026-12-20','2026-12-27',request);
+ assert.deepEqual(calls.sort(),codes);assert.equal(s['2026-12-25'].JPY,.041342);
+ for(const bad of ['2026-12-28','2026-12-26']){
+  await assert.rejects(fetchCfetsSeries('2026-12-20','2026-12-27',async url=>{
+   const c=new URL(url).searchParams.get('base');
+   return {ok:true,json:async()=>[{base:c,quote:'CNY',date:c==='JPY'?bad:'2026-12-25',rate:1}]};
+  }));
+ }
+});
+const fxValues=JPY=>({EUR:7.16,GBP:8.55,HKD:.85,JPY,USD:6.7});
+const fxFriday={schema:1,base:'CNY',source:'Frankfurter / CFETS',start:'2026-12-25',asOf:'2026-12-25',currencies:['EUR','GBP','HKD','JPY','USD'],rates:{'2026-12-25':{sourceDate:'2026-12-25',values:fxValues(.041342)}}};
+test('missing-day dispatch dedup and explicit source-day as-of values',async()=>{
+ const {shouldRequestFx,needsDailyFx,installFxArchive,overviewFxReference,newestFxArchive}=await import('../finance/overview-fx.mjs');
+ const {convertedBalance}=await import('../finance/fx.mjs');
+ const now=1_000_000,today='2026-12-27';
+ const sunday={...fxFriday,asOf:today,rates:{...fxFriday.rates,[today]:fxFriday.rates['2026-12-25']}};
+ assert.equal(shouldRequestFx(today,fxFriday,null,now),true);
+ assert.equal(shouldRequestFx(today,fxFriday,{day:today,at:now-100,phase:'daytime'},now),false);
+ assert.equal(shouldRequestFx(today,fxFriday,{day:today,at:now-600000,phase:'daytime'},now),true);
+ assert.equal(shouldRequestFx(today,sunday,null,now),false);
+  const monday='2026-12-28',early={...sunday,asOf:monday,rates:{...sunday.rates,[monday]:fxFriday.rates['2026-12-25']},lastCheck:{day:monday,phase:'early',state:'carried'}};
+  assert.equal(needsDailyFx(monday,early,'early'),false);
+  assert.equal(needsDailyFx(monday,early,'daytime'),true);
+  assert.equal(shouldRequestFx(monday,early,{day:monday,at:now,phase:'early'},now,600000,'daytime'),true);
+  const checked={...early,lastCheck:{...early.lastCheck,phase:'daytime'}};
+  assert.equal(needsDailyFx(monday,checked,'daytime'),false);
+  const published={...checked,rates:{...checked.rates,[monday]:{sourceDate:monday,values:fxValues(.0415)}}};
+  assert.equal(needsDailyFx(monday,published,'daytime'),false);
+ assert.equal(newestFxArchive(sunday,fxFriday),sunday);
+ try{
+  installFxArchive(sunday);
+  const items=[{currency:'CNY',amount:499587},{currency:'JPY',amount:10000}];
+  const q=historicalBalanceRates(items,today,overviewFxReference);
+  assert.equal(convertedBalance(items,q.rates).amount,500000.42);
+  const x=overviewFxRecords([row('actual',100,'JPY',{date:today,fxRate:.05})],{},overviewFxReference);
+  assert.equal(x.records[0].amount,5);
+ }finally{installFxArchive(null);}
+});
