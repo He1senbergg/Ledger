@@ -212,24 +212,32 @@ public class Ledger extends Activity {
         }
         return ids;
     }
-    private WebAssets checkSite(String user,String key,WebAssets previous)throws Exception{
-        String api="https://api.github.com/repos/"+user+"/Ledger/";
-        byte[] response=WebAssets.get(api+"contents/"+key+"?ref=main",1500000);
-        org.json.JSONArray list=new org.json.JSONArray(new String(response,StandardCharsets.UTF_8));
-        if(list.length()>=1000)throw new IOException("incomplete directory");
-        Map<String,String> ids=new HashMap<>();
-        for(int i=0;i<list.length();i++){
-            org.json.JSONObject entry=list.getJSONObject(i);
-            String name=entry.getString("path");
-            if(!WebAssets.accepts(key,name))continue;
-            if(!"file".equals(entry.getString("type"))||entry.has("target")||
-                ids.put(name,entry.getString("sha"))!=null)throw new IOException("unexpected file");
-        }
+    private static Map<String,String> parseTree(byte[] data)throws IOException{
+        try{
+            org.json.JSONObject response=new org.json.JSONObject(new String(data,StandardCharsets.UTF_8));
+            if(response.getBoolean("truncated"))throw new IOException("incomplete tree");
+            org.json.JSONArray list=response.getJSONArray("tree");
+            Map<String,String> ids=new HashMap<>();
+            for(int i=0;i<list.length();i++){
+                org.json.JSONObject entry=list.getJSONObject(i);
+                String name=entry.getString("path");
+                int slash=name.indexOf('/');
+                if(slash<1||!WebAssets.accepts(name.substring(0,slash),name))continue;
+                String id=entry.getString("sha");
+                if(!"blob".equals(entry.getString("type"))||!entry.getString("mode").matches("100(644|755)")||
+                    !id.matches("[0-9a-f]{40}")||ids.put(name,id)!=null)throw new IOException("unexpected file");
+            }
+            return ids;
+        }catch(org.json.JSONException e){throw new IOException("invalid tree",e);}
+    }
+    private WebAssets checkSite(WebAssets.Remote remote,String user,String key,WebAssets previous)throws IOException{
+        Map<String,String> ids=remote.ids(key);
         if(previous==null&&ids.equals(packagedIds(key)))return null;
         if(previous!=null&&previous.revision.equals(WebAssets.fingerprint(ids)))return previous;
         WebAssets value=WebAssets.sync(key,ids,previous,bundled("mobile/assets.txt"),bundled("mobile/adapter.js"),
-            (path,id)->WebAssets.get("https://raw.githubusercontent.com/"+user+"/Ledger/main/"+path,3000000));
-        saveCache(user,key,value);
+            remote.downloads(previous==null&&ids.size()>3));
+        try{saveCache(user,key,value);}
+        catch(IOException e){throw new IOException("cache",e);}
         return value;
     }
     private void updateIcon(){
@@ -290,15 +298,17 @@ public class Ledger extends Activity {
         refreshScope=selected;checking=true;updateIcon();
         FETCH.execute(()->{
             Map<String,WebAssets> changed=new HashMap<>();
+            WebAssets.Remote remote=new WebAssets.Remote(user,WebAssets::get,Ledger::parseTree);
             List<String> failed=new ArrayList<>();
+            Set<String> reasons=new LinkedHashSet<>();
             for(int i=0;i<KEYS.length;i++){
                 if(!all&&i!=selected)continue;
                 String key=KEYS[i];
                 try{
                     WebAssets old=before.get(key);
-                    WebAssets next=checkSite(user,key,old);
+                    WebAssets next=checkSite(remote,user,key,old);
                     if(next!=old)changed.put(key,next);
-                }catch(Exception err){failed.add(NAMES[i]);}
+                }catch(Exception err){failed.add(NAMES[i]);reasons.add(WebAssets.reason(err));}
             }
             runOnUiThread(()->{
                 if(request!=generation||isDestroyed())return;
@@ -306,17 +316,19 @@ public class Ledger extends Activity {
                 if(all){
                     String result=failed.isEmpty()&&changed.isEmpty()?"五个账本均已是最新":
                         "已更新 "+changed.size()+" 个账本，"+(KEYS.length-changed.size()-failed.size())+" 个已是最新";
-                    if(!failed.isEmpty())result+="\n"+String.join("、",failed)+"检查失败，保留原版";
+                    if(!failed.isEmpty())result+="\n"+String.join("、",failed)+"检查失败，保留原版（"+String.join("、",reasons)+"）";
                     if(page>=0&&changed.containsKey(KEYS[page]))result+="\n当前账本重新进入后生效";
                     lastResult=result;
                     updateIcon();
                     if(page>=0)message(result);
                 }else{
-                    String result=failed.isEmpty()?NAMES[selected]+(changed.isEmpty()?"已是最新，已重新加载":"网页已更新"):
-                        NAMES[selected]+"检查失败，已重新加载本地网页";
                     lastResult="";
                     updateIcon();
-                    reloadPages(target,result);
+                    if(!failed.isEmpty()){
+                        message(NAMES[selected]+"网页检查失败（"+String.join("、",reasons)+"），当前页面已保留");
+                        return;
+                    }
+                    reloadPages(target,NAMES[selected]+(changed.isEmpty()?"已是最新，已重新加载":"网页已更新"));
                 }
             });
         });

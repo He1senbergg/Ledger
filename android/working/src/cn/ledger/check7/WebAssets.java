@@ -37,6 +37,101 @@ final class WebAssets {
             try(InputStream in=conn.getInputStream()){return read(in,limit);}
         }finally{conn.disconnect();}
     }
+    interface Http { byte[] get(String url,int limit)throws IOException; }
+    interface Tree { Map<String,String> parse(byte[] data)throws IOException; }
+
+    /** One anonymous GitHub snapshot per tap. Only the requested site can be installed. */
+    static final class Remote {
+        private final String repo;
+        private final Http http;
+        private final Tree tree;
+        private Map<String,String> index;
+        private Map<String,byte[]> backup;
+        private IOException archiveError,indexError;
+
+        Remote(String user,Http http,Tree tree){
+            this.repo=user+"/Ledger";this.http=http;this.tree=tree;
+        }
+        private Map<String,byte[]> archiveFiles()throws IOException{
+            if(archiveError!=null)throw archiveError;
+            if(backup==null){
+                try{
+                    byte[] data=http.get("https://codeload.github.com/"+repo+"/zip/refs/heads/main",6000000);
+                    backup=unzip(data,"main");
+                }catch(IOException e){archiveError=e;throw e;}
+            }
+            return backup;
+        }
+        private Map<String,String> readIndex()throws IOException{
+            byte[] data;
+            try{
+                data=http.get("https://api.github.com/repos/"+repo+"/git/trees/main?recursive=1",1500000);
+            }catch(IOException api){
+                // A public API quota is separate from signed-in ledger synchronization.
+                Map<String,String> ids=new HashMap<>();
+                try{
+                    for(Map.Entry<String,byte[]> file:archiveFiles().entrySet())
+                        ids.put(file.getKey(),blob(file.getValue()));
+                }catch(IOException unavailable){
+                    if(unavailable!=api)unavailable.addSuppressed(api);
+                    throw unavailable;
+                }
+                return ids;
+            }
+            return tree.parse(data);
+        }
+        Map<String,String> ids(String key)throws IOException{
+            if(indexError!=null)throw indexError;
+            if(index==null){
+                try{index=readIndex();}
+                catch(IOException e){indexError=e;throw e;}
+            }
+            Map<String,String> selected=new HashMap<>();
+            for(Map.Entry<String,String> entry:index.entrySet())
+                if(accepts(key,entry.getKey()))selected.put(entry.getKey(),entry.getValue());
+            return selected;
+        }
+        Download downloads(boolean bulk){
+            return (name,id)->download(name,id,bulk);
+        }
+        private byte[] download(String name,String id,boolean bulk)throws IOException{
+            // First update after installation lacks raw cache files. Avoid dozens of GETs.
+            if(bulk&&backup==null&&archiveError==null){
+                try{archiveFiles();}catch(IOException ignored){/* Try individual files below. */}
+            }
+            if(backup!=null){
+                byte[] file=backup.get(name);
+                if(file!=null&&id.equals(blob(file)))return file;
+            }
+            try{
+                byte[] raw=http.get("https://raw.githubusercontent.com/"+repo+"/main/"+name,3000000);
+                if(id.equals(blob(raw)))return raw;
+            }catch(IOException network){
+                if(backup!=null||archiveError!=null)throw network;
+            }
+            byte[] file=archiveFiles().get(name);
+            if(file==null)throw new IOException("missing file");
+            return file; // sync() always rechecks against the original index, including fallback.
+        }
+    }
+
+    static String reason(Exception error){
+        for(Throwable cause:error.getSuppressed()){
+            if("status 403".equals(cause.getMessage())||"status 429".equals(cause.getMessage()))
+                return "GitHub 拒绝访问或限流，备用下载失败";
+        }
+        if(error instanceof SocketTimeoutException)return "网络超时";
+        if(error instanceof UnknownHostException||error instanceof ConnectException||
+           error instanceof javax.net.ssl.SSLException)return "连接失败";
+        String message=error.getMessage();
+        if("status 403".equals(message)||"status 429".equals(message))return "GitHub 拒绝访问或限流";
+        if("status 404".equals(message))return "仓库或文件不存在";
+        if(message!=null&&message.matches("status [0-9]{3}"))return "GitHub HTTP "+message.substring(7);
+        if("cache".equals(message))return "本机缓存写入失败";
+        if("incompatible finance sync".equals(message))return "财务网页不兼容";
+        if("changed during refresh".equals(message))return "版本不一致，请稍后重试";
+        return "下载或校验失败";
+    }
     static String once(String data,String needle,String replacement)throws IOException{
         int pos=data.indexOf(needle);
         if(pos<0||pos!=data.lastIndexOf(needle))throw new IOException("incompatible finance sync");
@@ -66,7 +161,7 @@ final class WebAssets {
         try{return java.security.MessageDigest.getInstance(name);}
         catch(java.security.NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
     }
-    // GitHub Contents identifies each file by the Git blob object ID.
+    // GitHub identifies each file by its Git blob object ID.
     static String blob(byte[] bytes){
         java.security.MessageDigest md=digest("SHA-1");
         md.update(("blob "+bytes.length+"\0").getBytes(StandardCharsets.US_ASCII));
@@ -130,7 +225,11 @@ final class WebAssets {
         return load(archive,sha,manifest,adapter,null);
     }
     static WebAssets load(byte[] archive,String sha,String manifest,String adapter,String key)throws IOException{
-        if(!sha.matches("[0-9a-f]{40}")||archive.length<22||archive.length>6000000)throw new IOException("archive");
+        if(!sha.matches("[0-9a-f]{40}"))throw new IOException("archive");
+        return prepareSite(key,sha,unzip(archive,sha),manifest,adapter);
+    }
+    private static Map<String,byte[]> unzip(byte[] archive,String ref)throws IOException{
+        if(archive.length<22||archive.length>6000000)throw new IOException("archive");
         // GitHub archives have a central directory and an optional commit comment.
         int end=archive.length-22;
         while(end>=0&&archive.length-end<65558){
@@ -139,7 +238,11 @@ final class WebAssets {
             end--;
         }
         if(end<=0||archive.length-end>=65558)throw new IOException("truncated");
-        String prefix="Ledger-"+sha+"/";
+        if("main".equals(ref)){
+            String commit=new String(archive,end+22,archive.length-end-22,StandardCharsets.US_ASCII);
+            if(!commit.matches("[0-9a-f]{40}"))throw new IOException("invalid snapshot");
+        }
+        String prefix="Ledger-"+ref+"/";
         Map<String,byte[]> result=new HashMap<>();
         int count=0,total=0;
         try(ZipInputStream zip=new ZipInputStream(new ByteArrayInputStream(archive))){
@@ -152,6 +255,8 @@ final class WebAssets {
                 result.put(name,data);
             }
         }
-        return prepareSite(key,sha,result,manifest,adapter);
+        int listed=(archive[end+10]&255)+256*(archive[end+11]&255);
+        if(count!=listed)throw new IOException("incomplete archive");
+        return result;
     }
 }

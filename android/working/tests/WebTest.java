@@ -9,11 +9,15 @@ public class WebTest {
     static String manifest,adapter;
     static String sha="a".repeat(40);
     static byte[] fixture(Path root,String skip,boolean breakHooks)throws IOException{
+        return fixture(root,skip,breakHooks,sha);
+    }
+    static byte[] fixture(Path root,String skip,boolean breakHooks,String ref)throws IOException{
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
         try(ZipOutputStream out=new ZipOutputStream(buf)){
+            if(ref.equals("main"))out.setComment(sha);
             for(String name:manifest.split("\\s+")){
                 if(name.equals(skip))continue;
-                out.putNextEntry(new ZipEntry("Ledger-"+sha+"/"+name));
+                out.putNextEntry(new ZipEntry("Ledger-"+ref+"/"+name));
                 String data=Files.readString(root.resolve(name));
                 if(breakHooks)data=data.replace("submitBatch(batch)","other(batch)");
                 out.write(data.getBytes(java.nio.charset.StandardCharsets.UTF_8));out.closeEntry();
@@ -25,10 +29,71 @@ public class WebTest {
         try{WebAssets.load(data,sha,manifest,adapter);throw new AssertionError();}
         catch(IOException expected){}
     }
+    static void remoteChecks(Path root)throws Exception{
+        byte[] zip=fixture(root,"",false,"main");
+        List<String> calls=new ArrayList<>();
+        WebAssets.Tree noIndex=data->{throw new AssertionError("no response");};
+        WebAssets.Remote limited=new WebAssets.Remote("example",(url,limit)->{
+            calls.add(url);
+            if(url.startsWith("https://api.github.com/"))throw new IOException("status 403");
+            assert url.equals("https://codeload.github.com/example/Ledger/zip/refs/heads/main");
+            return zip;
+        },noIndex);
+        Map<String,String> tree=new HashMap<>();
+        for(String key:List.of("finance","life","time","learn","weekly")){
+            Map<String,String> ids=limited.ids(key);
+            tree.putAll(ids);
+            WebAssets item=WebAssets.sync(key,ids,null,manifest,adapter,limited.downloads(true));
+            assert item.page(key+"/index.html")!=null;
+            assert WebAssets.sync(key,ids,item,manifest,adapter,limited.downloads(false))==item;
+        }
+        assert calls.size()==2:calls;
+        calls.clear();
+        WebAssets.Remote mixed=new WebAssets.Remote("example",(url,limit)->{
+            calls.add(url);
+            if(url.contains("api.github.com"))return new byte[0];
+            if(url.contains("raw.githubusercontent.com"))return new byte[]{1};
+            return zip;
+        },raw->tree);
+        Map<String,String> ids=mixed.ids("life");
+        assert ids.keySet().stream().allMatch(n->n.startsWith("life/"));
+        WebAssets item=WebAssets.sync("life",ids,null,manifest,adapter,mixed.downloads(false));
+        assert calls.size()==3&&item.page("finance/index.html")==null;
+        assert mixed.ids("time").containsKey("time/index.html")&&calls.size()==3;
+        ids.put("life/index.html","0".repeat(40));
+        try{
+            WebAssets.sync("life",ids,null,manifest,adapter,mixed.downloads(true));
+            throw new AssertionError("archive bypassed the original blob ID");
+        }catch(IOException expected){}
+        byte[] partial=fixture(root,"life/index.html",false,"main");
+        WebAssets.Remote missing=new WebAssets.Remote("example",(url,limit)->{
+            if(url.contains("api.github.com"))throw new java.net.SocketTimeoutException();
+            return partial;
+        },noIndex);
+        try{
+            WebAssets.sync("life",missing.ids("life"),null,manifest,adapter,missing.downloads(true));
+            throw new AssertionError("incomplete site accepted");
+        }catch(IOException expected){}
+        assert WebAssets.sync("time",missing.ids("time"),null,manifest,adapter,missing.downloads(true)).page("time/index.html")!=null;
+        calls.clear();
+        WebAssets.Remote broken=new WebAssets.Remote("example",(url,limit)->{
+            calls.add(url);
+            if(url.contains("api.github.com"))throw new IOException("status 429");
+            return Arrays.copyOf(zip,zip.length-40);
+        },noIndex);
+        for(String key:List.of("finance","life","time","learn","weekly")){
+            try{broken.ids(key);throw new AssertionError("truncation");}
+            catch(IOException expected){assert WebAssets.reason(expected).contains("限流");}
+        }
+        assert calls.size()==2:calls;
+        assert !WebAssets.reason(new IOException("sensitive")).contains("sensitive");
+        System.out.println("Shared index, limited API, archive fallback, isolation, partial failure and stale files passed.");
+    }
     public static void main(String[] args)throws Exception{
         Path root=Path.of(".");
         manifest=Files.readString(root.resolve("android/assets.txt"));
         adapter=Files.readString(root.resolve("android/web/adapter.js"));
+        remoteChecks(root);
         byte[] source=fixture(root,"",false);
         reject(Arrays.copyOf(source,source.length-16));
         reject(fixture(root,"finance/app.mjs",false));
