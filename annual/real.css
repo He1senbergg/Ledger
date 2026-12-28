@@ -11,6 +11,8 @@
 .real-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .real-metric{display:flex;flex-direction:column;justify-content:center;text-align:left;min-width:0;gap:6px;min-height:100px;border-radius:12px;padding:14px;border:1px solid var(--line);background:var(--paper)}
 .real-metric strong{font-size:clamp(20px,4.7vw,32px);line-height:1.18;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.real-metric span,.real-metric small{color:var(--muted)}
+/* Separate metric box and its report action on every Ledger preview card. */
+.grid > .card > .real-metric + button[data-report-view]{margin-top:12px}
 .real-months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;min-height:154px}
 .real-month{height:150px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;color:var(--muted);font-size:10px;overflow:hidden}
 .real-month .bars{width:100%;height:100px;display:flex;align-items:flex-end;justify-content:center;gap:2px}.real-month .bars i{display:block;width:min(34%,16px);min-height:2px;background:#95b790;border-radius:3px 3px 0 0}.real-month .bars i.out{background:#bd776d}.real-month .bars .missing{width:100%;height:1px;background:none;border-top:1px dashed var(--line)}.real-month small{font-size:10px;overflow-wrap:normal}

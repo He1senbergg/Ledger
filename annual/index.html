@@ -5,18 +5,18 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>Annual Review · Ledger 年度回顾</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="annual.svg">
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="real.css">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="real.css?v=annual-layout-1">
 </head>
 <body data-view="overview">
 <aside class="sidebar">
  <a class="brand" href="../" target="_blank" rel="noopener noreferrer"><img class="brand-icon" src="annual.svg" alt="" width="49" height="49"><span class="brand-copy"><b>Annual Review</b><small>Ledger · 年度回顾</small></span></a>
  <div class="rail-label">年度档案</div><nav id="nav" aria-label="年度报告"></nav>
- <div class="rail-bottom"><span class="demo-badge">只读真实数据</span><p>五个私有账本 · 私仓汇总<br>不上传或修改原始数据</p><a href="demo.html" target="_blank" rel="noopener noreferrer">查看虚构样稿</a></div>
+ <div class="rail-bottom"><span class="demo-badge">只读真实数据</span><p>五个私有账本 · 私仓汇总<br>不上传或修改原始数据</p></div>
 </aside>
 <main>
 <header class="topbar"><span class="crumb">我的账本 <span>／</span> 年度回顾</span><div class="controls"><label class="sr" for="year">年度</label><select id="year"></select><button id="compare" aria-pressed="false">年度对比</button><button id="export" class="primary" disabled>导出年报</button></div></header>
 <div id="sourceStatus" class="sample" role="status" aria-live="polite"><b>正在准备</b><span>读取已生成的私有年度数据。</span></div>
-<div class="real-toolbar"><button id="connect" type="button">数据连接</button><button id="refresh" type="button">重新读取</button><a href="demo.html" target="_blank" rel="noopener noreferrer">虚构样稿 ↗</a></div>
+<div class="real-toolbar"><button id="connect" type="button">数据连接</button><button id="refresh" type="button">重新读取</button></div>
 <div id="content"></div>
 <footer>Ledger · 个人历史档案 <span>私仓汇总版 · 截至所选年度</span></footer>
 </main>
