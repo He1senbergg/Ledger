@@ -125,10 +125,10 @@ function renderOverview(){
   overviewFxCache={source:records,meta,statRecords:refundOverviewRecords(records,meta,resolution),fx:{...fx,rawMissing:fx.missing,records:refundOverviewRecords(fx.records,meta,resolution,{convertedView:true}),missing:refundOverviewRecords(fx.missing,meta,resolution,{convertedView:true})},invalid:resolution.invalid.size};
  }
  const {fx,statRecords,invalid}=overviewFxCache;
- const info=$('overviewFxArchiveStatus');info.hidden=!allCurrency;info.textContent=fxArchiveLabel()+' · 归档参考 '+fx.referenceCounts.archive+' 笔，公开备选参考 '+fx.referenceCounts.fallback+' 笔';
  $('refundOverviewWarning').hidden=!invalid;
  $('refundOverviewWarning').textContent=invalid?'有 '+invalid+' 笔退款关联失效，暂按原流水统计；请在编辑流水中重新选择或取消关联。':'';
  financeUI.statistics(statRecords,meta,fx);
+ const info=$('overviewFxArchiveStatus');if(info)info.textContent=fxArchiveLabel()+' · 归档参考 '+fx.referenceCounts.archive+' 笔，公开备选参考 '+fx.referenceCounts.fallback+' 笔';
  overviewV6??=createOverviewV6({$,money,escape,table});
  const summary=$('fxAllocationOverview');summary.hidden=!allCurrency||!fx.fxPurchaseLinks.size;const allocations=$('fxAllocationRows');allocations.replaceChildren();if(!summary.hidden){for(const [id,x] of fx.fxPurchaseLinks){const r=records.find(r=>r.id===id);if(!r)continue;const y=fx.records.find(z=>z.id===id)?._overviewOriginal;const item=document.createElement('li'),b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=r.date+' · '+(r.category||r.description||'支出');b.onclick=()=>openEditor(id);item.append(b,document.createTextNode(' '+x.allocations.map(a=>a.date+' '+money(a.foreign/100,r.currency)+' → '+money(a.cny/100)).join('；')+(x.unallocated?'；未分配 '+money(x.unallocated/100,r.currency)+'（普通汇率规则）':'')+(x.invalidIds.length?'；关联已失效，请核对':'')+(y?'；综合 1 '+r.currency+' ≈ '+y.rate.toFixed(5)+' CNY':'')));allocations.append(item);}}
  const notice=$('overviewFxIssues');
