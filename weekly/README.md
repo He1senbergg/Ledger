@@ -17,3 +17,6 @@ Use https://he1senbergg.github.io/Ledger/weekly/#report/ai-infra/2026/W49 or rep
 ## Publishing
 
 In the private repository, add Markdown and its companion JSON under the report ID, update the index in the same Git commit and push. After pushing, check the report link in the deployed reader before sending it through an existing delivery channel. Keep only independently verifiable public material in imported reports. Inspect the referenced publication and omit personal or nonpublic material.
+
+
+年度回顾（可选）：原始档案仓仍只需 Contents 只读。请在年度回顾页另绑定并记住仅授权 AnnualReview-Data 的细粒度令牌（Contents、Actions 均读写），同一浏览器的五个账本可复用；不要扩大原始仓写权限。
