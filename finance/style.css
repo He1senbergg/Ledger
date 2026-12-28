@@ -932,3 +932,21 @@ html.ledger-region-reading body>main,html.ledger-region-reading body>#sidebar{di
 @media(prefers-color-scheme:dark){.ledger-region-page{background:var(--night-panel)}}
 /* No enclosing scroll box in reading mode; all rows participate in the page. */
 .ledger-region-page>#tagMonths.ledger-region-expanded,.ledger-region-page>#projectItems.ledger-region-expanded[role="region"]{border:0;border-radius:0;padding-inline:0}
+
+/* Chart-point detail uses the project-region reading page and a bounded
+   inline scrollbox. The expanded list has no nested vertical scroll. */
+#dailyDetail{min-width:0;overflow-wrap:anywhere;margin-top:12px}
+#dailyDetailHeader{gap:8px;margin-bottom:8px;align-items:center}
+#dailyDetailSummary{font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums;color:inherit;min-width:0}
+#dailyDetailRows{max-block-size:min(420px,58vh);overflow-y:auto;overscroll-behavior:contain;border:1px solid #cbb8b0;border-radius:12px;padding:0 10px;min-width:0;font-size:13px}
+#dailyDetailRows:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}
+.daily-detail-summary{display:none;font-variant-numeric:tabular-nums;line-height:1.55}
+#dailyDetailRows.ledger-region-expanded{max-block-size:none;overflow:visible;border:0;border-radius:0;padding:0}
+#dailyDetailRows.ledger-region-expanded .daily-detail-summary{display:block;font-weight:650;font-size:15px;margin-bottom:12px}
+.daily-detail-note{margin-top:8px}
+.daily-detail-group{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.daily-detail-group:first-of-type{border-top:0;margin-top:0}
+.daily-detail-group h4{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px;margin:0;font-size:13px;font-weight:650}
+.daily-detail-group h4 small{font-weight:400;font-variant-numeric:tabular-nums}
+.daily-detail-group .expense-detail-row:last-child{border-bottom:0}
+.daily-detail-group>p{margin:8px 0}

@@ -4,6 +4,7 @@ import {tagsOf} from './finance.mjs';
 import {availableTags} from './tags.mjs';
 import {swipePage} from './investment-carousel.mjs';
 import {overviewFxDetailLabel,activeFxArchive} from './overview-fx.mjs';
+import {compareLedgerRows} from './refunds.mjs';
 const icons={'饮食':'食','个人护理':'剪','账户验证':'验','住房水电':'⌂','电子设备':'▣','餐饮':'餐','交通':'车','食品饮料':'食','娱乐学习':'娱','日用服饰':'衣','医疗健康':'＋','旅行':'旅','工资奖金':'薪','公积金':'金','待分类':'?'};
 const dailyColors={expense:'#e95f64',income:'#238052'};
 const axisTextColors={expense:'#ae343d',income:'#238052'};
@@ -317,6 +318,30 @@ export function categoryDetailRows(category,{escape:e,money},limit=60){
  }).join('');
 }
 
+// The detail uses exactly the projected, tagged and rounded rows for each chart
+// series. When ALL overlaps currency-specific curves, display the ALL records
+// once, not as multiple copies of the same ledger movement.
+export function dailyDetailGroups(series,date,chartCurrency,end){
+ const groups=[];
+ for(const side of ['expense','income']){
+  const eligible=series.filter(s=>s.side===side);
+  const all=eligible.find(s=>s.c==='ALL');
+  for(const s of all?[all]:eligible){
+   const entries=s.days.filter(d=>d.date<=end&&d.date.startsWith(date)).flatMap(d=>(d.entries||[]).filter(entry=>entry.side===side)).sort((a,b)=>compareLedgerRows(a.record,b.record));
+   const total=entries.reduce((sum,e)=>sum+Math.round(e.amount*100),0)/100;
+   groups.push({name:flowName(side)+(s.c==='ALL'?'':' · '+currencyNames[s.c]),result:{currency:chartCurrency,side},entries,total,overlap:!!all&&eligible.length>1});
+  }
+ }
+ return groups;
+}
+export function dailyDetailMarkup(date,summary,groups,ctx,limit=60){
+ const {escape:e,money}=ctx;
+ const note=groups.some(g=>g.overlap)?'<p class="muted small daily-detail-note">汇总已包含所选币种，以下流水去重列示。</p>':'';
+ const body=groups.map(g=>'<section class="daily-detail-group"><h4>'+e(g.name)+'流水 <small>'+g.entries.length+' 笔 · '+e(money(g.total,g.result.currency))+'</small></h4>'+ (g.entries.length?categoryDetailRows(g,ctx,limit):'<p class="muted small">此期间没有匹配流水。</p>')+(g.entries.length>limit?'<p class="muted small">尚有 '+(g.entries.length-limit)+' 笔未显示</p>':'')+'</section>').join('');
+ const left=groups.reduce((n,g)=>n+Math.max(0,g.entries.length-limit),0);
+ return '<div class="daily-detail-summary">'+e(date+' · '+summary)+'</div>'+note+body+(left?'<button type="button" class="secondary daily-detail-more" data-daily-more>显示更多流水（剩余 '+left+' 笔）</button>':'');
+}
+
 export function createStatisticsUI(ctx){
  const $=id=>document.getElementById(id),{escape:e,money,table}=ctx;
  let categoryResults=new Map,activeCategory=null,entryLimit=60;
@@ -415,7 +440,7 @@ export function createStatisticsUI(ctx){
   const parts=results.map(d=>isAll?`<section class="overview-currency-card investment-card" data-currency-card="${e(d.currency)}">${section(d,true)}</section>`:`<section class="currency-stat-section"><h3>${e(d.currency)}</h3>${section(d)}</section>`).join('');
   $('tagStats').innerHTML=isAll?`<section class="currency-stat-section overview-combined"><div class="list-heading fx-history-entry"><h3>汇总 · 折合人民币<button type="button" class="lab-help-trigger" data-lab-help="labHelpOverviewFx" data-lab-help-title="汇总 · 折合人民币" aria-label="人民币汇总汇率说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></h3><button type="button" class="secondary" data-open-fx-history aria-haspopup="dialog" aria-controls="fxHistoryDialog">历史汇率</button></div><div id="labHelpOverviewFx" class="lab-help-source" hidden><p class="muted small" id="overviewFxArchiveStatus"></p><p>仅将外币流水折合人民币作收支统计，不修改原来的币种、金额、日期或账户余额。</p><p>关联实际购汇的部分按各笔购汇成本折算；未关联或额度不足的部分按手工、同日实际购汇、当日归档汇率依次处理。</p><p><strong>1. 已关联实际购汇：</strong>在外币支出中勾选一笔或多笔购汇流水。先用最新一笔购汇尚未分配的额度，不足再使用更早的购汇；每部分按其购入汇率分别折算后相加。例：100 美元消费关联两笔购汇，新购汇剩 3.64 美元、旧购汇剩 96.36 美元，就分别按这两个汇率折算。</p><p>多笔支出可共享同一购汇，但合计分配不会超过购汇金额。较早的支出先分配，同日先录入者优先。绿色表示已有支出关联，仍可勾选。尚未分配额度仅扣除已关联支出，并非实际账户余额；未关联支出不会自动占用额度。</p><p><strong>2. 未关联或额度不足的部分：</strong>优先使用流水保存的实际汇率，或关联项目唯一有效的手工汇率；否则当天有实际购汇取同日实际汇率（多组取平均）；没有则使用 GitHub Actions 每日归档的 CFETS 人民币中间价。非交易日或当天尚未更新时，取此前最后一个有效汇率，绝不取未来汇率。今天缺少归档时，首次联网打开触发独立汇率任务，不额外查询基金；凌晨未发布的报价会在工作日 10:00 后或晚间复核。</p><p>例如今天消费 100 美元，没有关联或购汇，暂按 7.00 折算为 ¥700；同步到当日中间价 7.05 后，统计变为 ¥705。离线可使用上次同步到本机的归档；归档不可用时标明公开备选，无有效汇率不显示不完整汇总。</p><p>关联回款按实际到账日折算，再归入原支出日期，实际到账金额不变。</p></div>${missing.length?'<p class="notice">所选或对比区间有 '+missing.length+' 笔缺少历史汇率，暂不显示不完整汇总。</p>':section(combined)}</section><details id="statsCurrencyBreakdown" class="finance-disclosure" ${breakdownOpen?'open':''}><summary>各币种明细</summary><div data-currency-cards class="overview-currency-cards">${parts}</div><div data-currency-dots class="investment-card-dots" role="img" hidden></div></details>`:parts;
   currencyCarousel.updated();
-  data=isAll?(missing.length?null:combined):results[0];chartScope={from,to,records,meta,fx,tag:$('statsTag').value};selection=null;
+  data=isAll?(missing.length?null:combined):results[0];chartScope={from,to,records,meta,fx,tag:$('statsTag').value};if(!expandedDaily())selection=null;
   $('tagMonths').innerHTML=data?table(['月份 · '+data.currency,'收入（含其它）','日常支出'],data.months.map(m=>[m.month,money(m.income,data.currency),money(m.expense,data.currency)]),true):'';
   renderDaily();
  }
@@ -427,12 +452,15 @@ export function createStatisticsUI(ctx){
    const key=cursor.toISOString().slice(0,len);if(!map.has(key))map.set(key,{date:key,...Object.fromEntries(series.map(s=>[s.id,0]))});cursor.setUTCDate(cursor.getUTCDate()+1);
   }
   for(const s of series){
-   for(const day of s.days){const row=map.get(day.date.slice(0,len));if(row)row[s.id]=Math.round((row[s.id]+day[s.side])*100)/100;}
+   for(const day of s.days){if(day.date>end)continue;const row=map.get(day.date.slice(0,len));if(row)row[s.id]=Math.round((row[s.id]+day[s.side])*100)/100;}
   }
   return [...map.values()];
  }
- let shownRows=[];
- function renderDaily({latest=true}={}){
+ let shownRows=[],dailyDeferred=false;
+ const expandedDaily=()=>!!$('dailyDetailRows').classList.contains?.('ledger-region-expanded');
+ function renderDaily({latest=true,preserveSelection=false}={}){
+  if(expandedDaily()){dailyDeferred=true;return;}
+  const previous=preserveSelection?selection:null,detailTop=$('dailyDetailRows').scrollTop;
   clearDay();dailyMode=$('dailyMode').value;
   const unit=$('dailyUnit').value,spacing=Number($('dailySpacing').value)||55,mode=$('dailyCurrency').value,custom=mode==='custom',keys=custom?customCurrencies:[mode],sides=dailyMode==='all'?['expense','income']:[dailyMode],dual=sides.length===2;
   $('dailyStatsTitle').textContent=({day:'日',month:'月',year:'年'}[unit])+'收支统计';
@@ -449,7 +477,7 @@ export function createStatisticsUI(ctx){
   chartSeries=keys.flatMap(c=>{
    const converted=custom||c==='ALL';
    const records=converted?(c==='ALL'?scope.fx.records:scope.fx.records.filter(r=>(r._refundTargetCurrency||r._overviewOriginal?.currency||r.currency)===c)):scope.records;
-   const days=periodStatistics(records,{from:scope.from,to:scope.to,currency:converted?'CNY':c,meta:scope.meta,tag:scope.tag}).days;
+   const days=periodStatistics(records,{from:scope.from,to:scope.to,currency:converted?'CNY':c,meta:scope.meta,tag:scope.tag,includeDayEntries:true}).days;
    return sides.map(side=>({id:c+'-'+side,c,side,days,name:(custom?currencyNames[c]+' · ':'')+axisNames[side],color:custom&&keys.length>1?customInks[side][c]:dailyColors[side],dash:custom&&dual&&side==='income'}));
   });
   const rows=shownRows=dailyRows(unit,scope,chartSeries);
@@ -474,12 +502,23 @@ export function createStatisticsUI(ctx){
   $('dailyAxis').innerHTML=axis(sides[0],false);
   $('dailyAxisRight').innerHTML=dual?axis('income',true):'';
   $('dailyChart').innerHTML=`<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="收支曲线，${e(chartCurrency)}"><g>${levels.map(n=>{const yy=levelY(n);return `<line x1="0" x2="${width}" y1="${yy}" y2="${yy}" stroke="${n===0?'#a68d86':'#e6ddda'}" stroke-width="${n===0?1.4:1}"/>`;}).join('')}</g>${chartSeries.map(s=>`<polyline points="${rows.map((d,i)=>x(i)+','+y(d[s.id],s.side)).join(' ')}" fill="none" stroke="${s.color}" stroke-width="2.5" ${s.dash?'stroke-dasharray="5 3"':''}/>`).join('')}${rows.map((d,i)=>`<g role="button" tabindex="0" aria-pressed="false" data-daily-date="${d.date}" aria-label="${d.date} ${chartSeries.map(s=>e(s.name+' '+money(d[s.id],chartCurrency))).join('，')}"><rect x="${x(i)-Math.min(spacing/2,26)}" y="${top}" width="${Math.min(spacing,52)}" height="${bottom-top}" fill="transparent"/>${chartSeries.map(s=>`<circle cx="${x(i)}" cy="${y(d[s.id],s.side)}" r="3.5" fill="${s.color}"/>`).join('')}<text x="${x(i)}" y="${spacing<=30?height-8:235}" text-anchor="${spacing<=30?'start':'middle'}" ${spacing<=30?'transform="rotate('+(spacing<=12?-90:-50)+' '+x(i)+' '+(height-8)+')"':''} fill="#826e69" font-size="11">${unit==='day'?d.date.slice(5):d.date}</text></g>`).join('')}</svg>`;
+  if(previous&&shownRows.some(d=>d.date===previous)){const selected=$('dailyChart').querySelector('[data-daily-date=+previous+]');if(selected){selection=previous;selected.classList.add('daily-selected');selected.setAttribute('aria-pressed','true');paintDay();$('dailyDetailRows').scrollTop=detailTop;}}
   if(latest)requestAnimationFrame(()=>{$('dailyScroll').scrollLeft=$('dailyScroll').scrollWidth;});
  }
- function clearDay(){selection=null;$('dailyDetail').hidden=true;const old=$('dailyChart').querySelector('.daily-selected');if(old){old.classList.remove('daily-selected');old.setAttribute('aria-pressed','false');}}
- function showDay(ev){const el=ev.target.closest('[data-daily-date]');if(!el||!chartScope)return;const date=el.dataset.dailyDate;if(selection===date){clearDay();return;}clearDay();selection=date;el.classList.add('daily-selected');el.setAttribute('aria-pressed','true');const d=shownRows.find(d=>d.date===date);if(!d)return;$('dailyDetail').textContent=date+' · '+chartSeries.map(s=>s.name+' '+money(d[s.id],chartCurrency)).join(' / ');$('dailyDetail').hidden=false;}
+ function clearDay(){selection=null;$('dailyDetail').hidden=true;$('dailyDetailSummary').textContent='';$('dailyDetailRows').replaceChildren();const old=$('dailyChart').querySelector('.daily-selected');if(old){old.classList.remove('daily-selected');old.setAttribute('aria-pressed','false');}}
+ function paintDay(){const d=shownRows.find(d=>d.date===selection);if(!d||!chartScope)return;
+  const end=chartScope.to<ctx.today()?chartScope.to:ctx.today(),groups=dailyDetailGroups(chartSeries,selection,chartCurrency,end);
+  const summary=chartSeries.map(s=>s.name+' '+money(d[s.id],chartCurrency)).join(' / ');
+  $('dailyDetailSummary').textContent=selection+' · '+summary;
+  // All records are inside the bounded inline scrollbox; the same live list
+  // is moved into the existing fullscreen reading page without truncation.
+  $('dailyDetailRows').innerHTML=dailyDetailMarkup(selection,summary,groups,ctx,Infinity);
+  $('dailyDetail').hidden=false;
+ }
+ function showDay(ev){const el=ev.target.closest('[data-daily-date]');if(!el||!chartScope)return;const date=el.dataset.dailyDate;if(selection===date){clearDay();return;}clearDay();selection=date;el.classList.add('daily-selected');el.setAttribute('aria-pressed','true');paintDay();$('dailyDetailRows').scrollTop=0;}
  $('dailyChart').onclick=showDay;$('dailyChart').onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();showDay(ev);}};
- document.addEventListener('click',ev=>{if(selection&&!ev.target.closest('#dailyChart'))clearDay();});
+ $('dailyDetailRows').addEventListener('daily-detail-restore',()=>{if(!dailyDeferred)return;dailyDeferred=false;renderDaily({latest:false,preserveSelection:true});});
+ document.addEventListener('click',ev=>{if(selection&&!expandedDaily()&&!ev.target.closest('#dailyChart,#dailyDetail,#dailyDetailRowsFullscreenPage'))clearDay();});
  for(const id of ['dailyCurrency','dailyMode','dailyUnit','dailySpacing'])$(id).onchange=()=>renderDaily();
  for(const id of ['statsFrom','statsTo','statsCurrency','statsSide','statsTag'])$(id).onchange=()=>ctx.renderOverview();
  let dailyWidth=0,dailyResizeFrame;

@@ -16,13 +16,13 @@ export function combinedInvestment(summaries){
  const sum=key=>Math.round(summaries.reduce((n,s)=>n+Math.round(s[key]*100),0))/100;
  const buys=sum('buys'),profit=sum('profit');return {buys,profit,value:sum('value'),sells:sum('sells'),distributed:sum('distributed'),roi:buys?profit/buys:null,incomplete:summaries.some(s=>!!s.warning)};
 }
-export function periodStatistics(records,{from,to,currency='CNY',side='expense',tag='',meta={},includeEntries=false}){
+export function periodStatistics(records,{from,to,currency='CNY',side='expense',tag='',meta={},includeEntries=false,includeDayEntries=false}){
  const previous=comparisonRange(from,to),groups=new Map,days=new Map,months=new Map;let total=0,count=0,early=0,pending=0,previousTotal=0,legacyNet=0,legacyCount=0;
  for(const r of records){if(r.deleted||r.currency!==currency)continue;const current=r.date>=from&&r.date<=to,prior=r.date>=previous.from&&r.date<=previous.to;if(!current&&!prior)continue;
   if(current&&r.kind==='历史净额'&&!tag){legacyNet+=Math.round(r.amount*100);legacyCount++;}const direction=r.kind==='支出'?'expense':['收入','其它','其他'].includes(r.kind)?'income':null;if(!direction)continue;
   if(r.date<'2025-06-01'){if(current&&direction===side)early++;continue;}
   const tags=tagsOf(r,meta);if(tag&&!tags.includes(tag))continue;const primary=tags[0]||'待分类',amount=Math.round((direction==='expense'?r.amount:-r.amount)*100);
-  if(current){const day=days.get(r.date)||{date:r.date,income:0,expense:0};day[direction]+=amount;days.set(r.date,day);const month=r.date.slice(0,7),m=months.get(month)||{month,income:0,expense:0};m[direction]+=amount;months.set(month,m);}
+  if(current){const day=days.get(r.date)||{date:r.date,income:0,expense:0};day[direction]+=amount;if(includeDayEntries)(day.entries??=[]).push({record:r,amount:amount/100,side:direction});days.set(r.date,day);const month=r.date.slice(0,7),m=months.get(month)||{month,income:0,expense:0};m[direction]+=amount;months.set(month,m);}
   if(direction!==side)continue;const g=groups.get(primary)||{tag:primary,amount:0,previous:0,count:0,color:categoryColor(primary)};
   if(current){if(includeEntries)(g.entries??=[]).push({record:r,amount:amount/100});g.amount+=amount;g.count++;total+=amount;count++;if(primary==='待分类')pending++;}if(prior){g.previous+=amount;previousTotal+=amount;}groups.set(primary,g);
  }

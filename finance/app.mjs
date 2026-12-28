@@ -178,6 +178,7 @@ for(const id of ['fxAllocationNext','fxAllocationNextBottom'])$(id).onclick=()=>
 $('fxAllocationPage').onchange=()=>turnFxAllocationPage(Number($('fxAllocationPage').value));
 $('fxAllocationRows').onclick=ev=>{const b=ev.target.closest('[data-fx-allocation-id]');if(b)openEditor(b.dataset.fxAllocationId);};
 mountRegionFullscreen({heading:$('tagMonths').previousElementSibling,content:$('tagMonths'),title:'区间内各月收支'});
+mountRegionFullscreen({heading:$('dailyDetailHeader'),content:$('dailyDetailRows'),title:'收支流水明细',onClose:()=>$('dailyDetailRows').dispatchEvent(new Event('daily-detail-restore'))});
 
 $('overviewFxRetry').onclick=async()=>{const b=$('overviewFxRetry');b.disabled=true;try{const changed=await refreshHistoryRates(true);overviewFxCache=null;renderOverview();if(!changed)toast('未取得新的汇率归档，可稍后重试。');}finally{b.disabled=false;}};
 let fxArchiveToken=null,fxArchiveRequest=null,fxArchiveChecked=0,fxArchiveCheckedDay='',fxArchiveCheckedPhase='',fxArchiveCached=false,fxArchiveError='';
