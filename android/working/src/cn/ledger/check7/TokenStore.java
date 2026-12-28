@@ -35,25 +35,35 @@ final class TokenStore {
     }
     String mode(String site){return prefs.getString(prefix+"mode:"+site,AUTO);}
     boolean has(String slot){return prefs.contains(prefix+slot);}
-    private SharedPreferences.Editor choose(String site,String mode){
-        return prefs.edit().putString(prefix+"mode:"+site,mode)
+    private SharedPreferences.Editor choose(SharedPreferences.Editor edit,String site,String mode){
+        return edit.putString(prefix+"mode:"+site,mode)
             .putString(prefix+"revision:"+site,UUID.randomUUID().toString());
     }
-    void select(String site,String mode){choose(site,mode).apply();}
+    void select(String site,String mode){choose(prefs.edit(),site,mode).apply();}
     void remove(String slot){
-        SharedPreferences.Editor edit=slot.equals(SHARED)?prefs.edit():choose(slot,WEB);
+        SharedPreferences.Editor edit=slot.equals(SHARED)?prefs.edit():choose(prefs.edit(),slot,WEB);
         edit.remove(prefix+slot).apply();
     }
     private static String encode(byte[] bytes){return Base64.encodeToString(bytes,Base64.NO_WRAP);}
-    boolean save(String slot,String value){
+    boolean save(String slot,String value,String... shareWith){
+        if(shareWith.length>0&&!SHARED.equals(slot))return false;
         try{
-            String id=UUID.randomUUID().toString();
-            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE,key(true));
-            cipher.updateAAD((prefix+slot+":"+id).getBytes(StandardCharsets.UTF_8));
-            String sealed=id+":"+encode(cipher.getIV())+":"+encode(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)));
-            SharedPreferences.Editor edit=slot.equals(SHARED)?prefs.edit():choose(slot,OWN);
-            return edit.putString(prefix+slot,sealed).commit();
+            SharedPreferences.Editor edit=prefs.edit();
+            if(value.isEmpty()){
+                // Reuse an existing shared credential only after confirming it still decrypts.
+                if(shareWith.length==0||refresh().isEmpty())return false;
+            }else{
+                String id=UUID.randomUUID().toString();
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE,key(true));
+                cipher.updateAAD((prefix+slot+":"+id).getBytes(StandardCharsets.UTF_8));
+                String sealed=id+":"+encode(cipher.getIV())+":"+encode(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+                edit.putString(prefix+slot,sealed);
+                if(!SHARED.equals(slot))choose(edit,slot,OWN);
+            }
+            // One preferences transaction. Only the bindings change, never the individual secrets.
+            for(String site:shareWith)choose(edit,site,SHARED);
+            return edit.commit();
         }catch(Exception ignored){return false;}
     }
     static final class Access {

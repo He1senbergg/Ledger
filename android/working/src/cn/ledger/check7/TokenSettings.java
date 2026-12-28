@@ -4,6 +4,7 @@ import android.content.Context;
 import android.text.InputType;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import static cn.ledger.check7.TokenStore.*;
 
@@ -55,6 +56,17 @@ final class TokenSettings {
         token.setSaveEnabled(false);token.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         token.setImeOptions(token.getImeOptions()|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         d.setOnDismissListener(ignored->token.getText().clear());
+        CheckBox all=new CheckBox(d.getContext());
+        if(shared){
+            AppTheme theme=AppTheme.of(context);
+            all.setText("一键应用到全部账本");
+            all.setTextSize(16);all.setTextColor(theme.ink);
+            all.setButtonTintList(android.content.res.ColorStateList.valueOf(theme.green));
+            all.setMinHeight(Math.round(48*context.getResources().getDisplayMetrics().density));
+            all.setFilterTouchesWhenObscured(true);
+            d.content(all);
+            d.explain((store.has(slot)?"留空并勾选可沿用已存共享 Token。":"")+"勾选并保存后，五个账本都改用共享 Token。保留独立配置和网页原有令牌。");
+        }
         if(store.has(slot))d.danger("移除本机的"+label+" Token",()->{
             LedgerDialog confirm=new LedgerDialog(context,"移除"+label+" Token？",null);
             confirm.explain("保留网页原有 Token 和账本数据。"+(shared?"使用共享的账本将失去 App 授权，网页刷新将使用匿名请求。":"此账本改为仅网页。"));
@@ -63,10 +75,14 @@ final class TokenSettings {
         });
         d.confirm("保存",()->{
             String value=token.getText().toString().trim();
-            if(!value.matches("[!-~]{1,1024}")){token.setError("请填写有效 Token，不能含空白");return;}
-            if(!store.save(slot,value)){token.setError("本机加密保存失败，请重试");return;}
+            boolean applyAll=shared&&all.isChecked();
+            boolean reuse=applyAll&&token.length()==0&&store.has(SHARED);
+            if(!reuse&&!value.matches("[!-~]{1,1024}")){token.setError("请填写有效 Token，不能含空白");return;}
+            if(!store.save(slot,value,applyAll?keys:new String[0])){
+                token.setError(reuse?"无法使用已存共享 Token，请重新填写":"本机加密保存失败，请重试");return;
+            }
             d.dismiss();
-            if(shared)show();else books();
+            if(shared&&!applyAll)show();else books();
         });
         d.show();
     }
