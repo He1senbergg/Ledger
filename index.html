@@ -81,11 +81,20 @@
         .card.weekly:hover { background: #42364e; border-color: #ba98d1; }
       }
     }
+    /* Independent, compact annual review entry, aligned with the title. */
+    header { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+    .home-title { min-width:0; }
+    .annual-entry { display:inline-flex; flex:none; align-items:center; gap:.55rem; padding:.45rem .7rem; border:1px solid #b9c9cf; border-radius:.9rem; color:#173748; background:#e9eef0; text-decoration:none; font-weight:650; font-size:.95rem; white-space:nowrap; -webkit-tap-highlight-color:transparent; }
+    .annual-entry img { display:block; width:2.1rem; height:2.1rem; }
+    .annual-entry:focus-visible { outline:3px solid #4d6976; outline-offset:3px; }
+    @media (hover:hover) and (pointer:fine) { .annual-entry:hover { background:#f4f8fa; border-color:#4d6976; } }
+    @media (max-width:47.5rem) { .annual-entry { gap:.4rem; padding:.4rem .55rem; font-size:.81rem; border-radius:.7rem; } .annual-entry img { width:1.75rem; height:1.75rem; } }
+    @media (prefers-color-scheme:dark) { .annual-entry { background:#243845; border-color:#435e70; color:#f3dba0; } }
   </style>
 </head>
 <body>
   <main>
-    <header><h1>Ledger</h1><p>我的账本</p><div class="codex-credit">使用 Codex 制作</div></header>
+    <header><div class="home-title"><h1>Ledger</h1><p>我的账本</p><div class="codex-credit">使用 Codex 制作</div></div><a class="annual-entry" href="./annual/" target="_blank" rel="noopener"><img src="./annual/annual.svg" alt=""><span>年度回顾</span></a></header>
     <nav aria-label="账本入口">
       <ul>
         <li><a class="card" href="./life/" target="_blank" rel="noopener">
