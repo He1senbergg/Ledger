@@ -48,3 +48,42 @@ test('small JPY rate and constant curve use finite local scale; change includes 
  assert.ok(fxChartScale([2,4],'change').min<=0);
  assert.ok(fxChartScale([-2,-4],'change').max>=0);
 });
+
+test('history dialog currency selection never overwrites the explicit metric choice',async()=>{
+ const {createFxHistoryDialog}=await import('../finance/statistics-ui.mjs');
+ const {installFxArchive}=await import('../finance/overview-fx.mjs');
+ const original={document:globalThis.document,ResizeObserver:globalThis.ResizeObserver,requestAnimationFrame:globalThis.requestAnimationFrame};
+ const nodes=new Map();
+ function node(id){
+  if(nodes.has(id))return nodes.get(id);
+  const el={value:'',children:[],dataset:{},attributes:{},hidden:false,open:false,innerHTML:'',clientWidth:320,scrollLeft:0,scrollWidth:320,
+   setAttribute(k,v){this.attributes[k]=v},classList:{add(){},remove(){}},querySelectorAll(){return []},replaceChildren(){},
+   showModal(){this.open=true},close(){this.open=false;this.closeHandler?.()},addEventListener(k,f){if(k==='close')this.closeHandler=f}};
+  nodes.set(id,el);return el;
+ }
+ const button=(key,value)=>({dataset:{[key]:value},attributes:{},setAttribute(k,v){this.attributes[k]=v}});
+ node('fxHistoryMetric').children=['rate','change'].map(x=>button('fxMetric',x));
+ node('fxHistoryChoices').children=['USD','JPY','EUR','GBP','HKD'].map(x=>button('fxCurrency',x));
+ node('fxHistoryMode').value='USD';node('fxHistoryUnit').value='day';node('fxHistorySpacing').value='55';
+ globalThis.document={body:{insertAdjacentHTML(){}},getElementById:node};
+ globalThis.ResizeObserver=class{observe(){}};
+ globalThis.requestAnimationFrame=f=>{f();return 1;};
+ try{
+  installFxArchive({schema:1,base:'CNY',source:'Frankfurter / CFETS',currencies:['USD','JPY','GBP','HKD','EUR'],...archive});
+  const dialog=createFxHistoryDialog({escape:String,today:()=>last});
+  dialog.open();
+  const selectMode=v=>{node('fxHistoryMode').value=v;node('fxHistoryMode').onchange();};
+  const selectMetric=v=>{const b=node('fxHistoryMetric').children.find(x=>x.dataset.fxMetric===v);node('fxHistoryMetric').onclick({target:{closest:()=>b}});};
+  const expectMetric=v=>{
+   assert.match(node('fxHistoryAxis').innerHTML,v==='rate'?/元 \/ 1外币/:/>%<\//);
+   assert.match(node('fxHistoryChart').innerHTML,v==='rate'?/每一单位外币折合人民币/:/相对于起始日的涨跌幅/);
+   assert.equal(node('fxHistoryMetric').children.find(x=>x.dataset.fxMetric===v).attributes['aria-pressed'],'true');
+  };
+  selectMetric('rate');for(const mode of ['JPY','multi','custom','EUR']){selectMode(mode);expectMetric('rate');}
+  selectMetric('change');for(const mode of ['USD','custom','multi','GBP']){selectMode(mode);expectMetric('change');}
+  node('fxHistoryDialog').close();dialog.open();expectMetric('change');
+ }finally{
+  installFxArchive(null);
+  for(const [key,value] of Object.entries(original)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
+ }
+});
