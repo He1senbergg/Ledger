@@ -142,7 +142,7 @@ private constructor(
 
     companion object {
         // A repository ZIP also contains the other sites. Bound both transfer and expansion.
-        private const val ATLAS_LIMIT = 40_000_000
+        private const val ATLAS_LIMIT = 48_000_000
         const val ARCHIVE_LIMIT = ATLAS_LIMIT + 8_000_000
         private const val UNPACKED_LIMIT = ATLAS_LIMIT + 16_000_000
         private val atlasFile = Regex(
@@ -150,8 +150,9 @@ private constructor(
         )
 
         fun fileLimit(name: String) = when (name) {
-            "annual/land.js" -> 12_000_000
-            "atlas/countries.bin", "atlas/districts.bin", "atlas/places-us.bin" -> 5_000_000
+            "annual/land.js" -> 20_000_000
+            "atlas/countries.bin" -> 9_000_000
+            "atlas/districts.bin", "atlas/places-us.bin" -> 5_000_000
             else -> 3000000
         }
 

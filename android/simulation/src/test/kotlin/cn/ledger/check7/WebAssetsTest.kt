@@ -67,13 +67,13 @@ class WebAssetsTest {
         val files = linkedMapOf(entry to html.toByteArray())
         val random = java.util.Random(7)
         fun bytes(size: Int) = ByteArray(size).also(random::nextBytes)
-        files["annual/land.js"] = bytes(12_000_000)
-        files["atlas/countries.bin"] = bytes(5_000_000)
+        files["annual/land.js"] = bytes(20_000_000)
+        files["atlas/countries.bin"] = bytes(9_000_000)
         files["atlas/districts.bin"] = bytes(5_000_000)
         files["atlas/places-us.bin"] = bytes(5_000_000)
-        repeat(4) { files["atlas/terrain/r1-$it.js"] = bytes(3_000_000) }
-        val tail = "atlas/terrain/r1-4.js"
-        files[tail] = bytes(40_000_000 - files.values.sumOf { it.size })
+        repeat(2) { files["atlas/terrain/r1-$it.js"] = bytes(3_000_000) }
+        val tail = "atlas/terrain/r1-2.js"
+        files[tail] = bytes(48_000_000 - files.values.sumOf { it.size })
         fun refresh(old: WebAssets?) = WebAssets.sync(
             "atlas", files.mapValues { WebAssets.blob(it.value) }, old, entry, ""
         ) { name, _ -> files.getValue(name) }
