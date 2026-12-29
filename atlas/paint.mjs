@@ -1,7 +1,7 @@
 /* global globePoint, globeCameraMix, globeAngle */
 import {drawVehicle} from './vehicles.mjs?v=6';
 
-import {regions} from './regions.mjs?v=10';
+import {regions} from './regions.mjs?v=11';
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));

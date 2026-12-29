@@ -1,5 +1,5 @@
 import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=8';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=10';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=11';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -10,7 +10,7 @@ const when=v=>v.dateLabel||v.date||'日期不详';
 const period=v=>v.date.slice(0,4)||'?';
 const unique=items=>[...new Set(items)];
 const url=new URL(location.href);
-let lighting=true,resetCount=()=>{};
+let lighting=true;
 let data={visits:[],storageMode:'unavailable'},shown=[],editUid,picking=false,loading=true;
 const writable=()=>!loading&&['cloud','local'].includes(data.storageMode);
 const selectOptions=(el,items,value)=>{
@@ -56,10 +56,20 @@ function render(){
   shown.unshift({...previous,carry:true,connectFromPrevious:false});
  }
  const visits=shown.filter(v=>!v.carry&&v.kind!=='pass');
- const places=unique(visits.map(v=>v.id)).length,countries=unique(visits.map(v=>v.country).filter(Boolean)).length;
- const displayCount=(n,unit)=>$('summary').innerHTML=shown.length?'<b>'+n+'</b> '+unit+(countries?'　<b>'+countries+'</b> 个国家和地区':''):'我的足迹';
- resetCount=()=>displayCount(places,'个地点');
- resetCount();
+ const places=unique(visits.map(v=>v.id)).length;
+ const displayCount=(n,unit,total,note='')=>{
+  $('summary').innerHTML=shown.length?'<b>'+n+'</b> '+unit+(total?'　<b>'+total+'</b> 个国家和地区':''):'我的足迹';
+  $('coverage').textContent=note;
+  $('coverage').hidden=!note;
+ };
+ function regionCount({cities,countries,unmatched,countryOnly}){
+  if(!lighting||!latest)return displayCount(places,'个地点',countries);
+  const notes=[];
+  if(cities&&countryOnly)notes.push(countryOnly+' 个地点仅点亮国家或地区');
+  if(unmatched)notes.push(unmatched+' 个地点未匹配边界');
+  displayCount(cities||places,cities?'座城市':'个地点',countries,notes.join(' · '));
+ }
+ displayCount(places,'个地点',0);
  $('screenPlay').hidden=!shown.length;
  $('filters').hidden=!data.visits.length;
  $('empty').hidden=!!shown.length;
@@ -75,7 +85,7 @@ function render(){
  $('storage').classList.toggle('warn',!!data.warning);
  range.max=Math.max(0,shown.length-1);
  range.disabled=shown.length<=1;
- showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,n=>{if(lighting)displayCount(n,'座城市');},lighting&&!!latest,!trip.value);
+ showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,regionCount,lighting&&!!latest,!trip.value);
 }
 async function refresh(uid,first=false){
  loading=true;
@@ -107,7 +117,6 @@ trip.onchange=render;
 $('lights').onclick=()=>{
  lighting=!lighting;
  $('lights').setAttribute('aria-pressed',lighting);
- if(!lighting)resetCount();
  setLighting(lighting);
 };
 const main=document.querySelector('main');

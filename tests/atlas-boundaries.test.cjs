@@ -8,6 +8,7 @@ const {gunzipSync}=require('node:zlib');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file));
 const world=JSON.parse(gunzipSync(read('atlas/countries.bin')));
 const areas=JSON.parse(gunzipSync(read('atlas/districts.bin')));
+areas.USA=JSON.parse(gunzipSync(read('atlas/places-us.bin')));
 const land=read('annual/land.js').toString().split('\n');
 function layer(key){
  const prefix='const TERRAIN_'+key+'_LINES=';
@@ -156,8 +157,30 @@ test('border towns, islands and airports retain their own country fill',()=>{
   [-55.885107,-27.357832,'ARG'],[-70.761635,7.090664,'COL'],[-86.471497,30.400101,'USA'],
   [148.951996,-20.3581,'AUS'],[29.576401,36.141701,'GRC'],[-81.546,21.6165,'CUB'],
   [155.565002,-7.41694,'SLB'],[-88.044985,17.683792,'BLZ'],[-140.945999,-18.0748,'PYF'],
-  [33.366635,35.166677,'CYP'],[63.241349,45.691357,'KAZ']
+  [33.366635,35.166677,'CYP'],[63.241349,45.691357,'KAZ'],
+  [24.14662,65.84811,'FIN'],[-1.79622,43.36859,'ESP'],[14.55328,12.77515,'CMR'],
+  [-52.9394,65.412498,'GRL'],[156.396111,-6.711944,'SLB'],[170.231995,-19.516399,'VUT']
  ])assert.equal(find(x,y).iso,code,x+','+y);
+});
+
+test('a short offshore tolerance does not bridge an estuary or the open sea',()=>{
+ assert.equal(find(110.320026,20.050002).name,'海口市');
+ assert.equal(find(0,0).iso,undefined);
+ assert.equal(find(113.66,22.18).name,undefined);
+});
+
+test('territories retain separate fills while sharing census data',()=>{
+ for(const [lon,lat,iso,name] of [
+  [-67.135,18.44415,'PRI','Cabán'],[144.90193,13.54635,'GUM','North Gayinero'],
+  [-170.82445,-14.32515,'ASM','Failolo'],[-64.70582,17.74365,'VIR','Christiansted'],
+  [145.72059,15.1638,'MNP','Chalan Kiya'],[105.61708,-10.4887,'IOA','Christmas Island'],
+  [-68.15464,47.30635,'USA','Grand Isle'],[-99.11213,26.51795,'USA','Salineño'],
+  [-106.10863,31.43115,'USA','Tornillo'],[-122.26923,48.99295,'USA','Sumas']
+ ]){
+  const m=find(lon,lat);
+  assert.equal(m.iso,iso,name);
+  assert.equal(m.name,name);
+ }
 });
 
 test('Chinese coastal arrivals land inside the painted district',()=>{

@@ -624,7 +624,27 @@ function geographicRows(rows,lat,reach){
  if(last-first>=15)return rows;
  const ids=new Set();for(let j=first;j<=last;j++)for(const i of bands[j])ids.add(i);return [...ids].sort((a,b)=>a-b).map(i=>rows[i]);
 }
-function geographicVectors(points){let vectors=geographyVectors.get(points);if(!vectors){vectors=points.map(([lon,lat])=>v3(lat,lon));geographyVectors.set(points,vectors)}return vectors}
+function geographicVectors(points,R){
+ let levels=geographyVectors.get(points);
+ if(!levels){
+  levels={full:points.map(([lon,lat])=>v3(lat,lon))};
+  geographyVectors.set(points,levels);
+ }
+ // Orthographic projection cannot expand a 3D chord by more than R.
+ // Keep every segment endpoint and limit skipped detail to a quarter pixel.
+ if(!R||R>2000||points.length<16)return levels.full;
+ const radius=R<=500?500:2000;
+ if(!levels[radius]){
+  let last=levels.full[0];
+  const limit=(.25/radius)**2;
+  levels[radius]=levels.full.filter((v,i)=>{
+   if(i&&i<points.length-1&&(v[0]-last[0])**2+(v[1]-last[1])**2+(v[2]-last[2])**2<limit)return false;
+   last=v;
+   return true;
+  });
+ }
+ return levels[radius];
+}
 let globeGrid;
 function globeGridVectors(){return globeGrid??=Array.from({length:5},(_,i)=>Array.from({length:121},(_,j)=>v3(-60+i*30,-180+j*3))).concat(Array.from({length:12},(_,i)=>Array.from({length:61},(_,j)=>v3(-90+j*3,-180+i*30))))}
 function geographyPen(s,ctx,project,R,flat){
@@ -640,7 +660,7 @@ function geographyPen(s,ctx,project,R,flat){
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();
   for(const [box,points] of geographicRows(rows,s.lat,reach)){
    if(Math.max(box[2]-box[0],box[3]-box[1])<minExtent||!near(box))continue;
-   let prior=null;for(const vector of geographicVectors(points)){
+   let prior=null;for(const vector of geographicVectors(points,!flat&&rows===TERRAIN_COUNTRY_LINES?R:0)){
     const p=project(vector);if(p[2]<0){prior=null;continue}
     if(prior&&(!flat||Math.abs(p[0]-prior[0])<W*.48))ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prior=p;
    }

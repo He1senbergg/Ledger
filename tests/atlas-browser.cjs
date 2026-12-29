@@ -237,6 +237,14 @@ async function run(browser,width,height){
   return p.evaluate(()=>footprintState.lighting.cities.size);
  }
  assert.equal(await visitOnly([[121.4737,31.23],[121.5654,25.033],[119.566,23.565],[119.949,26.16]]),4);
+ assert.equal(await visitOnly([[121.805,31.1434],[-51.732659,64.198282],[173.017571,1.338188],[0,0],[121.805,31.1434]]),1);
+ assert.match(await p.innerText('#summary'),/1 座城市.*3 个国家和地区/);
+ assert.match(await p.innerText('#coverage'),/2 个地点仅点亮国家或地区.*1 个地点未匹配边界/);
+ await click('#lights');
+ assert.match(await p.innerText('#summary'),/4 个地点.*3 个国家和地区/);
+ assert.equal(await p.locator('#coverage').isVisible(),false);
+ await click('#lights');
+ assert.equal(await p.locator('#coverage').isVisible(),true);
  assert.equal(await visitOnly([[113.53056,22.09985]]),1);
  const detail=await p.evaluate(()=>{
   const s=footprintState,layer=document.createElement('canvas');

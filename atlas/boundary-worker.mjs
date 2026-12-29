@@ -1,6 +1,6 @@
 // Resolve coordinates locally. Fetch the same three layers for every itinerary.
 async function read(name){
- const response=await fetch('./'+name+'.bin?v='+(name==='places-us'?4:8),{cache:'force-cache'});
+ const response=await fetch('./'+name+'.bin?v='+(name==='places-us'?4:9),{cache:'force-cache'});
  if(!response.ok)throw Error(name);
  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
 }
@@ -14,6 +14,9 @@ for(const name of ['countries','districts','places-us']){
  },()=>{failed=true;}).then(()=>{loaded++;resolvePoints();});
 }
 const aliases={'中国':'CHN','中国香港':'CHN','香港':'CHN','中国澳门':'CHN','澳门':'CHN','台湾':'CHN','中国台湾':'CHN','美国':'USA','英国':'GBR','爱尔兰':'IRL','日本':'JPN','韩国':'KOR','越南':'VNM','马来西亚':'MYS','新加坡':'SGP'};
+
+// Census files group territories with the reporting country. Keep their map codes separate.
+const districtSource={PRI:'USA',GUM:'USA',ASM:'USA',VIR:'USA',MNP:'USA',IOA:'AUS'};
 
 // Even-odd ring containment with a small shoreline tolerance for coarse maps.
 function distance([left,bottom,right,top,rings],x,y,limit){
@@ -45,8 +48,9 @@ function locate(v,world,areas){
  if(!iso||iso==='KAI'||iso==='KAP')return {};
  let city=null,name=null,code=null;
  // A missing district on land must not light the opposite shore of the estuary.
- best=iso==='CHN'?0:300;
- for(const [i,row] of (areas[iso]||[]).entries()){
+ const offshore=best>0&&best<=20;
+ best=iso==='CHN'?(offshore?best+1:0):300;
+ for(const [i,row] of (areas[districtSource[iso]||iso]||[]).entries()){
   if(x<row[1]-best||x>row[3]+best||y<row[2]-best||y>row[4]+best)continue;
   const g=row.slice(1),d=distance(g,x,y,best);
   if(d===0||d<best){

@@ -1,6 +1,6 @@
 /* global v3, drawOffshore, requestGlobeFrame, footprintState */
 // Load public boundaries while the ledger connection is being established.
-const worker=new Worker(new URL('./boundary-worker.mjs?v=10',import.meta.url),{type:'module'});
+const worker=new Worker(new URL('./boundary-worker.mjs?v=11',import.meta.url),{type:'module'});
 let seq=0;
 const vectors=new Map();
 
@@ -70,10 +70,18 @@ export function regions(stops,past){
  const token=++seq;
  let matches={},shapes={},ready=false;
  function refreshCount(){
-  if(!ready||!footprintState?.client?.lit||footprintState.f.stops!==stops)return;
-  const selected=stops.filter(v=>!v.carry&&v.kind!=='pass');
-  const count=new Set(selected.map(v=>matches[v.id]?.code).filter(Boolean)).size;
-  if(count)footprintState.client.cityCount(count);
+  if(!ready||!footprintState?.client||footprintState.f.stops!==stops)return;
+  const selected=new Set(stops.filter(v=>!v.carry&&v.kind!=='pass').map(v=>v.id));
+  const cities=new Set(),countries=new Set();
+  let unmatched=0,countryOnly=0;
+  for(const id of selected){
+   const match=matches[id];
+   if(!match?.iso){unmatched++;continue;}
+   countries.add(match.iso);
+   if(match.code)cities.add(match.code);
+   else countryOnly++;
+  }
+  footprintState.client.regionCount({cities:cities.size,countries:countries.size,unmatched,countryOnly});
  }
  worker.onmessage=({data})=>{
   if(data.seq!==token)return;
