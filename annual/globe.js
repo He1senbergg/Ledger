@@ -365,11 +365,12 @@ function globePlaybackPlan(s,start){
  return phases;
 }
 function globeSetMode(s,mode){
+ if(s.client&&mode==='flat')mode='sphere';
  s.mode=mode;s.canvas.closest('.globe-stage').classList.toggle('flat-mode',mode==='flat');s.canvas.closest('.globe-map-panel').classList.toggle('flat-mode',mode==='flat');
  for(let v of document.querySelectorAll('[data-globe-mode]'))v.setAttribute('aria-pressed',String(v.dataset.globeMode===mode));
  el('globeHint').textContent=mode==='flat'?'全球一次展示 · 点击城市查看记录':'拖动旋转 · 点击城市 · 播放年度足迹';
 }
-const TRANSPORT_LABELS=Object.freeze({highspeed:'高铁',ferry:'轮船',plane:'飞机',metro:'地铁',shinkansen:'新干线',train:'火车'});
+const TRANSPORT_LABELS=Object.freeze({highspeed:'高铁',ferry:'轮船',plane:'飞机',metro:'地铁',shinkansen:'新干线',train:'火车',car:'汽车',walk:'步行'});
 function transportName(mode){return Object.hasOwn(TRANSPORT_LABELS,mode)?TRANSPORT_LABELS[mode]:'';}
 function currentLeg(s){const p=s.player?.phases[s.player.step];return p?.kind==='fly'?{from:s.f.stops[p.from],to:s.f.stops[p.i],mode:s.f.stops[p.i].transportFromPrevious}:null;}
 function globeStatus(s,phase){
@@ -426,12 +427,14 @@ function visibleCancel(s){if(s.cancelVisible===false)return [];let date=s.f.stop
 function drawCancelLines(s,ctx,project,flat=false){let plans=visibleCancel(s);ctx.strokeStyle='#e49a9c';ctx.lineWidth=1.9;ctx.setLineDash([2,5]);ctx.lineCap='round';for(let p of plans){let av=v3(p.from.lat,p.from.lon),bv=v3(p.to.lat,p.to.lon),prior=null;ctx.beginPath();for(let j=0;j<=80;j++){let q=project(vectorMix(av,bv,j/80));let near=project(vectorMix(av,bv,Math.min(1,(j+1)/80)));let dx=near[0]-q[0],dy=near[1]-q[1],norm=Math.hypot(dx,dy),off=4*Math.sin(Math.PI*j/80);if(norm>.01&&(!flat||Math.abs(dx)<s.width*.45)){q[0]+=-dy/norm*off;q[1]+=dx/norm*off}if(q[2]<0){prior=null;continue}if(prior&&(!flat||Math.abs(q[0]-prior[0])<s.width*.45))ctx.lineTo(q[0],q[1]);else ctx.moveTo(q[0],q[1]);prior=q}ctx.stroke()}ctx.setLineDash([]);ctx.lineCap='butt'}
 function drawCancelMarks(s,ctx,project,boxes){s.cancelMarkers=[];for(let plan of visibleCancel(s)){let p=project(v3(plan.to.lat,plan.to.lon));if(p[2]<.02||p[0]<5||p[0]>s.width-5||p[1]<5||p[1]>s.height-5)continue;let x=p[0],y=p[1],near=s.markers.find(m=>Math.hypot(m.x-x,m.y-y)<14);if(near){let dx=x-near.x,dy=y-near.y,n=Math.hypot(dx,dy);if(n<1){dx=1;dy=-1;n=Math.sqrt(2)}let ax=x,ay=y;x=clamp(x+dx/n*12,10,s.width-10);y=clamp(y+dy/n*12,10,s.height-10);ctx.strokeStyle='#e49a9c88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(x,y);ctx.stroke()}ctx.fillStyle='#192e35';ctx.strokeStyle='#e69b9c';ctx.lineWidth=1.8;ctx.beginPath();ctx.arc(x,y,7.5,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(x-3.1,y-3.1);ctx.lineTo(x+3.1,y+3.1);ctx.moveTo(x-3.1,y+3.1);ctx.lineTo(x+3.1,y-3.1);ctx.stroke();s.cancelMarkers.push({x,y,plan});let txt=plan.to.name+' · 取消';ctx.font='600 12px system-ui,sans-serif';let tw=ctx.measureText(txt).width;for(let q of [[x+11,y-11],[x-tw-11,y-11],[x+11,y+17],[x-tw-11,y+17]]){let a=clamp(q[0],3,s.width-tw-4),b=clamp(q[1],14,s.height-4),box={x:a-3,y:b-14,r:a+tw+3,b:b+3};if(boxes.some(z=>box.x<z.r&&box.r>z.x&&box.y<z.b&&box.b>z.y))continue;boxes.push(box);ctx.lineWidth=4;ctx.strokeStyle='#10232e';ctx.strokeText(txt,a,b);ctx.fillStyle='#f0b1b1';ctx.fillText(txt,a,b);break}}}
 function showCancelEvidence(p){modal('未成行 · '+p.to.name,'<div class="detail-box"><small>'+(footprintState?.f.real?'实际取消记录':'虚构样稿')+' · '+(p.status==='canceled'?'已取消':globeEsc(p.status))+' · '+globeEsc(p.dateLabel||p.date)+'（记录日期）'+(transportName(p.transport||p.transportFromPrevious)?' · '+transportName(p.transport||p.transportFromPrevious):'')+'</small><strong>'+globeEsc(p.from.name)+' → '+globeEsc(p.to.name)+'</strong><p>'+globeEsc(p.reason)+'</p><p>依据：'+globeEsc(p.source)+'</p></div><p>保留本次计划与取消原因，不计入实际到访城市、国家或旅行节点，也不将取消后的地点作为下一段实际路线的出发地。</p>')}
-function initGlobe(y){
+function initGlobe(y,client=null){
  let canvas=el('globeCanvas');if(!canvas)return;
- let f=makeFootprint(y),first=f.stops[0],s={cancelVisible:true,cancelMarkers:[],canvas,ctx:canvas.getContext('2d'),f,index:0,showAll:false,lat:first.lat,lon:first.lon,zoom:1,chapters:globeChapters(f),cameraChapter:null,cameraPhase:null,player:null,flightPoint:null,mode:'sphere',drag:null,play:false,at:0,anim:null,markers:[],width:0,height:0};
+ let f=makeFootprint(y),first=client?.initial||f.stops[0],s={client,cancelVisible:true,cancelMarkers:[],canvas,ctx:canvas.getContext('2d'),f,index:0,showAll:false,lat:first.lat,lon:first.lon,zoom:1,chapters:globeChapters(f),cameraChapter:null,cameraPhase:null,player:null,flightPoint:null,mode:'sphere',drag:null,play:false,at:0,anim:null,markers:[],width:0,height:0};
  footprintState=s;if(terrainWarning||typeof TERRAIN_HIRES_INDEX==='undefined')terrainIssue();
  function fit(){let r=canvas.getBoundingClientRect(),d=Math.min(2,window.devicePixelRatio||1);if(r.width<1||r.height<1)return;s.width=r.width;s.height=r.height;canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);s.ctx.setTransform(d,0,0,d,0,0);drawGlobe(s)}
- s.resize=new ResizeObserver(fit);s.resize.observe(canvas);fit();const initial=globeClose(s,0);Object.assign(s,initial);drawGlobe(s);
+ s.resize=new ResizeObserver(fit);s.resize.observe(canvas);
+ if(client){Object.assign(s,client.initial);fit();updateGlobeUI(s);requestGlobeFrame();return s;}
+ fit();const initial=globeClose(s,0);Object.assign(s,initial);drawGlobe(s);
  const pointer=e=>({x:e.clientX,y:e.clientY});
  canvas.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0)return;s.drag={...pointer(e),id:e.pointerId,touch:e.pointerType==='touch',intent:'pending'};});
  canvas.addEventListener('pointermove',e=>{const drag=s.drag;if(!drag||drag.id!==e.pointerId)return;const p=pointer(e),dx=p.x-drag.x,dy=p.y-drag.y;
@@ -496,7 +499,9 @@ function globeAnimate(t){
  }
  if(s.play||moving||s.anim)requestGlobeFrame();
 }
-function globePlayLabel(s){let b=el('globePlay');if(b){b.textContent=s.play?'Ⅱ 暂停':'▶ 播放';b.setAttribute('aria-label',s.play?'暂停足迹':'播放足迹')}}
+function globePlayLabel(s){
+ if(s.client)return s.client.update(s);
+ let b=el('globePlay');if(b){b.textContent=s.play?'Ⅱ 暂停':'▶ 播放';b.setAttribute('aria-label',s.play?'暂停足迹':'播放足迹')}}
 function pausePlayback(){let s=footprintState;if(!s?.play)return;s.play=false;if(s.player){s.player.pausedAt=performance.now();s.player.renderAt=null;}cancelGlobeFrame();globePlayLabel(s);const leg=currentLeg(s);el('globeHint').textContent=leg?'已暂停 · '+(transportName(leg.mode)||'交通方式未记录')+' · '+leg.from.name+' → '+leg.to.name :'已暂停 · 继续播放将从此处开始'}
 function stopPlayback(){let s=footprintState;if(!s)return;const wasFlying=Boolean(currentLeg(s));s.play=false;s.terrainWaiting=false;pinnedTerrain.clear();s.player=null;s.cameraChapter=null;s.cameraPhase=null;s.flightPoint=null;s.revealAt=0;s.routeProgress=1;s.anim=null;globePlayLabel(s);const hint=el('globeHint');if(hint)hint.textContent=s.mode==='flat'?'全球一次展示 · 点击城市查看记录':'拖动旋转 · 点击城市 · 播放年度足迹';if(wasFlying&&el('globeCurrent'))updateGlobeUI(s)}
 function startPlayback(){
@@ -513,7 +518,9 @@ function setGlobeIndex(i,recenter,preserveAll=false){
  }
  updateGlobeUI(s);requestGlobeFrame()
 }
-function updateGlobeUI(s){let p=s.f.stops[s.index];el('globeRange').value=s.index;el('globeDate').textContent=s.showAll?'全年足迹':p.dateLabel||p.date;el('globeCurrent').innerHTML='<small>'+(s.showAll?'全年模式 · 当前焦点':globeEsc(p.dateLabel||p.date))+(p.tripTitle?' · '+globeEsc(p.tripTitle):'')+(currentLeg(s)?' · 途中 · '+(transportName(currentLeg(s).mode)||'交通方式未记录'):p.connectFromPrevious&&transportName(p.transportFromPrevious)?' · '+transportName(p.transportFromPrevious)+'到达':'')+' · 节点 '+(s.index+1)+' / '+s.f.stops.length+'</small><h3>'+(p.kind==='mountain'?'△ ':p.kind==='transit'?'◇ ':'')+globeEsc(p.title||p.name)+'</h3><span>'+globeEsc(p.country)+' · '+globeEsc(p.source)+'</span><p>'+globeEsc(p.evidence)+(p.kind==='mountain'?'。仅展示明确记录的山峰位置。':p.kind==='transit'?'。仅为换乘，不计入到访。':'。仅展示已知城市级位置。')+'</p><button data-globe-source>查看记录依据</button>';for(let b of el('globeStops').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.globeIndex)===s.index));let current=el('globeStops').querySelector('[aria-pressed=true]');if(current){let rail=el('globeStops'),a=current.getBoundingClientRect(),r=rail.getBoundingClientRect();if(a.left<r.left)rail.scrollLeft+=a.left-r.left;else if(a.right>r.right)rail.scrollLeft+=a.right-r.right;}}
+function updateGlobeUI(s){
+ if(s.client)return s.client.update(s);
+ let p=s.f.stops[s.index];el('globeRange').value=s.index;el('globeDate').textContent=s.showAll?'全年足迹':p.dateLabel||p.date;el('globeCurrent').innerHTML='<small>'+(s.showAll?'全年模式 · 当前焦点':globeEsc(p.dateLabel||p.date))+(p.tripTitle?' · '+globeEsc(p.tripTitle):'')+(currentLeg(s)?' · 途中 · '+(transportName(currentLeg(s).mode)||'交通方式未记录'):p.connectFromPrevious&&transportName(p.transportFromPrevious)?' · '+transportName(p.transportFromPrevious)+'到达':'')+' · 节点 '+(s.index+1)+' / '+s.f.stops.length+'</small><h3>'+(p.kind==='mountain'?'△ ':p.kind==='transit'?'◇ ':'')+globeEsc(p.title||p.name)+'</h3><span>'+globeEsc(p.country)+' · '+globeEsc(p.source)+'</span><p>'+globeEsc(p.evidence)+(p.kind==='mountain'?'。仅展示明确记录的山峰位置。':p.kind==='transit'?'。仅为换乘，不计入到访。':'。仅展示已知城市级位置。')+'</p><button data-globe-source>查看记录依据</button>';for(let b of el('globeStops').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.globeIndex)===s.index));let current=el('globeStops').querySelector('[aria-pressed=true]');if(current){let rail=el('globeStops'),a=current.getBoundingClientRect(),r=rail.getBoundingClientRect();if(a.left<r.left)rail.scrollLeft+=a.left-r.left;else if(a.right>r.right)rail.scrollLeft+=a.right-r.right;}}
 function drawPlaceMarker(ctx,p,selected,kind){
  const [x,y]=p,r=selected?7:4.7;
  if(kind==='mountain'){ctx.moveTo(x,y-r);ctx.lineTo(x+r*.86,y+r*.73);ctx.lineTo(x-r*.86,y+r*.73);ctx.closePath();}
@@ -595,6 +602,14 @@ function drawTransportGlyph(ctx,mode,x,y,facing=1){
   polygon([[-13,-2],[14,-4],[9,5],[-10,5],[-13,2]]);
   ctx.fillRect(-9,-8,14,6);ctx.fillRect(-5,-11,5,3);windowBar(-7,-7,4,3);windowBar(0,-7,4,3);
   ctx.strokeStyle='#9cd6cb';for(let j of [-7,3]){ctx.beginPath();ctx.moveTo(j,8);ctx.quadraticCurveTo(j+3,10,j+6,8);ctx.stroke();}
+ }else if(mode==='car'){
+  polygon([[-13,-3],[-9,-4],[-5,-9],[4,-9],[9,-4],[14,-2],[14,5],[-13,5]]);
+  windowBar(-5,-7,4,4);windowBar(1,-7,4,4);
+  for(const x of [-8,8]){ctx.beginPath();ctx.arc(x,6,3,0,Math.PI*2);ctx.fillStyle='#153947';ctx.fill();ctx.stroke();}
+ }else if(mode==='walk'){
+  ctx.beginPath();ctx.arc(2,-9,3,0,Math.PI*2);ctx.fill();
+  ctx.lineWidth=2.6;ctx.beginPath();ctx.moveTo(-7,1);ctx.lineTo(-2,-5);ctx.lineTo(1,-4);ctx.lineTo(7,0);
+  ctx.moveTo(0,-4);ctx.lineTo(-2,3);ctx.lineTo(-8,10);ctx.moveTo(-2,3);ctx.lineTo(4,5);ctx.lineTo(6,11);ctx.stroke();
  }else if(mode==='highspeed'||mode==='shinkansen'){
   const long=mode==='shinkansen';ctx.beginPath();ctx.moveTo(-14,-6);ctx.lineTo(long?1:6,-6);ctx.quadraticCurveTo(long?5:12,-5,14,3);ctx.lineTo(13,6);ctx.lineTo(-14,6);ctx.closePath();ctx.fill();
   windowBar(-11,-4,4,3);windowBar(-5,-4,4,3);windowBar(1,-4,long?3:5,3);ctx.fillStyle=long?'#62b6d2':'#c8877b';ctx.fillRect(-13,1,long?23:20,2);
@@ -638,6 +653,8 @@ function drawGlobe(s){
  ctx.strokeStyle='#7ed9cf25';ctx.lineWidth=.6;
  for(const path of globeGridVectors())gridPath(path);
  ctx.globalAlpha=1;drawGeography(s,ctx,project,R);
+ s.client?.shade(ctx,cx,cy,R);
+ if(!s.f.stops.length){ctx.restore();return;}
  let end=s.showAll?s.f.stops.length-1:s.index;
  let start=0;
  for(let i=start+1;i<=end;i++){

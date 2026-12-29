@@ -1,0 +1,344 @@
+import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs';
+import {showWorld,overview,seek,center,position,zoomBy} from './camera.mjs';
+
+const $=id=>document.getElementById(id);
+const esc=globeEsc;
+const year=$('yearFilter'),trip=$('tripFilter'),range=$('globeRange'),form=$('visit');
+const modes={local:'仅本机',cloud:'年度私仓',readonly:'只读',unavailable:'连接异常'};
+const kinds={base:'居住',city:'城市',mountain:'山峰',transit:'中转',place:'地点'};
+const when=v=>v.dateLabel||v.date||'日期不详';
+const period=v=>v.date.slice(0,4)||'?';
+const unique=items=>[...new Set(items)];
+const url=new URL(location.href);
+let data={visits:[],storageMode:'unavailable'},shown=[],editUid,picking=false,loading=true;
+const writable=()=>!loading&&['cloud','local'].includes(data.storageMode);
+const selectOptions=(el,items,value)=>{
+ el.replaceChildren(...items.map(([v,label])=>new Option(label,v)));
+ if(items.some(([v])=>v===value))el.value=value;
+};
+
+function update(s){
+ const p=s.f.stops[s.index];
+ if(!p)return;
+ const leg=currentLeg(s);
+ const label=leg?leg.from.name+' → '+p.name:s.showAll?'全部足迹':p.name;
+ const meta=leg?[transportName(leg.mode),when(p)].filter(Boolean).join(' · '):s.showAll?shown.length+' 条记录':when(p);
+ $('current').querySelector('b').textContent=label;
+ $('current').querySelector('small').textContent=meta;
+ $('current').setAttribute('aria-label',label+'，'+meta+'，点击查看记录');
+ $('globePlay').querySelector('use').setAttribute('href',s.play?'#pause':'#play');
+ $('globePlay').setAttribute('aria-label',s.play?'暂停足迹':'播放足迹');
+ range.value=s.index;
+ range.setAttribute('aria-valuetext',p.name+' '+when(p));
+}
+function syncPosition(){
+ if(!picking)return;
+ const {lat,lon}=position();
+ $('coords').value=lat.toFixed(5)+'° , '+lon.toFixed(5)+'°';
+}
+function render(){
+ const within=data.visits.filter(v=>!year.value||period(v)===year.value);
+ const trips=new Map(within.filter(v=>v.tripId).map(v=>[v.tripId,v.tripTitle||v.tripId]));
+ selectOptions(trip,[['','全部行程'],...trips],trip.value);
+ trip.parentElement.hidden=!trips.size;
+ shown=within.filter(v=>!trip.value||v.tripId===trip.value);
+ const visits=shown.filter(v=>v.kind!=='transit');
+ const places=unique(visits.map(v=>v.id)).length,countries=unique(visits.map(v=>v.country).filter(Boolean)).length;
+ $('summary').innerHTML=shown.length?'<b>'+places+'</b> 个地点'+(countries?'　<b>'+countries+'</b> 个国家和地区':''):'我的足迹';
+ $('filters').hidden=!data.visits.length;
+ $('empty').hidden=!!shown.length;
+ $('player').hidden=!shown.length;
+ if(!loading&&!shown.length){
+  $('empty').innerHTML=data.storageMode==='unavailable'?'暂时无法读取足迹。请检查左下角的数据连接。':
+   writable()?'<b>从哪里开始？</b>点右上角的 ＋ 选个地方。日期可以以后再填。':'暂无足迹';
+ }
+ $('library').disabled=!shown.length&&!writable();
+ $('add').disabled=!writable();
+ $('storage').disabled=loading;
+ $('storage').textContent=loading?'正在连接':modes[data.storageMode]+(data.warning&&data.storageMode==='cloud'?' · 部分记录待核':'');
+ $('storage').classList.toggle('warn',!!data.warning);
+ range.max=Math.max(0,shown.length-1);
+ range.disabled=shown.length<=1;
+ showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition);
+}
+async function refresh(uid,first=false){
+ loading=true;
+ $('add').disabled=$('library').disabled=$('storage').disabled=true;
+ try{data=await loadAtlas();}
+ catch{data={visits:[],storageMode:'unavailable',warning:'足迹读取失败，请重试。'};}
+ loading=false;
+ const years=unique(data.visits.map(period)).reverse();
+ selectOptions(year,[['','全部年份'],...years.map(y=>[y,y==='?'?'日期不详':y+' 年'])],
+  uid?'':first?url.searchParams.get('year'):year.value);
+ if(uid)trip.value='';
+ render();
+ if(first){
+  const key=new URLSearchParams(location.hash.slice(1)).get('trip');
+  if(key&&shown.some(v=>v.tripId===key)){trip.value=key;render();}
+ }
+ const match=shown.find(v=>uid?v.uid===uid:first&&v.id===url.searchParams.get('place'));
+ if(match)place(match);
+ if(uid&&!match)modal('请刷新核对','<p>已提交足迹，暂未重新读到这条记录。</p>');
+}
+year.onchange=()=>{
+ trip.value='';
+ if(year.value)url.searchParams.set('year',year.value);else url.searchParams.delete('year');
+ url.searchParams.delete('place');
+ history.replaceState(null,'',url);
+ render();
+};
+trip.onchange=render;
+$('world').onclick=()=>{overview();syncPosition();};
+$('zoomIn').onclick=()=>zoomBy(1.6);
+$('zoomOut').onclick=()=>zoomBy(1/1.6);
+$('globePlay').onclick=()=>footprintState.play?pausePlayback():startPlayback();
+range.oninput=()=>seek(+range.value);
+$('current').onclick=()=>footprintState.showAll?library():place(shown[+range.value]);
+
+function panel(title,body){
+ pausePlayback();
+ modal(title,body);
+ $('detail').scrollTop=0;
+}
+let draft=null, editingIndex=null;
+function chooseRoute(){
+ const options=new Map(data.visits.filter(v=>v.tripId).map(v=>[v.tripId,v]));
+ panel('编辑行程','<button class="wide" data-route="">＋ 新建行程</button>'+
+  [...options].reverse().map(([id,v])=>'<button class="row" data-route="'+esc(id)+'"><span>'+esc(v.tripTitle||id)+'</span><small>'+esc(period(v))+'　›</small></button>').join(''));
+}
+function beginRoute(id){
+ const stops=data.visits.filter(v=>v.tripId===id&&id).map(v=>({...v,
+  transportFromPrevious:v.routeLink?v.transportFromPrevious||'unknown':''
+ }));
+ draft={id,title:stops[0]?.tripTitle||'',stops};
+ routePanel();
+}
+function routePanel(focusIndex){
+ const {id,title,stops}=draft;
+ editingIndex=null;
+ const rows=stops.map((v,i)=>{
+  const mode=i?transportName(v.transportFromPrevious)||(v.transportFromPrevious?'交通待定':'不连线'):'起点';
+  return '<li><button data-stop="'+i+'"><b>'+String(i+1).padStart(2,'0')+'　'+esc(v.name)+'</b><small>'+esc(when(v))+' · '+esc(mode)+'</small></button>'+
+   '<button aria-label="上移第 '+(i+1)+' 站" data-up="'+i+'" '+(i?'':'disabled')+'>↑</button>'+
+   '<button aria-label="下移第 '+(i+1)+' 站" data-down="'+i+'" '+(i===stops.length-1?'disabled':'')+'>↓</button>'+
+   '<button aria-label="移除第 '+(i+1)+' 站" class="danger" data-drop="'+i+'">−</button></li>';
+ });
+ const imported=/^\d{4}:/.test(id);
+ const local=stops[0]?.uid?.startsWith('local:')||data.storageMode==='local';
+ panel(id?'编辑行程':'新建行程','<label>行程名称<input maxlength="100" id="routeTitle" value="'+esc(title)+'" placeholder="给这趟旅程取个名字"></label>'+
+  '<p>点站名改地点、日期和交通方式。按列表顺序回放，点箭头调整，减号移除一站。</p>'+
+  '<ol class="route-list">'+rows.join('')+'</ol><button class="wide" data-new-stop>＋ 添加一站</button>'+
+  '<small>'+(local?'只存本机':'保存到年度私仓')+(imported?' · 保留原始年报':'')+'</small>'+
+  '<p class="danger" role="alert" id="routeError"></p><button class="wide primary" data-save-route>保存行程</button>'+
+  (id&&!imported?'<button class="wide danger" data-restore>删除整趟行程</button>':data.visits.some(v=>v.tripId===id&&v.edited)?'<button class="wide" data-restore>恢复年报原路线</button>':''));
+ $('routeTitle').oninput=e=>{draft.title=e.target.value;};
+ if(focusIndex!=null)$('detail').querySelector('[data-stop="'+focusIndex+'"]')?.scrollIntoView({block:'center',behavior:'instant'});
+}
+async function commitRoute(reset){
+ const deleting=reset&&!/^\d{4}:/.test(draft.id);
+ if(reset&&!confirm(deleting?'删除手动行程及其中所有站点？':'放弃对这趟行程的修改，恢复年报中的路线？'))return;
+ const dialog=$('detail');
+ dialog.inert=true;
+ dialog.oncancel=e=>e.preventDefault();
+ try{
+  const id=await saveRoute(draft,reset);
+  draft=null;
+  dialog.close();
+  year.value=trip.value='';
+  await refresh();
+  if(deleting)return;
+  if([...trip.options].some(o=>o.value===id)){
+   trip.value=id;render();
+  }else panel('请刷新核对','<p>已提交，暂时没有读到这趟行程。</p>');
+ }catch(e){$('routeError').textContent=e.message;}
+ finally{dialog.inert=false;dialog.oncancel=null;}
+}
+function routeAction(d){
+ if(d.routes!==undefined)return chooseRoute();
+ if(d.route!==undefined)return beginRoute(d.route);
+ if(d.saveRoute!==undefined||d.restore!==undefined)return commitRoute(d.restore!==undefined);
+ if(d.stop!==undefined||d.newStop!==undefined){
+  editingIndex=d.stop!==undefined?Number(d.stop):draft.stops.length;
+  $('detail').close();
+  edit(draft.stops[editingIndex]||{});
+  return;
+ }
+ const i=Number(d.up??d.down??d.drop),stops=draft.stops;
+ if(d.drop!==undefined){
+  stops.splice(i,1);
+  if(stops[i])stops[i].transportFromPrevious='';
+  return routePanel(Math.min(i,stops.length-1));
+ }
+ const j=i+(d.up!==undefined?-1:1);
+ [stops[i],stops[j]]=[stops[j],stops[i]];
+ routePanel(j);
+}
+
+function library(){
+ panel('足迹记录',(writable()?'<button class="wide" data-routes>编辑行程</button>':'')+'<input type="search" id="query" placeholder="查找地点或行程" aria-label="查找地点或行程"><div id="results"></div>');
+ const search=()=>{
+  const q=$('query').value.toLowerCase().trim();
+  $('results').innerHTML=shown.map((v,i)=>
+   [v.name,v.tripTitle,v.country,v.title].some(t=>t?.toLowerCase().includes(q))?
+   '<button class="row" data-visit="'+i+'"><span>'+esc(v.name)+'</span><small>'+esc(when(v))+'</small></button>':'').reverse().join('')||'<p>没有匹配的记录</p>';
+ };
+ $('query').oninput=search;
+ search();
+}
+$('library').onclick=library;
+function place(v){
+ const entries=data.visits.filter(x=>x.id===v.id);
+ const cards=entries.map(x=>{
+  const date=[when(x),kinds[x.kind],x.tripTitle].filter(Boolean).join(' · ');
+  const text=[x.title!==x.name?x.title:'',x.evidence].filter(Boolean).join('\n');
+  const controls=x.tripId&&writable()?'<button data-route="'+esc(x.tripId)+'">编辑行程</button>':x.manual&&writable()?'<button data-edit="'+esc(x.uid)+'">编辑</button><button class="danger" data-remove="'+esc(x.uid)+'">删除</button>':'';
+  return '<article class="entry"><small>'+esc(date)+'</small><p>'+esc(text)+'</p><button data-locate="'+esc(x.uid)+'">定位</button>'+controls+'</article>';
+ });
+ panel(v.name,'<p>'+esc(v.country)+'　'+v.lat.toFixed(4)+'°, '+v.lon.toFixed(4)+'°</p><p>历年共 '+entries.length+' 条记录</p>'+
+  (writable()?'<button class="wide" data-again="'+esc(v.uid)+'">在这里再记一次</button>':'')+cards.join(''));
+}
+$('detailBody').onclick=async e=>{
+ const b=e.target.closest('button');
+ if(!b)return;
+ const d=b.dataset;
+ if(['routes','route','saveRoute','restore','up','down','drop','stop','newStop'].some(k=>d[k]!==undefined))return routeAction(d);
+ if(d.visit!==undefined)return place(shown[+d.visit]);
+ if(d.refresh!==undefined){$('detail').close();return refresh();}
+ if(d.library!==undefined)return library();
+ const v=data.visits.find(x=>x.uid===(d.edit||d.again||d.locate||d.remove));
+ if(!v)return;
+ if(d.remove){
+  if(!confirm('删除这条足迹？\n'+v.name+' · '+when(v)))return;
+  b.disabled=true;
+  try{await removeVisit(v.uid);$('detail').close();await refresh();}
+  catch(err){panel('删除失败','<p>'+esc(err.message)+'</p>');}
+  return;
+ }
+ $('detail').close();
+ if(d.locate){
+  if(!shown.includes(v)){year.value='';trip.value='';render();}
+  seek(shown.indexOf(v));
+ }else edit(v,!!d.again);
+};
+
+$('storage').onclick=()=>panel('足迹数据',
+ '<p>'+esc(data.warning||'已连接年度私仓，补录与年报分开保存。')+'</p>'+
+ '<p>在「记录」中编辑行程，改动单独保存，可恢复年报原路线。本机记录不会自动上传。</p>'+
+ '<a href="../annual/#overview">前往年度回顾管理连接</a>'+
+ '<button class="wide" data-refresh>重新读取</button>');
+$('about').onclick=()=>panel('关于足迹',
+ '<p>拖动旋转，双指或滚轮缩放。点标记查看这个地方的历次记录。地球按钮可恢复全览。</p>'+
+ '<p>圆点代表地点，三角代表山峰，菱形代表中转。中转不计入到访。虚线表示路线未经确认。连线只示意方向，不代表实际轨迹。</p>'+
+ '<p>地图采用 Natural Earth，东亚及北美局部采用 NASA Blue Marble 2004 年地形图。地图仅供回忆，无法精确定位到街道。</p>'+
+ '<p class="globe-attrib">争议九段线示意改绘自 <a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c">mapmakersami</a>，按 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 授权，不用于界定主权。</p>'+
+ '<a href="../annual/TERRAIN-SOURCES.md">底图来源及许可</a>');
+
+const fields=form.elements;
+function edit(v={},again=false){
+ if(!writable())return;
+ stopPlayback();
+ form.reset();
+ editUid=again?undefined:v.uid;
+ $('formTitle').textContent=editUid?'编辑足迹':'记一站';
+ $('saveMode').textContent=editUid?.startsWith('local:')||data.storageMode==='local'?'仅保存在此浏览器':'保存到年度私仓';
+ $('formError').textContent='';
+ const names=unique(data.visits.map(v=>v.name));
+ const titles=unique(data.visits.filter(v=>v.manual&&v.tripTitle).map(v=>v.tripTitle));
+ $('known').replaceChildren(...names.map(name=>new Option(name,name)));
+ $('trips').replaceChildren(...titles.map(t=>new Option(t,t)));
+ for(const key of ['name','lat','lon','country','kind'])if(v[key]!=null)fields[key].value=v[key];
+ if(editUid){
+  for(const key of ['date','evidence','tripTitle','transportFromPrevious'])fields[key].value=v[key]||'';
+ }
+ const inRoute=editingIndex!==null;
+ fields.tripTitle.parentElement.hidden=inRoute;
+ $('more').querySelector('small').hidden=inRoute;
+ fields.transportFromPrevious.parentElement.hidden=inRoute&&editingIndex===0;
+ $('more').hidden=inRoute&&editingIndex===0;
+ $('more').open=inRoute||!!v.tripTitle;
+ form.querySelector('button[type=submit]').textContent=inRoute?'完成此站':'保存';
+ if(inRoute){
+  $('formTitle').textContent='第 '+(editingIndex+1)+' 站';
+  $('saveMode').textContent='返回行程后，点「保存行程」生效。';
+  fields.transportFromPrevious.value=v.transportFromPrevious||'';
+ }
+ $('editor').showModal();
+ $('editor').scrollTop=0;
+}
+$('add').onclick=()=>edit();
+$('cancel').onclick=()=>{
+ $('editor').close();
+ if(editingIndex!==null)routePanel(editingIndex);
+};
+$('editor').addEventListener('cancel',e=>{if(editingIndex!==null){e.preventDefault();$('cancel').click();}});
+fields.name.onchange=()=>{
+ if(fields.lat.value||fields.lon.value)return;
+ const matches=data.visits.filter(x=>x.name===fields.name.value);
+ if(unique(matches.map(v=>v.id)).length===1){
+  for(const key of ['lat','lon','country','kind'])fields[key].value=matches[0][key];
+ }
+};
+
+function pick(active){
+ picking=active;
+ $('target').hidden=$('pick').hidden=!active;
+ $('player').hidden=active||!shown.length;
+ $('empty').hidden=active||!!shown.length;
+ for(const el of document.querySelectorAll('main>header,.summary,footer'))el.hidden=active;
+ if(active){
+  $('editor').close();
+  if(fields.lat.value&&fields.lon.value&&fields.lat.validity.valid&&fields.lon.validity.valid)center(+fields.lat.value,+fields.lon.value);
+  syncPosition();
+ }else $('editor').showModal();
+}
+$('mapPick').onclick=()=>pick(true);
+$('exitPick').onclick=()=>pick(false);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&picking)pick(false);});
+$('accept').onclick=()=>{
+ const {lat,lon}=position();
+ fields.lat.value=lat;
+ fields.lon.value=lon;
+ pick(false);
+};
+form.onsubmit=async e=>{
+ e.preventDefault();
+ const record=Object.fromEntries(new FormData(form));
+ record.uid=editUid;
+ record.lat=Number(record.lat);
+ record.lon=Number(record.lon);
+ if(editingIndex!==null){
+  const prev=draft.stops[editingIndex];
+  const changed=prev&&(prev.lat!==record.lat||prev.lon!==record.lon||prev.name!==record.name);
+  draft.stops[editingIndex]={...prev,...record,uid:prev?.uid,
+   title:changed?'':prev?.title,dateLabel:prev?.date===record.date?prev.dateLabel:record.date,confirmed:changed||prev?.confirmed!==false};
+  $('editor').close();
+  routePanel(editingIndex);
+  return;
+ }
+ record.tripTitle=record.tripTitle.trim();
+ record.tripId=record.tripTitle?'manual:'+record.tripTitle:'';
+ record.connectFromPrevious=!!record.transportFromPrevious;
+ if(record.connectFromPrevious&&(!record.tripId||!record.date)){
+  $('formError').textContent='连线需要日期和行程名称。';
+  return;
+ }
+ const button=form.querySelector('button[type=submit]');
+ if(button.disabled)return;
+ button.disabled=$('cancel').disabled=true;
+ $('editor').oncancel=e=>e.preventDefault();
+ form.inert=true;
+ button.textContent='保存中…';
+ try{
+  const uid=await saveVisit(record);
+  $('editor').close();
+  await refresh(uid);
+ }catch(err){$('formError').textContent=err.message;}
+ finally{
+  button.disabled=$('cancel').disabled=false;
+  $('editor').oncancel=null;
+  form.inert=false;
+  button.textContent='保存';
+ }
+};
+render();
+refresh(null,true);

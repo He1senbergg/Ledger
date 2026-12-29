@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="从这里打开 LifeLedger、TimeLedger、FinanceLedger、LearnLedger 和 WeeklyLedger。">
+  <meta name="description" content="从这里打开 LifeLedger、TimeLedger、FinanceLedger、LearnLedger、WeeklyLedger、AtlasLedger 和年度回顾。">
   <title>Ledger · 我的账本</title>
   <link rel="icon" type="image/svg+xml" sizes="any" href="./ledger.svg">
   <style>
@@ -30,6 +30,9 @@
     .card.finance:focus-visible { outline-color: #963e32; }
     .card.finance .mark { background: #963e32; }
     .card.finance .open { color: #963e32; }
+    .card.atlas { background: #f3f8fb; border-color: #cbd9e1; }
+    .card.atlas .open { color:#285373; }
+    .card.atlas .mark { background:#10283b; }
     .card.weekly { background: #fffaff; border-color: #e1d3e8; }
     .card.weekly:focus-visible { outline-color: #673881; }
     .card.weekly .mark { background: #4c2863; }
@@ -67,6 +70,8 @@
       .card.time { background: #233437; border-color: #3b555a; }
       .card.finance { background: #382b28; border-color: #60413b; }
       .card.learn { background: #263344; border-color: #435471; }
+      .card.atlas { background:#233340; border-color:#3a5264; }
+      .card.atlas .open { color:#9acdec; }
       .card.weekly { background: #342b3b; border-color: #564062; }
       .card .open { color: #a0d4bc; }
       .card.time .open { color: #9bd5ca; }
@@ -116,6 +121,10 @@
         <li><a class="card weekly" href="./weekly/" target="_blank" rel="noopener">
           <span class="mark" aria-hidden="true"><img src="./weekly/icon.svg?v=2" alt=""></span>
           <div><h2>WeeklyLedger</h2><p class="description">浏览 AI Infra 与 Agent Harness 周报及历史归档。</p><span class="open">打开周报</span></div>
+        </a></li>
+        <li><a class="card atlas" href="./atlas/" target="_blank" rel="noopener">
+          <span class="mark" aria-hidden="true"><img src="./atlas/atlas.svg" alt=""></span>
+          <div><h2>AtlasLedger</h2><p class="description">记下去过的地方，回放每一趟旅程。</p><span class="open">打开足迹</span></div>
         </a></li>
       </ul>
     </nav>

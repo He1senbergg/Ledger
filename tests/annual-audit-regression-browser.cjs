@@ -35,3 +35,94 @@ test('actual reminder: hidden winner releases claim before paint; offline winner
 test('native dark plus Chromium auto-dark, keyboard rotation, confirmed removal',{timeout:60000},()=>browserRun(async(browser,url)=>{const state=await fixture(),ctx=await device(browser,state,{viewport:{width:390,height:844},dark:true}),p=await ctx.newPage();await p.goto(url+'annual/?year=2026&readonly=1');await paint(p);const cdp=await ctx.newCDPSession(p);await cdp.send('Emulation.setAutoDarkModeOverride',{enabled:true});const {PNG}=require('pngjs');const png=PNG.sync.read(await p.locator('.annual-editorial').first().screenshot({animations:'disabled'}));const counts=new Map();for(let i=0;i<png.data.length;i+=4){const rgb=png.data.slice(i,i+3).join(',');counts.set(rgb,(counts.get(rgb)||0)+1);}const luminance=rgb=>rgb.split(',').map(Number).map(x=>x/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);const dominant=[...counts].sort((a,b)=>b[1]-a[1]);const background=luminance(dominant[0][0]);assert.ok(background<.15,'auto-dark card stays dark '+dominant[0][0]);assert.ok(dominant.some(([rgb,n])=>n>20&&(luminance(rgb)+.05)/(background+.05)>4.5),'auto-dark readable foreground pixels');
  const globe=p.locator('#globeCanvas');await globe.scrollIntoViewIfNeeded();await globe.focus();const before=await globe.evaluate(e=>e.toDataURL()),scrollBefore=await p.evaluate(()=>scrollY);await globe.press('ArrowRight');const after=await globe.evaluate(e=>e.toDataURL());assert.notEqual(before,after);assert.equal(await p.evaluate(()=>scrollY),scrollBefore);await cdp.send('Emulation.setAutoDarkModeOverride',{enabled:false});
  state.files.delete('reports/2026.json');state.files.delete('narratives/2026.json');await p.locator('#refresh').click();await p.locator('#sourceStatus').getByText(/尚未读取/).waitFor();assert.equal(await p.locator('.annual-editorial').count(),0);assert.equal(await p.locator('#export').isEnabled(),false);assert.equal(state.log.some(x=>x[0]==='PUT'),false);await ctx.close();}));
+test('edit and restore a private itinerary without changing report sources', {timeout:65000},()=>browserRun(async(browser,url)=>{
+ for(const [width,height] of [[320,568],[390,844],[1280,800]]){
+  const state=await fixture(),n=state.files.get('narratives/2026.json').value;
+  n.footprint.stops.forEach(s=>{s.tripId='fixture';s.tripTitle='Synthetic route';});
+  const initial=JSON.stringify(n),ctx=await device(browser,state,{viewport:{width,height}});
+  const p=await ctx.newPage(),errors=[];
+  p.setDefaultTimeout(7500);
+  p.on('pageerror',err=>errors.push(err.message));
+  const click=s=>p.locator(s).first().click();
+  const open=async()=>{await click('#library');await click('[data-routes]');await click('[data-route="2026:fixture"]');};
+  await p.goto(url+'atlas/');
+  await open();
+  assert.ok(await p.locator('#detail').evaluate(e=>e.scrollWidth<=e.clientWidth));
+  await p.fill('#routeTitle','Corrected route');
+  await click('[data-new-stop]');
+  await p.fill('[name="name"]','Test Addition');
+  await click('#mapPick');await click('#accept');
+  await p.fill('[name="date"]','2026-03');
+  await p.selectOption('[name="transportFromPrevious"]','train');
+  await click('button[type="submit"]');
+  await click('[data-up="2"]');
+  await click('[data-stop="1"]');
+  await p.fill('[name="name"]','Middle station');
+  await click('button[type="submit"]');
+  await click('[data-save-route]');
+  await p.waitForFunction(()=>document.querySelector('#tripFilter').value==='2026:fixture'&&footprintState.f.stops.length===3);
+  await p.reload();
+  await p.waitForFunction(()=>footprintState.f.stops.length===3);
+  assert.deepEqual(await p.evaluate(()=>footprintState.f.stops.map(x=>x.name)),['上海','Middle station','大阪']);
+  assert.equal(await p.evaluate(()=>footprintState.f.stops[1].transportFromPrevious),'train');
+  await open();await click('[data-drop="2"]');await click('[data-save-route]');
+  await p.waitForFunction(()=>footprintState.f.stops.length===2);
+  await open();p.once('dialog',d=>d.accept());await click('[data-restore]');
+  await p.waitForFunction(()=>footprintState.f.stops[1]?.name==='大阪');
+  assert.equal(JSON.stringify(n),initial);
+  assert.deepEqual(state.log.filter(x=>x[0]==='PUT').map(x=>x[1]),Array(3).fill('atlas/visits.json'));
+  assert.deepEqual(errors,[]);
+  await ctx.close();
+ }
+}));
+test('private film, controls, linked days, read-only itinerary and original fallback', {timeout:60000},()=>browserRun(async(browser,url)=>{
+ const state=await fixture(),original=state.files.get('narratives/2026.json').value;
+ original.footprint.stops.forEach(s=>s.tripId='fixture');
+ const life=state.files.get('reports/2026.json').value.sections.life.value;
+ life.reviewDates=['2026-02-13'];
+ life.review=[{date:life.reviewDates[0],path:'test/fixture.md'}];
+ const kinds=['harbor','sky','rail','summit','night','assets','record','candles','print','calendar','ticket','credits'];
+ const edition={...original,title:'Private cut',chapters:[],slides:kinds.map(kind=>({kind,title:'Scene <i>',heading:'Synthetic',text:'Fictional story.',lines:['<img>'],tripId:'fixture'}))};
+ state.files.set('editions/2026.json',{sha:SHA,value:edition});
+ const ctx=await device(browser,state,{viewport:{width:390,height:844}});
+ const p=await ctx.newPage(),errors=[];
+ p.setDefaultTimeout(7500);
+ p.on('pageerror',err=>errors.push(err.message));
+ await p.goto(url+'annual/?year=2026&readonly=1');
+ await paint(p);
+ assert.equal(await p.locator('#coverTitle').innerText(),edition.title);
+ await p.click('#coverStart');
+ await p.click('#filmPlay');
+ assert.equal(await p.getAttribute('#filmPlay','aria-pressed'),'true');
+ await p.click('#filmPlay');
+ await p.keyboard.press('ArrowRight');
+ assert.equal(await p.locator('.shot-sky').count(),1);
+ await p.click('#storyPrev');
+ const swipe=async(type,y)=>p.locator('#storyStage').dispatchEvent(type,{[type==='touchstart'?'touches':'changedTouches']:[{identifier:1,clientX:110,clientY:y}]});
+ await swipe('touchstart',450);await swipe('touchend',200);
+ assert.equal(await p.locator('.shot-sky').count(),1);
+ for(const [width,height] of [[320,568],[844,390],[1440,900]]){
+  await p.setViewportSize({width,height});
+  for(const [i,kind] of kinds.entries()){
+   await p.click('[data-page="'+i+'"]');
+   assert.equal(await p.locator('.shot-'+kind+' h2').textContent(),'Scene <i>');
+   assert.equal(await p.locator('#storyStage img,.film-copy i').count(),0);
+   assert.ok(await p.locator('#storyStage').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+ }
+ await p.click('[data-page="9"]');
+ assert.equal(await p.getAttribute('.film-dates a','href'),'../life/#reviews/test%2Ffixture.md');
+ await p.click('#storyClose');
+ state.files.get('editions/2026.json').value={...edition,asOf:'2026-01-01'};
+ await p.click('#refresh');
+ await p.waitForFunction(title=>document.querySelector('#coverTitle').textContent===title,original.title);
+ state.files.get('editions/2026.json').value=edition;
+ await p.goto(url+'annual/?year=2026&readonly=1');
+ await paint(p);await p.click('#coverStart');await p.click('[data-page="10"]');
+ await p.click('.film-ticket');
+ await p.waitForFunction(()=>document.querySelector('#tripFilter')?.value==='2026:fixture');
+ assert.ok(await p.isDisabled('#add'));
+ assert.equal(state.log.filter(x=>x[0]==='PUT').length,0);
+ assert.deepEqual(errors,[]);
+ await ctx.close();
+}));

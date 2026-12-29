@@ -6,8 +6,18 @@
 <title>Annual Review · Ledger 年度回顾</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="annual.svg">
 <link rel="stylesheet" href="style.css?v=annual-audit-1"><link rel="stylesheet" href="real.css?v=annual-audit-1">
-<link rel="stylesheet" href="journey.css?v=annual-audit-1"></head>
+<link rel="stylesheet" href="journey.css?v=annual-audit-1"><link rel="stylesheet" href="vista.css?v=film-1">
+<link rel="stylesheet" href="film.css?v=film-1"></head>
 <body data-view="overview">
+<section id="premiere" aria-label="年度故事">
+ <header><a href="../" aria-label="返回我的账本">‹ &nbsp; Ledger</a><a id="coverMap" href="../atlas/">足迹 ↗</a></header>
+ <div class="film-title"><small>年 度 回 顾</small><strong id="coverYear"></strong><p id="coverTitle"></p></div>
+ <div class="film-entry">
+  <button type="button" id="coverStart" disabled>正在读取…</button>
+  <button type="button" id="coverFiles">年度档案 ↓</button>
+ </div>
+</section>
+<div id="filesTop"></div>
 <aside class="sidebar">
  <a class="brand" href="../" target="_blank" rel="noopener noreferrer"><img class="brand-icon" src="annual.svg" alt="" width="49" height="49"><span class="brand-copy"><b>Annual Review</b><small>Ledger · 年度回顾</small></span></a>
  <div class="rail-label">年度档案</div><nav id="nav" aria-label="年度报告"></nav>
@@ -25,8 +35,8 @@
 <p>授权私有仓 AnnualReview-Data：Contents 读写（无需 Actions 权限）。读取人工年报、同步每日提醒与跨设备已读状态。可复用包含该仓权限的账本令牌，也可单独绑定，仅需一个；不会覆盖各账本令牌。</p>
 <p class="muted">仅当你勾选记住，令牌才保存在此浏览器；否则只保存在当前标签页。元旦自动检查需要记住令牌。已读状态写入私仓，所有已连接设备共享。</p>
 <form id="connectionForm"><label for="annualToken">Annual 私仓令牌（可选）</label><input id="annualToken" type="password" maxlength="2048" placeholder="github_pat_…" autocomplete="off" spellcheck="false"><label class="remember-line"><input id="rememberAnnual" type="checkbox"> 在本机浏览器记住 Annual 令牌</label><p id="connectMessage" role="status" class="muted"></p><div class="real-actions"><button type="submit" class="primary">连接并读取</button><button id="disconnectAnnual" type="button">清除 Annual 令牌</button></div></form>
-<p class="muted">清除仅移除 Annual 单独保存的令牌，不会断开其它账本；可继续复用已有账本连接。仅写入年度私仓的任务锁和已读状态，不修改五个原始账本，也不会将令牌写入报告。</p>
+<p class="muted">清除仅移除 Annual 单独保存的令牌，不会断开其它账本；可继续复用已有账本连接。足迹补录也可用此连接同步到年度私仓，不修改五个原始账本，也不会将令牌写入报告。</p>
 </dialog>
-<dialog id="story" aria-label="沉浸式年度回顾"><div class="story-top"><div id="storyProgress" class="story-progress"></div><button id="storyClose" aria-label="退出年度故事">×</button></div><div id="storyStage" class="story-stage"></div><div class="story-nav"><button id="storyPrev">上一章</button><span id="storyCount"></span><button id="storyNext">下一章</button></div></dialog>
-<script src="real-bridge.js"></script><script src="land.js?v=transport-relief-2"></script><script src="terrain-hires/index.js?v=bmng200407-v1"></script><script src="globe.js?v=annual-perf-1"></script><script src="flat.js?v=annual-perf-1"></script><script type="module" src="real.mjs?v=annual-audit-1"></script>
+<dialog id="story" aria-label="沉浸式年度回顾"><div class="story-top"><button id="filmPlay" type="button">自动播放</button><div id="storyProgress" class="story-progress"></div><button id="storyClose" aria-label="退出年度故事">×</button></div><div id="storyStage" aria-live="polite" class="story-stage"></div><div class="story-nav"><button id="storyPrev">上一幕</button><span id="storyCount"></span><button id="storyNext">下一幕</button></div></dialog>
+<script src="real-bridge.js"></script><script type="module" src="real.mjs?v=film-1"></script>
 </body></html>

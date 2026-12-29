@@ -5,6 +5,7 @@ import {BOOKS,BOOK_KEYS,ANNUAL_TOKEN_KEY} from './credentials.mjs';
 import {validNarrative} from './narrative.mjs';
 export const CLOUD_REPO='He1senbergg/AnnualReview-Data';
 const BASE='https://api.github.com/repos/'+CLOUD_REPO;
+const ATLAS_ROUTE='/contents/atlas/visits.json';
 const KEYS=[ANNUAL_TOKEN_KEY,...BOOK_KEYS.flatMap(k=>BOOKS[k].keys)];
 const SHA=/^[a-f0-9]{40}$/i,validYear=y=>Number.isInteger(y)&&y>=1900&&y<=9999;
 const validToken=t=>typeof t==='string'&&/^[\x21-\x7e]{1,2048}$/.test(t);
@@ -53,12 +54,43 @@ export function createCloudClient(tokens,{request=fetch,signal,now=()=>Date.now(
    const r=await raw(a.t,route,options);if([401,403].includes(r.status)){last=r;continue;}return r;
   }return last;
  }
- async function read(year,kind,day){
-  const res=await call(contentRoute(year,kind,day));
+ async function readFile(route){
+  const res=await call(route);
   if(res?.status===404)return null;
   if(!res?.ok)throw error(res?.status||0);
   const x=await res.json();if(!SHA.test(x.sha||'')||x.type!=='file'||x.encoding!=='base64'||typeof x.content!=='string')throw Error('年度私仓返回格式无效');
   return {sha:x.sha,value:decode(x.content)};
+ }
+ const read=(year,kind,day)=>readFile(contentRoute(year,kind,day));
+ async function listAnnualYears(){
+  const groups=await Promise.all(['narratives','reports'].map(async dir=>{
+   const r=await call('/contents/'+dir);
+   if(r?.status===404)return [];
+   if(!r?.ok)throw error(r?.status||0);
+   const items=await r.json();
+   return items.filter(x=>x.type==='file'&&/^\d{4}\.json$/.test(x.name)).map(x=>Number(x.name.slice(0,4))).filter(validYear);
+  }));
+  return [...new Set(groups.flat())].sort((a,b)=>a-b);
+ }
+ async function getEdition(year){
+  if(!validYear(year))throw Error('无效年度');
+  const r=await call('/contents/editions/'+year+'.json',{accept:'application/vnd.github.raw+json'});
+  if(r?.status===404)return null;
+  if(!r?.ok)throw error(r?.status||0);
+  const raw=await r.text();
+  if(raw.length>100000)throw Error('年度故事文件过大');
+  const edition=JSON.parse(raw);
+  if(!edition||typeof edition!=='object'||Array.isArray(edition))throw Error('年度故事格式无效');
+  return edition;
+ }
+ const getAtlas=()=>readFile(ATLAS_ROUTE);
+ async function putAtlas(value,sha){
+  if(sha!==undefined&&!SHA.test(sha))throw Error('足迹版本无效');
+  const body={message:'Update AtlasLedger visits',content:encode(value),sha};
+  const r=await call(ATLAS_ROUTE,{method:'PUT',body});
+  if([409,422].includes(r?.status))return false;
+  if(!r?.ok)throw error(r?.status||0);
+  return true;
  }
  async function put(year,kind,value,sha,day){
   if(kind==='narrative')throw Error('年度纪实仅由私仓独立归档');
@@ -110,5 +142,5 @@ export function createCloudClient(tokens,{request=fetch,signal,now=()=>Date.now(
   if(v?.phase!=='claimed'||v.claimId!==claimId)return false;
   return await put(year,'prompt',{...v,leaseUntil:0},old.sha,day);
  }
- return {getReport,getNarrative,getViewed,markViewed,getDailyPrompt,claimDailyPrompt,showDailyPrompt,releaseDailyPrompt,read,put,verified};
+ return {getReport,getNarrative,getEdition,listAnnualYears,getAtlas,putAtlas,getViewed,markViewed,getDailyPrompt,claimDailyPrompt,showDailyPrompt,releaseDailyPrompt,read,put,verified};
 }

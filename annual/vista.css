@@ -1,0 +1,41 @@
+.vista {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+  background: #fee9c6;
+  color-scheme: only light;
+  isolation: isolate;
+}
+.vista > svg {
+  display: block;
+  position: absolute;
+  left: 65%;
+  top: 50%;
+  width: max(100%, 160cqh);
+  height: max(100%, 62.5cqw);
+  max-width: none;
+  transform: translate(-65%, -50%);
+}
+.vista .v-grain { mix-blend-mode: soft-light; opacity: .43; }
+.vista .v-train { transform: translateX(-1400px); }
+@media (prefers-reduced-motion: no-preference) {
+  .vista .v-cabin { animation: vista-lift 28s ease-in-out infinite alternate; }
+  .vista .v-clouds { animation: vista-drift 29s linear infinite alternate; }
+  .vista .v-reflection { animation: vista-drift 3.4s ease-in-out infinite alternate; }
+  .vista .v-ferry { animation: vista-drift 24s ease-in-out infinite alternate; }
+  .vista .v-train { animation: vista-express 21s linear -4.7s infinite; }
+}
+@keyframes vista-lift {
+  from { transform: translate(-72px, 24px); }
+  to { transform: translate(99px, -33px); }
+}
+@keyframes vista-drift {
+  from { transform: translateX(var(--offset, -50px)); }
+  to { transform: translateX(calc(-1 * var(--offset, -50px))); }
+}
+@keyframes vista-express {
+  from { transform: translateX(-2390px); }
+  to { transform: translateX(1620px); }
+}
