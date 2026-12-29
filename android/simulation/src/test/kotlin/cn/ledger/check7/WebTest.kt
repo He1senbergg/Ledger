@@ -258,6 +258,16 @@ class WebTest {
     }
 
     @Test
+    fun installedAtlasCanRefreshAndReopenOffline() {
+        val ids = files.filter { WebAssets.accepts("atlas", it) }.associateWith { WebAssets.blob(raw(it)) }
+        val fresh = WebAssets.sync("atlas", ids, null, manifest, adapter) { name, _ -> raw(name) }
+        val offline = WebAssets.load(fresh.archive(), fresh.revision, manifest, adapter, "atlas")
+        assertSame(offline, WebAssets.sync("atlas", ids, offline, manifest, adapter) { _, _ ->
+            error("verified offline map should not require any download")
+        })
+    }
+
+    @Test
     fun atlasRefreshRequiresTheSharedRendererAndBinaryBoundaries() {
         assertFalse(WebAssets.accepts("atlas", "annual/index.html"))
         assertFalse(WebAssets.accepts("annual", "annual/cloud.mjs"))
