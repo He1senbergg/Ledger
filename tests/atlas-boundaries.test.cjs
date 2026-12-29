@@ -19,6 +19,17 @@ const worker={fetch:()=>new Promise(()=>{}),self:{}};
 vm.runInNewContext(read('atlas/boundary-worker.mjs').toString(),worker);
 const find=(lon,lat,country)=>worker.locate({lon,lat,country},world,areas);
 
+test('US Census places require containment, including airport sites outside a city',()=>{
+ const airport=find(-122.379,37.6213);
+ assert.equal(airport.iso,'USA');
+ assert.equal(airport.code,null);
+ assert.equal(find(-122.4194,37.7749).name,'San Francisco');
+});
+
+test('Fujiyoshida has a usable district name',()=>{
+ assert.equal(find(138.803,35.492).name,'Fujiyoshida');
+});
+
 // Ministry of Civil Affairs, announcement 566, coordinates in decimal degrees.
 // https://www.mfa.gov.cn/wjb_673085/zzjg_673183/bjhysws_674671/bhflfg/dtdmxgfl/202505/P020250506529913936358.pdf
 const points=[

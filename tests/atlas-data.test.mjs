@@ -201,10 +201,28 @@ test('overview groups local hops and airport labels while retaining true visits'
  assert.deepEqual(view[4].connection,[2,4]);
  assert.equal(view[3].legLabel,'Area → City');
  assert.equal(view[4].legLabel,'Area → City');
- assert.equal(view[4].lon,view[0].lon);
+ assert.equal(view[4].lon,.15);
+ assert.equal(view[4].anchor,source[0]);
  assert.equal(view[4].original.lon,.15);
  assert.equal(view[5].legLabel,'City → Next');
  assert.deepEqual(view.map(v=>v.original),source);
  assert.equal(overviewStops([{...source[1],lon:10}],groups)[0].anchor.lon,10);
  assert.equal(overviewStops([source[1],{...source[2],tripId:'two'}])[1].localHop,undefined);
+});
+
+test('pass-through points shape the route without becoming destinations in either view',()=>{
+ const route=['city','pass','pass','city'].map((kind,i)=>Object.freeze({
+  id:i,name:'ABCD'[i],lat:30,lon:120+i,tripId:'demo',kind,connectFromPrevious:i>0
+ }));
+ for(const summary of [true,false]){
+  const view=overviewStops(route,new Map(),summary);
+  for(const v of view.slice(1)){
+   assert.deepEqual(v.connection,[0,3]);
+   assert.equal(v.legLabel,'A → D');
+   assert.equal(v.via,'B、C');
+  }
+  const broken=overviewStops([...route.slice(0,2),{...route[3],tripId:'other'}],new Map(),summary);
+  assert.equal(broken[1].legLabel,'途经 B');
+  assert.equal(broken[2].legLabel,undefined);
+ }
 });

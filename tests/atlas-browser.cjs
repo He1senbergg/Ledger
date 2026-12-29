@@ -96,6 +96,17 @@ async function run(browser,width,height){
   return results;
  });
  assert.deepEqual(painted,[3,1]);
+ // A city before a long flight must be readable on approach, before it lights up.
+ const approach=await p.evaluate(()=>{
+  const s=footprintState,c=document.createElement('canvas').getContext('2d'),labels=[];
+  const a=s.f.stops;
+  c.fillText=name=>labels.push(name);
+  const project=([x])=>[Math.abs(x-globePoint(a[1])[0])<1e-6?290:95,355,1];
+  const view={...s,showAll:false,index:1,routeProgress:.4,flightPoint:globePoint(a[0])};
+  s.client.paint(view,c,project,100);
+  return [labels.includes(a[1].name),view.lighting.countries.has('JPN')];
+ });
+ assert.deepEqual(approach,[true,false]);
  assert.equal(await p.locator('#yearFilter').inputValue(),'');
  assert.equal(await p.evaluate(()=>footprintState.f.stops.length),5);
  await p.selectOption('#yearFilter','2026');
@@ -175,6 +186,15 @@ async function run(browser,width,height){
    Math.abs(loop[0].lon-120)<.2,loop[0].zoom>40,shots.at(-1).target.lon>123];
  });
  assert.deepEqual(focus,[8,1,true,true,true]);
+ // A tall cluster should stay below the filters, even at its northern tip.
+ if(touch)assert.ok(await p.evaluate(()=>{
+  const s=footprintState;
+  const points=[30,30.2,33.7].map((lat,id)=>({...s.f.stops[0],lat,lon:120,id,connectFromPrevious:id>0}));
+  const route={...s,f:{stops:points},chapters:[{start:0,end:2}]};
+  const target=s.client.plan(route,0).filter(p=>p.kind==='fly').at(-1).target;
+  const y=s.height/2-3-Math.min(s.width*.414,s.height*.43)*target.zoom*Math.sin(rad(33.7-target.lat));
+  return y>document.querySelector('#filters').getBoundingClientRect().bottom+18;
+ }),'automatic framing clears filters');
  await click('#globePlay');await p.waitForFunction(()=>footprintState.index===1,null,{timeout:30000});
  await click('#lights');assert.equal(await p.evaluate(()=>footprintState.play),true);
  await click('#globePlay');assert.equal(await p.evaluate(()=>footprintState.play),false);
@@ -245,6 +265,20 @@ async function run(browser,width,height){
  assert.equal(await p.locator('#coverage').isVisible(),false);
  await click('#lights');
  assert.equal(await p.locator('#coverage').isVisible(),true);
+ await p.evaluate(()=>{
+  const visits=[[121.47,31.23,'2025-12-31'],[116.4,39.9,'2026-01-01']].map(([lon,lat,date],i)=>({
+   uid:'local:cross'+i,tripId:'manual:Winter',tripTitle:'Winter',kind:'city',name:'City '+i,
+   country:'中国',date,lon,lat,connectFromPrevious:i>0
+  }));
+  localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits}));
+ });
+ await p.reload();
+ await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
+ const active=()=>p.evaluate(()=>[...footprintState.lighting.cities.values()].filter(Boolean).length);
+ assert.equal(await active(),1);
+ await p.selectOption('#tripFilter','manual:Winter');
+ await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
+ assert.equal(await active(),2);
  assert.equal(await visitOnly([[113.53056,22.09985]]),1);
  const detail=await p.evaluate(()=>{
   const s=footprintState,layer=document.createElement('canvas');
