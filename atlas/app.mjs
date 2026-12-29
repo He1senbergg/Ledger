@@ -129,7 +129,8 @@ $('fullscreen').onclick=()=>{
  $('globeCanvas').focus({preventScroll:true});
  // Mobile browsers may turn the fullscreen API into a rotating video player.
  // Use the entire visual viewport without invoking that player or its controls.
- const mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0||/Android|iPhone|iPad/i.test(navigator.userAgent);
+ const mobile=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)||
+  matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&navigator.platform==='MacIntel';
  if(!mobile)document.documentElement.requestFullscreen?.({navigationUI:'hide'}).catch(()=>{});
 };
 window.addEventListener('popstate',e=>{

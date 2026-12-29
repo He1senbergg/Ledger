@@ -60,6 +60,7 @@ async function run(browser,width,height){
  assert.equal(screen.height,height);
  assert.equal(screen.width,width);
  if(touch)assert.equal(await p.evaluate(()=>!!document.fullscreenElement),false);
+ else await p.waitForFunction(()=>!!document.fullscreenElement);
  await click('#screenPlay');
  assert.equal(await p.evaluate(()=>footprintState.play),true);
  await click('#screenPlay');
