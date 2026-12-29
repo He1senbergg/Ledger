@@ -13,6 +13,7 @@ execFileSync('python',['-c',[
  '  p.parent.mkdir(parents=True,exist_ok=True)',
  "  p.write_bytes(zipfile.ZipFile(sys.argv[1]).read(n).replace(b'@@OWNER@@',b'example'))"
 ].join('\n'),apk,dir]);
+execFileSync('python',['-B',path.join(__dirname,'../working/tests/map_fixture.py'),path.join(dir,'assets')]);
 const {chromium}=require("playwright"), fs=require("fs"),assert=require("node:assert/strict");
 async function checkLearnModes(p,base){
  const entry=base+'/learn/index.html',reader=entry+'?readonly=1';

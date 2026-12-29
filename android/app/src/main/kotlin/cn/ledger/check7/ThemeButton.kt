@@ -109,50 +109,24 @@ class ThemeButton : View {
     }
 
     private fun drawRing(canvas: Canvas) {
-        // Six turns. A link goes behind the rim on its way out and in front on its way back.
-        val chain = theme.pick(0xff925717.toInt(), 0xfff0bf78.toInt())
-        val radius = 40.5f
-        fun rim() {
-            pen.color = theme.green
-            pen.strokeWidth = 2.1f
-            canvas.drawCircle(0f, 0f, radius, pen)
-        }
-        if (!locked) {
-            rim()
-            return
-        }
-        fun link(distance: Float) {
-            canvas.drawRoundRect(-6.35f, -distance - 2.45f, 6.35f, -distance + 2.45f, 2.45f, 2.45f, pen)
-        }
-        canvas.save()
-        repeat(6) {
-            pen.color = chain
-            pen.strokeWidth = 2f
-            link(45f)
-            canvas.rotate(30f)
-            link(35.5f)
-            canvas.rotate(15f)
-            canvas.drawLine(-4.5f, -35.6f, 5.2f, -44.2f, pen)
-            canvas.rotate(15f)
-        }
-        canvas.restore()
-        pen.color = theme.surface
-        pen.strokeWidth = 4f
-        canvas.drawCircle(0f, 0f, radius, pen)
-        rim()
-        canvas.save()
-        canvas.rotate(15f)
-        repeat(6) {
+        val gold = theme.pick(0xff995a14.toInt(), 0xfff0bf78.toInt())
+        if (locked) {
+            pen.color = gold
+            pen.strokeWidth = 2.2f
+            canvas.drawPath(backLinks, pen)
             pen.color = theme.surface
-            pen.strokeWidth = 4.2f
-            canvas.drawLine(-5.2f, -44.2f, 4.5f, -35.6f, pen)
-            pen.color = chain
-            pen.strokeWidth = 2.3f
-            canvas.drawLine(-5.2f, -44.2f, 4.5f, -35.6f, pen)
-            canvas.rotate(60f)
+            pen.strokeWidth = 4.1f
+            canvas.drawCircle(0f, 0f, 47f, pen)
         }
-        canvas.restore()
         pen.color = theme.green
+        pen.strokeWidth = 1.7f
+        canvas.drawCircle(0f, 0f, 47f, pen)
+        if (locked) {
+            pen.color = gold
+            pen.strokeWidth = 2.3f
+            canvas.drawPath(frontLinks, pen)
+            pen.color = theme.green
+        }
     }
 
     protected override fun onDraw(canvas: Canvas) {
@@ -196,6 +170,27 @@ class ThemeButton : View {
     }
 
     companion object {
+        private val backLinks = aroundRing(Path().apply {
+            moveTo(0f, -40f)
+            cubicTo(-9f, -40f, -10f, -49.44f, -18.94f, -45.73f)
+            moveTo(-6f, -41.7f)
+            quadTo(-9f, -44f, -4f, -44.6f)
+            quadTo(0f, -45f, 4f, -44.6f)
+            quadTo(9f, -44f, 6f, -41.7f)
+        })
+        private val frontLinks = aroundRing(Path().apply {
+            moveTo(0f, -40f)
+            cubicTo(9f, -40f, 10f, -49.44f, 18.94f, -45.73f)
+        })
+
+        private fun aroundRing(link: Path) = Path().apply {
+            val rotation = Matrix()
+            repeat(8) {
+                rotation.setRotate(it * 45f)
+                addPath(link, rotation)
+            }
+        }
+
         fun controls(owner: Activity, theme: AppTheme, update: Runnable, atlas: Runnable): View {
             val row = LinearLayout(owner)
             row.setGravity(Gravity.CENTER_VERTICAL)

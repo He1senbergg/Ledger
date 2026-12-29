@@ -37,6 +37,7 @@ def page_source():
             path = Path(tmp) / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(raw)
+        (Path(tmp) / 'revision').write_text(rev, encoding='ascii')
         print('[pages] origin/main', rev)
         yield Path(tmp)
 
@@ -44,6 +45,10 @@ def page_source():
 def bundle(assets):
     with page_source() as pages:
         bundle_pages(assets, pages)
+
+
+def deferred(name):
+    return name.endswith('.bin') or name == 'annual/land.js' or name.startswith(('atlas/terrain/', 'annual/terrain-hires/'))
 
 
 def bundle_pages(assets, pages):
@@ -57,6 +62,10 @@ def bundle_pages(assets, pages):
     for name in ['assets.txt','web/adapter.js','web/punch.js','web/header.js','web/header.css','web/credentials.js']:
         p=ROOT/name
         (assets/'mobile'/p.name).write_bytes(p.read_text('utf8').encode('utf8'))
+    revision = (subprocess.check_output(['git', '-C', ROOT.parent, 'rev-parse', '--verify', 'HEAD'],
+                                         text=True).strip() if pages == ROOT.parent
+                else (pages / 'revision').read_text('ascii'))
+    maps = [revision]
     fingerprints=[]
     # The APK contains only reviewed UI files. Never copy a checkout or user state wholesale.
     for name in (ROOT/'assets.txt').read_text('ascii').splitlines():
@@ -65,10 +74,8 @@ def bundle_pages(assets, pages):
         raw=(pages/name).read_bytes() if name.endswith('.bin') else (pages/name).read_text('utf8').encode('utf8')
         object_id=hashlib.sha1(b'blob '+str(len(raw)).encode('ascii')+b'\0'+raw).hexdigest()
         fingerprints.append(name+' '+object_id)
-        if name.endswith('.bin') or name=='annual/land.js' or '/terrain' in name:
-            target=assets/name
-            target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_bytes(raw)
+        if deferred(name):
+            maps.append(name + ' ' + hashlib.sha256(raw).hexdigest())
             continue
         data=raw.decode('utf8').replace('\r\n','\n')
         if name=='annual/cloud.mjs':
@@ -86,7 +93,24 @@ def bundle_pages(assets, pages):
         p=assets/name
         p.parent.mkdir(parents=True,exist_ok=True)
         p.write_bytes(data.encode('utf8'))
+    (assets/'mobile/map.txt').write_bytes('\n'.join(maps).encode('ascii'))
     (assets/'mobile/blobs.txt').write_bytes('\n'.join(fingerprints).encode('ascii'))
+
+def privacy_input(name, data, mapping):
+    if name == 'assets/mobile/blobs.txt':
+        return re.sub(rb'(?m) [0-9a-f]{40}$', b'', data)
+    if name == 'assets/mobile/map.txt':
+        return re.sub(rb'(?m)(?:^| )[0-9a-f]{40}(?:[0-9a-f]{24})?$', b'', data)
+    # R8's SHA-256 can contain 11 consecutive digits. Only omit this build's verified marker.
+    if name == 'classes.dex' and b'~~R8{' in data:
+        with mapping.open('rb') as f:
+            header = f.read(2048)
+        match = re.search(rb'(?m)^# pg_map_id: ([0-9a-f]{64})\r?$', header)
+        if match and b'# pg_map_hash: SHA-256 ' + match[1] in header:
+            marker = rb'(~~R8\{[^}\x00]*?"pg-map-id":")' + match[1] + rb'"'
+            return re.sub(marker, rb'\1"', data, count=1)
+    return data
+
 
 def check_assets(z, assets):
     expected = {'assets/' + p.relative_to(assets).as_posix(): p for p in assets.rglob('*') if p.is_file()}
@@ -192,10 +216,7 @@ def build(module):
             if z.testzip(): raise ValueError('Corrupt APK')
             for name in z.namelist():
                 if name.startswith('META-INF/'):continue
-                raw=z.read(name)
-                if name == 'assets/mobile/blobs.txt':
-                    # A verified Git blob ID may contain an 11-digit run. Still scan every path.
-                    raw=re.sub(rb'(?m) [0-9a-f]{40}$', b'', raw)
+                raw=privacy_input(name, z.read(name), ROOT/'app/build/outputs/mapping/release/mapping.txt')
                 for data in (raw,raw.replace(b'\x00',b'')):
                     if re.search(rb'(?i)github_pat_|gh[pousr]_[a-z0-9]{20,}|[a-z0-9-]+\.github\.io|[a-z]:\\[\w-]{2,}\\|(?<!\d)1[3-9]\d{9}(?!\d)|[\w.-]+@(?:gmail|qq|163|outlook)\.com|-----BEGIN .*PRIVATE KEY',data):
                         raise ValueError('Check personal data in '+name)

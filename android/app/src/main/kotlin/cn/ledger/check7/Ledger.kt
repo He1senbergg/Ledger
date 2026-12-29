@@ -78,7 +78,11 @@ open class Ledger : Activity() {
             return
         }
         val last: Int = (if (b == null) -1 else b.getInt("page", -1))
-        if (last >= 0 && last < KEYS.size) open(last) else home()
+        when (last) {
+            ATLAS -> { home(); openAtlas() }
+            in NOTES.indices -> open(last)
+            else -> home()
+        }
     }
 
     override protected fun onSaveInstanceState(b: Bundle) {
@@ -91,8 +95,78 @@ open class Ledger : Activity() {
         if (::theme.isInitialized && theme.mode == AppTheme.Mode.SYSTEM) updateAppearance(AppTheme.resolve(this, config))
     }
 
+    private val atlasMap by lazy { AtlasMap(File(noBackupFilesDir, "atlas-map"), bundled("mobile/map.txt")) }
+    @Volatile private var mapDialog: LedgerDialog? = null
+    private var mapVerified = false
+
     private fun openAtlas() {
-        open(ATLAS)
+        if (checking) {
+            message("请等待网页刷新完成")
+            return
+        }
+        if (sites.containsKey("atlas") || mapVerified) open(ATLAS)
+        else prepareAtlas(false)
+    }
+
+    private fun readAtlasCache(user: String): WebAssets? {
+        if (user.isEmpty()) return null
+        val stored = cache(user, "atlas")
+        if (!stored.baseFile.isFile) return null
+        return try {
+            readCache(stored, "atlas")
+        } catch (_: IOException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    private fun prepareAtlas(restore: Boolean) {
+        if (mapDialog != null) return
+        val user = owner
+        val dialog = LedgerDialog(this, "AtlasLedger · 足迹", null)
+        val label = text("正在检查离线地图…", 15, theme.ink, false)
+        dialog.content(label)
+        dialog.cancelButton()
+        dialog.setOnDismissListener { if (mapDialog === dialog) mapDialog = null }
+        mapDialog = dialog
+        dialog.show()
+        FETCH.execute {
+            var last = -1
+            fun progress(bytes: Int) {
+                if (mapDialog !== dialog) throw InterruptedIOException()
+                val step = if (bytes < 0) -1 else bytes / 250000
+                if (step == last) return
+                last = step
+                val status = when {
+                    bytes < 0 -> "正在校验并保存地图…"
+                    bytes == 0 -> "首次使用需下载约 20 MB 地图，完成后可离线打开。"
+                    else -> String.format(Locale.ROOT, "正在下载地图 · %.1f MB", bytes / 1000000.0)
+                }
+                runOnUiThread { if (mapDialog === dialog) label.text = status }
+            }
+            val previous = if (restore) null else readAtlasCache(user)
+            val result = try {
+                if (previous == null) atlasMap.prepare(::progress)
+                true
+            } catch (_: Exception) {
+                false
+            }
+            runOnUiThread {
+                if (mapDialog !== dialog || !dialog.isShowing || isDestroyed || isFinishing || owner != user) return@runOnUiThread
+                dialog.dismiss()
+                mapDialog = null
+                if (!result) {
+                    val retry = LedgerDialog(this, "离线地图尚未就绪", null)
+                    retry.explain("请检查网络连接和可用空间后重试。已保存的足迹和原有页面不会被删除。")
+                    retry.decision("稍后", "重试", false) { prepareAtlas(restore) }
+                    retry.show()
+                    return@runOnUiThread
+                }
+                if (previous == null) mapVerified = true else sites["atlas"] = previous
+                if (restore) restorePage() else open(ATLAS)
+            }
+        }
     }
 
     private fun switchAppearance() {
@@ -251,6 +325,7 @@ open class Ledger : Activity() {
     private fun selectSource() {
         if (source.equals(owner)) return
         source = owner
+        mapVerified = false
         generation++
         checking = false
         sites.clear()
@@ -274,7 +349,7 @@ open class Ledger : Activity() {
                 message("旧网页缓存未完全迁移，已保留原文件")
             }
         }
-        for (key in KEYS) {
+        for (key in KEYS.take(ATLAS)) {
             val stored: android.util.AtomicFile = cache(owner, key)
             if (!stored.getBaseFile().isFile()) continue
             try {
@@ -298,9 +373,13 @@ open class Ledger : Activity() {
 
     private fun checkSite(remote: WebAssets.Remote, user: String, key: String, previous: WebAssets?): WebAssets? {
         val ids: Map<String,String> = remote.ids(key)
-        if (previous == null && ids.equals(packagedIds(key))) return null
+        if (previous == null && ids == packagedIds(key)) return null
         if (previous != null && previous.revision.equals(WebAssets.fingerprint(ids))) return previous
-        val value: WebAssets = WebAssets.sync(key, ids, previous, bundled("mobile/assets.txt"), bundled("mobile/adapter.js"), remote.downloads(previous == null && ids.size > 3))
+        val download = remote.downloads(key != "atlas" && previous == null && ids.size > 3)
+        val value = WebAssets.sync(key, ids, previous, bundled("mobile/assets.txt"), bundled("mobile/adapter.js")) { name, id ->
+            if (key == "atlas") atlasMap.cached(name, id) ?: download.read(name, id)
+            else download.read(name, id)
+        }
         try {
             saveCache(user, key, value)
         } catch (e: IOException) {
@@ -315,7 +394,7 @@ open class Ledger : Activity() {
             refreshAll?.setEnabled(!checking)
         }
         if (refreshStatus != null) {
-            refreshStatus?.setText((if (checking) ((if (refreshScope < 0) "正在检查六个账本的网页…" else "正在检查" + NAMES[refreshScope] + "…")) else (if (lastResult.isEmpty()) "我的账本" else lastResult)))
+            refreshStatus?.setText((if (checking) ((if (refreshScope < 0) "正在检查账本网页…" else "正在检查" + NAMES[refreshScope] + "…")) else (if (lastResult.isEmpty()) "我的账本" else lastResult)))
         }
         refresh?.setRefreshing(checking)
     }
@@ -331,12 +410,16 @@ open class Ledger : Activity() {
             })
         } else {
             info.decision("关闭", "恢复内置网页", false, {
-                cache(owner, KEYS[page]).delete()
-                sites.remove(KEYS[page])
-                reloadPages(web, "已恢复内置网页")
+                if (page == ATLAS && !mapVerified) prepareAtlas(true) else restorePage()
             })
         }
         info.show()
+    }
+
+    private fun restorePage() {
+        cache(owner, KEYS[page]).delete()
+        sites.remove(KEYS[page])
+        reloadPages(web, "已恢复内置网页")
     }
 
     private fun reloadPages(target: WebView?, result: String) {
@@ -373,19 +456,22 @@ open class Ledger : Activity() {
         val user: String = owner
         val target: WebView? = web
         val before: MutableMap<String,WebAssets> = HashMap(sites)
+        val installed = selected == ATLAS || before.containsKey("atlas") ||
+            cache(user, "atlas").baseFile.isFile || atlasMap.ready()
+        val count = if (installed) KEYS.size else NOTES.size
         refreshScope = selected
         checking = true
         updateIcon()
         FETCH.execute(callback@ {
             val changed: MutableMap<String,WebAssets> = HashMap()
-            val remote = WebAssets.Remote(user, WebAssets.requests(user, TokenStore(this, user).refresh()), Ledger::parseTree)
+            val remote = WebAssets.Remote(user, WebAssets.requests(user, TokenStore(this, user).refresh()), Ledger::parseTree, allowArchive = installed)
             val failed: MutableList<String> = ArrayList()
             val reasons: MutableSet<String> = LinkedHashSet()
-            for (i in 0 until KEYS.size) {
+            for (i in 0 until count) {
                 if (!all && i != selected) continue
                 val key: String = KEYS[i]
                 try {
-                    val old: WebAssets? = before.get(key)
+                    val old = before[key] ?: if (i == ATLAS) readAtlasCache(user) else null
                     val next: WebAssets? = checkSite(remote, user, key, old)
                     if (next != null && next !== old) changed.put(key, next)
                 } catch (err: Exception) {
@@ -398,7 +484,7 @@ open class Ledger : Activity() {
                 sites.putAll(changed)
                 checking = false
                 if (all) {
-                    var result: String = (if (failed.isEmpty() && changed.isEmpty()) "六个账本均已是最新" else "已更新 " + changed.size + " 个账本，" + (KEYS.size - changed.size - failed.size) + " 个已是最新")
+                    var result: String = (if (failed.isEmpty() && changed.isEmpty()) "$count 个账本均已是最新" else "已更新 " + changed.size + " 个账本，" + (count - changed.size - failed.size) + " 个已是最新")
                     if (!failed.isEmpty()) result += "\n" + java.lang.String.join("、", failed) + "检查失败，保留原版（" + java.lang.String.join("、", reasons) + "）"
                     if (page >= 0 && changed.containsKey(KEYS[page])) result += "\n当前账本重新进入后生效"
                     lastResult = result
@@ -577,7 +663,7 @@ open class Ledger : Activity() {
             try {
                 if (WebAssets.streamed(name)) {
                     val binary = name.endsWith(".bin")
-                    val data = if (version == null) assets.open(name) else version.stream(name) ?: return deny()
+                    val data = if (version == null) atlasMap.open(name) else version.stream(name) ?: return deny()
                     return WebResourceResponse(if (binary) "application/octet-stream" else "text/javascript",
                         if (binary) null else "UTF-8", 200, "OK", mapOf("Cache-Control" to "no-store"), data)
                 }
@@ -679,6 +765,8 @@ open class Ledger : Activity() {
     }
 
     override protected fun onDestroy() {
+        mapDialog?.dismiss()
+        mapDialog = null
         release()
         super.onDestroy()
     }

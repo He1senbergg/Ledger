@@ -6,7 +6,7 @@ dependencies { testImplementation("junit:junit:4.13.2") }
 
 kotlin.sourceSets.test {
     kotlin.srcDir(rootProject.layout.projectDirectory.dir("app/src/main/kotlin/cn/ledger/check7"))
-    kotlin.include("WebAssets.kt", "GitHubScope.kt", "**/*Test.kt")
+    kotlin.include("AtlasMap.kt", "WebAssets.kt", "GitHubScope.kt", "**/*Test.kt")
 }
 
 tasks.test { exclude("**/WebTest.class") }

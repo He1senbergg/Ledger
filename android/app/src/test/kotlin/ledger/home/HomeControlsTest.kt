@@ -156,6 +156,11 @@ class HomeControlsTest {
         val key = activity.button()
         assertSame(globe.parent, key.parent)
         assertTrue(globe.width > 0 && globe.width == key.width && globe.right < key.left)
+        assertEquals(Math.round(68 * activity.resources.displayMetrics.density), globe.width)
+        val invalid = activity.noBackupFilesDir.resolve("web/example/atlas.zip")
+        invalid.parentFile!!.mkdirs()
+        invalid.writeBytes(byteArrayOf(1, 2, 3))
+        installMap(activity)
         assertTrue(globe.performClick())
         verifyAtlas(activity)
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
@@ -165,7 +170,21 @@ class HomeControlsTest {
         assertNotNull(activity.button("AtlasButton"))
     }
 
+    private fun installMap(activity: Activity) {
+        val dir = activity.noBackupFilesDir.resolve("atlas-map")
+        assertFalse(dir.exists())
+        val fixture = ProcessBuilder(System.getenv("LEDGER_PYTHON") ?: "python", "-B",
+            "../working/tests/map_fixture.py", dir.absolutePath, "--cache").redirectErrorStream(true).start()
+        fixture.outputStream.use { out -> activity.assets.open("mobile/map.txt").use { it.copyTo(out) } }
+        assertEquals(fixture.inputStream.bufferedReader().readText(), 0, fixture.waitFor())
+    }
+
     private fun verifyAtlas(activity: Activity) {
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (find(activity.window.decorView, "WebView") == null && System.nanoTime() < deadline) {
+            main.idle()
+            Thread.sleep(10)
+        }
         assertNull(shadowOf(activity).nextStartedActivity)
         val web = activity.button("WebView") as WebView
         val url = Uri.parse(shadowOf(web).lastLoadedUrl)
@@ -186,13 +205,14 @@ class HomeControlsTest {
             assertEquals(path, 200, result.statusCode)
             result.data.use { assertNotEquals(-1, it.read()) }
         }
-        for (path in listOf("/finance/index.html", "/annual/index.html", "/atlas/../life/index.html")) {
+        for (path in listOf("/finance/index.html", "/annual/index.html", "/atlas/../life/index.html", "/atlas/terrain/r999-1.js")) {
             assertEquals(403, web.webViewClient.shouldInterceptRequest(web, request(path))!!.statusCode)
         }
     }
 
     @Test fun missingOwnerOpensLocalAtlasWithoutAnExternalIntent() {
         val activity = home("")
+        installMap(activity)
         activity.button("AtlasButton").performClick()
         verifyAtlas(activity)
     }

@@ -26,7 +26,7 @@ private constructor(
     }
 
     /** One GitHub snapshot per tap. Only the requested site can be installed. */
-    class Remote(user: String, private val http: Http, private val tree: Tree) {
+    class Remote(user: String, private val http: Http, private val tree: Tree, private val allowArchive: Boolean = true) {
         private val repo = "$user/Ledger"
         private var index: Map<String, String>? = null
         private var backup: Map<String, ByteArray>? = null
@@ -34,6 +34,7 @@ private constructor(
         private var indexError: IOException? = null
 
         private fun archiveFiles(): Map<String, ByteArray> {
+            if (!allowArchive) throw IOException("archive disabled")
             val previousError = archiveError
             if (previousError != null) throw previousError
             if (backup == null) {
@@ -91,7 +92,7 @@ private constructor(
 
         private fun download(name: String, id: String, bulk: Boolean): ByteArray {
             // First update after installation lacks raw cache files. Avoid dozens of GETs.
-            if (bulk && backup == null && archiveError == null) {
+            if (bulk && allowArchive && backup == null && archiveError == null) {
                 try {
                     archiveFiles()
                 } catch (_: IOException) {
@@ -107,7 +108,7 @@ private constructor(
                     http.get("https://raw.githubusercontent.com/" + repo + "/main/" + name, fileLimit(name))
                 if (id.equals(blob(raw))) return raw
             } catch (network: IOException) {
-                if (backup != null || archiveError != null) throw network
+                if (!allowArchive || backup != null || archiveError != null) throw network
             }
             // sync rechecks even the fallback bytes against the original index.
             val file = archiveFiles().get(name)
@@ -146,7 +147,7 @@ private constructor(
             "(?:atlas/(?:[a-zA-Z0-9-]+[.](?:m?js|html|css|svg)|(?:countries|districts|places-us)[.]bin|terrain/(?:index|r[0-9]+-[0-9]+)[.]js|BOUNDARIES[.]md)|annual/(?:(?:cloud|credentials|narrative|prompt-state)[.]mjs|(?:real-bridge|land|globe)[.]js|terrain-hires/(?:index|b[0-9]+-[0-9]+-[0-9]+)[.]js|TERRAIN-SOURCES[.]md))"
         )
 
-        private fun fileLimit(name: String) = when (name) {
+        fun fileLimit(name: String) = when (name) {
             "annual/land.js" -> 8000000
             "atlas/places-us.bin" -> 5000000
             else -> 3000000

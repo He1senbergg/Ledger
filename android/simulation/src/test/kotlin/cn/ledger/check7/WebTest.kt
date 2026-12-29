@@ -195,13 +195,45 @@ class WebTest {
             val blobs = text("mobile/blobs.txt").trimEnd().lines()
             val expected = files.map { it + " " + WebAssets.blob(raw(it)) }
             assertEquals("APK blob list", expected, blobs)
-            for (name in files) {
-                if (WebAssets.streamed(name)) {
-                    val bytes = apk.getInputStream(apk.getEntry("assets/$name")).use { it.readBytes() }
+            val map = text("mobile/map.txt")
+            val revision = map.lineSequence().first()
+            val folder = java.nio.file.Files.createTempDirectory("atlas-test").toFile()
+            try {
+                val cache = AtlasMap(folder, map)
+                assertFalse(cache.ready())
+                assertThrows(IOException::class.java) {
+                    cache.prepare({}) { _, file, _ -> file.writeBytes(byteArrayOf(1, 2)) }
+                }
+                assertFalse(cache.ready())
+                assertFalse(folder.resolve("download.tmp").exists())
+                val fetch = { url: String, dest: java.io.File, _: (Int) -> Unit ->
+                    assertEquals("https://codeload.github.com/He1senbergg/Ledger/zip/$revision", url)
+                    if (archive == null) dest.writeBytes(fixture(ref = revision))
+                    else FilePath.of(archive).toFile().copyTo(dest, overwrite = true)
+                    Unit
+                }
+                cache.prepare({}, fetch)
+                assertTrue(cache.ready())
+                val reopened = AtlasMap(folder, map)
+                reopened.prepare({}) { _, _, _ -> error("unnecessary network") }
+                for (name in files.filter(WebAssets::streamed)) {
+                    assertNull(apk.getEntry("assets/$name"))
+                    val bytes = reopened.open(name).use { it.readBytes() }
                     assertArrayEquals(name, raw(name), bytes)
                     assertArrayEquals(name, bytes, snapshot.stream(name)!!.readBytes())
-                    continue
+                    assertArrayEquals(name, bytes, cache.cached(name, WebAssets.blob(bytes)))
                 }
+                val path = "atlas/countries.bin"
+                val id = map.lines().single { it.startsWith("$path ") }.substringAfter(' ')
+                folder.resolve(id).writeBytes(ByteArray(raw(path).size))
+                assertNull(reopened.cached(path, WebAssets.blob(raw(path))))
+                reopened.prepare({}, fetch)
+                assertArrayEquals(raw(path), reopened.open(path).use { it.readBytes() })
+            } finally {
+                folder.deleteRecursively()
+            }
+            for (name in files) {
+                if (WebAssets.streamed(name)) continue
                 assertEquals(
                     name,
                     text(name).replace("\r\n", "\n"),
@@ -210,6 +242,19 @@ class WebTest {
             }
         }
         assertTrue(snapshot.page("finance/app.mjs")!!.contains("await checkPrivate()"))
+    }
+
+    @Test
+    fun refreshBeforeFirstAtlasUseNeverDownloadsWholeRepository() {
+        val calls = mutableListOf<String>()
+        val remote = WebAssets.Remote("example", { url, _ ->
+            calls += url
+            throw IOException("status 403")
+        }, noIndex, allowArchive = false)
+        assertThrows(IOException::class.java) { remote.ids("life") }
+        assertThrows(IOException::class.java) { remote.downloads(true).read("life/index.html", sha) }
+        assertEquals(2, calls.size)
+        assertFalse(calls.any { "codeload" in it })
     }
 
     @Test

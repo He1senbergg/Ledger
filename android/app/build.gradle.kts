@@ -36,6 +36,9 @@ android {
 
     buildTypes.named("release") {
         vcsInfo.include = false
+        isMinifyEnabled = true
+        isShrinkResources = false
+        proguardFiles("ledger.pro")
     }
 
     sourceSets.named("main") {
