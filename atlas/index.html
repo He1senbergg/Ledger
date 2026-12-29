@@ -8,13 +8,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>AtlasLedger · 足迹</title>
 <link rel="icon" href="atlas.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
  <symbol id="back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5h-1m1-4v.5"/></symbol>
  <symbol id="list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></symbol>
+ <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
  <symbol id="center" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.7" ry="8"/><path d="M4 12h16"/></symbol>
  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
  <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
@@ -38,9 +39,11 @@
   <div id="filters" hidden>
    <label><select id="yearFilter" aria-label="按年份筛选"></select><svg><use href="#down"/></svg></label>
    <label><select id="tripFilter" aria-label="按行程筛选"></select><svg><use href="#down"/></svg></label>
+   <button id="lights" aria-pressed="false" title="按年份点亮到访地">点亮</button>
   </div>
  </section>
  <div id="camera">
+  <button id="fullscreen" aria-label="全屏，轻点地图退出" title="全屏，轻点地图退出"><svg><use href="#expand"/></svg></button>
   <button id="zoomIn" aria-label="放大"><svg><use href="#plus"/></svg></button>
   <button id="zoomOut" aria-label="缩小"><svg><use href="#minus"/></svg></button>
   <button id="world" aria-label="地球全览" title="地球全览"><svg><use href="#center"/></svg></button>
@@ -81,7 +84,7 @@
   <button id="mapPick" type="button"><svg><use href="#pin"/></svg>在地球上选点</button>
   <div class="pair">
    <label>日期<input name="date" maxlength="10" placeholder="可只写年份或留空" pattern="[0-9]{4}(-[0-9]{2}){0,2}" title="如 2008、2008-05 或 2008-05-01"></label>
-   <label>类型<select name="kind"><option value="place">地点</option><option value="city">城市</option><option value="mountain">山峰</option><option value="base">居住</option><option value="transit">中转</option></select></label>
+   <label>类型<select name="kind"><option value="place">地点</option><option value="city">城市</option><option value="mountain">山峰</option><option value="base">居住</option><option value="transit">中转（下车或下飞机）</option><option value="pass">途经（不点亮）</option></select></label>
   </div>
   <label>国家或地区<input name="country" maxlength="100" placeholder="选填"></label>
   <label>记忆<textarea name="evidence" maxlength="1000" rows="3" placeholder="那天发生了什么？"></textarea></label>
@@ -103,7 +106,7 @@
 <script src="../annual/real-bridge.js"></script>
 <script src="../annual/land.js?v=transport-relief-2"></script>
 <script src="../annual/terrain-hires/index.js?v=bmng200407-v1"></script>
-<script src="../annual/globe.js?v=atlas-1"></script>
-<script type="module" src="app.mjs?v=1"></script>
+<script src="../annual/globe.js?v=atlas-2"></script>
+<script type="module" src="app.mjs?v=2"></script>
 </body>
 </html>

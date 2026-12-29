@@ -19,7 +19,7 @@ async function run(browser,width,height){
  await p.goto('https://atlas.test/atlas/');
  const seed=async()=>{
  const v=[['A',30,120,'2025-01-01'],['B',35,131,'2025-01-02'],['C',39,-122,'2025-01-03'],['A',30,120,'2026-03-04'],['E',22,114,'2026-03-05']];
- await p.evaluate(visits=>localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits})),v.map(([name,lat,lon,date],i)=>({uid:'local:mock'+i,name:'Demo '+name,lat,lon,date,country:lon<0?'B':'A',tripTitle:'Trip '+date.slice(0,4),tripId:'manual:Trip '+date.slice(0,4),evidence:'Memo '+i,kind:'city',connectFromPrevious:i>0&&i!==3,transportFromPrevious:'plane'})));
+ await p.evaluate(visits=>localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits})),v.map(([name,lat,lon,date],i)=>({uid:'local:mock'+i,name:'Demo '+name,lat,lon,date,country:lon<0?'B':'A',tripTitle:'Trip '+date.slice(0,4),tripId:'manual:Trip '+date.slice(0,4),evidence:'Memo '+i,kind:i===4?'transit':i===2?'pass':'city',connectFromPrevious:i>0&&i!==3,transportFromPrevious:'plane'})));
  await p.reload();
  await p.waitForFunction(()=>footprintState?.markers.length&&footprintState.showAll);
  };
@@ -39,6 +39,32 @@ async function run(browser,width,height){
  const hit=await p.evaluate(()=>footprintState.markers[0]);
  if(width<800)await p.touchscreen.tap(hit.x,hit.y);else await p.mouse.click(hit.x,hit.y);
  await p.locator('[data-again]').waitFor();assert.equal(await p.locator('.entry').count(),2);await click('#close');
+ await click('#lights');
+ assert.equal(await p.locator('#yearFilter').inputValue(),'2026');
+ assert.equal(await p.locator('#lights').getAttribute('aria-pressed'),'true');
+ // The overlay is transparent outside the visited regions. A transit
+ // reached this year is bright, an earlier visit is dim, a pass stays dark.
+ const checkLights=async playing=>p.evaluate(playing=>{
+  const s=footprintState,layer=document.createElement('canvas');
+  layer.width=350;layer.height=240;
+  const c=layer.getContext('2d');
+  const project=v=>[60+({120:0,131:1,'-122':2,114:3}[Math.round(globeLatLon(v).lon)]??0)*75,125,1];
+  const flightPoint=playing?globePoint(s.f.stops[0]):null;
+  const sample={...s,index:1,flightPoint,showAll:!playing,routeProgress:0};
+  s.client.paint(sample,c,project,800);
+  return [60,135,210,285].map(x=>c.getImageData(x,130,1,1).data[3]);
+ },playing);
+ const [active,past,pass,transit]=await checkLights(false);
+ assert.ok(active>past&&past>0&&pass===0&&transit>past);
+ assert.equal((await checkLights(true))[3],0,'no early arrival');
+ await click('#fullscreen');
+ await p.waitForFunction(()=>document.querySelector('main').classList.contains('immersive'));
+ for(const selector of ['#camera','#dock','main>header','footer','.summary'])assert.equal(await p.locator(selector).isVisible(),false);
+ const screen=await p.locator('#globeCanvas').boundingBox();
+ assert.equal(screen.height,height);
+ if(touch)await p.touchscreen.tap(22,28);else await p.mouse.click(22,28);
+ await p.locator('#camera').waitFor();
+ await click('#lights');
  await p.selectOption('#yearFilter','2026');assert.equal(await p.evaluate(()=>footprintState.f.stops.length),2);
  await p.selectOption('#yearFilter','');await p.selectOption('#tripFilter',{label:'Trip 2025'});assert.equal(await p.evaluate(()=>footprintState.f.stops.length),3);
  await click('#globePlay');await p.waitForFunction(()=>footprintState.index===1,null,{timeout:30000});

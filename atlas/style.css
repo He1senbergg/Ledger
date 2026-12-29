@@ -161,8 +161,8 @@ details small{margin-top:10px}
 }
 main:has(#pick:not([hidden])) #camera{top:50%;bottom:auto;transform:translateY(-50%);display:grid}
 @media(min-width:761px) and (min-height:591px){
- .globe-stage{bottom:112px}
- #target{top:calc(50% - 59px)}
+ .globe-stage{bottom:136px}
+ #target{top:calc(50% - 71px)}
 }
 
 .route-list{list-style:none;padding:0}
@@ -173,3 +173,22 @@ main:has(#pick:not([hidden])) #camera{top:50%;bottom:auto;transform:translateY(-
 #routeError:empty{display:none}
 
 #add {padding:0;width:44px;border-radius:50%;color:var(--ivory)}
+
+#lights{padding-inline:13px;flex-shrink:0;color:#aff2fc}
+#lights[aria-pressed=true]{background:#8ff6eb;color:#07233a}
+#filters{gap:7px}
+#filters label:nth-child(2){flex-shrink:2}
+main:has(#pick:not([hidden])) #fullscreen{display:none}
+main.immersive>:not(.globe-stage),main.immersive::after{display:none!important}
+main.immersive .globe-stage{inset:0}
+main.immersive canvas:focus{outline:none}
+main.immersive canvas{cursor:none}
+@media(max-width:375px){
+ #filters select{padding-left:8px;padding-right:24px}
+ #lights{padding-inline:9px}
+}
+@media(orientation:landscape) and (max-height:590px){
+ .globe-stage{bottom:78px}
+ #target{top:calc(50% - 42px)}
+ #lights{min-height:32px;padding-block:4px}
+}

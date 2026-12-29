@@ -1,15 +1,16 @@
-import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs';
-import {showWorld,overview,seek,center,position,zoomBy} from './camera.mjs';
+import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=2';
+import {showWorld,overview,seek,center,position,zoomBy} from './camera.mjs?v=2';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
 const year=$('yearFilter'),trip=$('tripFilter'),range=$('globeRange'),form=$('visit');
 const modes={local:'仅本机',cloud:'年度私仓',readonly:'只读',unavailable:'连接异常'};
-const kinds={base:'居住',city:'城市',mountain:'山峰',transit:'中转',place:'地点'};
+const kinds={base:'居住',city:'城市',mountain:'山峰',transit:'中转',pass:'途经',place:'地点'};
 const when=v=>v.dateLabel||v.date||'日期不详';
 const period=v=>v.date.slice(0,4)||'?';
 const unique=items=>[...new Set(items)];
 const url=new URL(location.href);
+let lighting=false;
 let data={visits:[],storageMode:'unavailable'},shown=[],editUid,picking=false,loading=true;
 const writable=()=>!loading&&['cloud','local'].includes(data.storageMode);
 const selectOptions=(el,items,value)=>{
@@ -22,7 +23,7 @@ function update(s){
  if(!p)return;
  const leg=currentLeg(s);
  const label=leg?leg.from.name+' → '+p.name:s.showAll?'全部足迹':p.name;
- const meta=leg?[transportName(leg.mode),when(p)].filter(Boolean).join(' · '):s.showAll?shown.length+' 条记录':when(p);
+ const meta=leg?[transportName(leg.mode),when(p)].filter(Boolean).join(' · '):s.showAll?(shown.length-Number(!!shown[0]?.carry))+' 条记录':when(p);
  $('current').querySelector('b').textContent=label;
  $('current').querySelector('small').textContent=meta;
  $('current').setAttribute('aria-label',label+'，'+meta+'，点击查看记录');
@@ -37,12 +38,23 @@ function syncPosition(){
  $('coords').value=lat.toFixed(5)+'° , '+lon.toFixed(5)+'°';
 }
 function render(){
+ const latest=[...year.options].find(o=>/^\d{4}$/.test(o.value));
+ $('lights').hidden=!latest;
+ if(!latest||!year.value||year.value==='?')lighting=false;
+ $('lights').setAttribute('aria-pressed',lighting);
+ const past=lighting?data.visits.filter(v=>v.date&&period(v)<year.value&&v.kind!=='pass'):null;
  const within=data.visits.filter(v=>!year.value||period(v)===year.value);
  const trips=new Map(within.filter(v=>v.tripId).map(v=>[v.tripId,v.tripTitle||v.tripId]));
  selectOptions(trip,[['','全部行程'],...trips],trip.value);
  trip.parentElement.hidden=!trips.size;
  shown=within.filter(v=>!trip.value||v.tripId===trip.value);
- const visits=shown.filter(v=>v.kind!=='transit');
+ // Retain the departure for an overnight leg across New Year. It belongs
+ // to the previous year's lights and never adds to this year's count.
+ const first=shown[0],previous=data.visits[data.visits.indexOf(first)-1];
+ if(first?.connectFromPrevious&&previous&&period(previous)<year.value){
+  shown.unshift({...previous,carry:true,connectFromPrevious:false});
+ }
+ const visits=shown.filter(v=>!v.carry&&v.kind!=='pass');
  const places=unique(visits.map(v=>v.id)).length,countries=unique(visits.map(v=>v.country).filter(Boolean)).length;
  $('summary').innerHTML=shown.length?'<b>'+places+'</b> 个地点'+(countries?'　<b>'+countries+'</b> 个国家和地区':''):'我的足迹';
  $('filters').hidden=!data.visits.length;
@@ -59,7 +71,7 @@ function render(){
  $('storage').classList.toggle('warn',!!data.warning);
  range.max=Math.max(0,shown.length-1);
  range.disabled=shown.length<=1;
- showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition);
+ showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,leaveScreen);
 }
 async function refresh(uid,first=false){
  loading=true;
@@ -67,7 +79,7 @@ async function refresh(uid,first=false){
  try{data=await loadAtlas();}
  catch{data={visits:[],storageMode:'unavailable',warning:'足迹读取失败，请重试。'};}
  loading=false;
- const years=unique(data.visits.map(period)).reverse();
+ const years=unique(data.visits.map(period)).sort().reverse();
  selectOptions(year,[['','全部年份'],...years.map(y=>[y,y==='?'?'日期不详':y+' 年'])],
   uid?'':first?url.searchParams.get('year'):year.value);
  if(uid)trip.value='';
@@ -88,6 +100,33 @@ year.onchange=()=>{
  render();
 };
 trip.onchange=render;
+$('lights').onclick=()=>{
+ lighting=!lighting;
+ if(lighting&&(!year.value||year.value==='?')){
+  year.value=[...year.options].find(o=>/^\d{4}$/.test(o.value)).value;
+  year.onchange();
+ }else render();
+};
+const main=document.querySelector('main');
+function leaveScreen(){
+ if(!main.classList.contains('immersive'))return false;
+ main.classList.remove('immersive');
+ if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+ return true;
+}
+$('fullscreen').onclick=()=>{
+ main.classList.add('immersive');
+ $('globeCanvas').focus({preventScroll:true});
+ document.documentElement.requestFullscreen?.({navigationUI:'hide'}).catch(()=>{});
+};
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)leaveScreen();});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape')leaveScreen();
+ if(e.code==='Space'&&main.classList.contains('immersive')){
+  e.preventDefault();
+  if(!e.repeat&&shown.length)$('globePlay').click();
+ }
+});
 $('world').onclick=()=>{overview();syncPosition();};
 $('zoomIn').onclick=()=>zoomBy(1.6);
 $('zoomOut').onclick=()=>zoomBy(1/1.6);
@@ -228,7 +267,9 @@ $('storage').onclick=()=>panel('足迹数据',
  '<button class="wide" data-refresh>重新读取</button>');
 $('about').onclick=()=>panel('关于足迹',
  '<p>拖动旋转，双指或滚轮缩放。点标记查看这个地方的历次记录。地球按钮可恢复全览。</p>'+
- '<p>圆点代表地点，三角代表山峰，菱形代表中转。中转不计入到访。虚线表示路线未经确认。连线只示意方向，不代表实际轨迹。</p>'+
+ '<p>全屏后轻点地图退出。播放中也可以全屏，空格键暂停或继续。</p>'+
+ '<p>「点亮」默认展示所选年份，未选年份时取最近一年。青色是当年已到访的地点，淡蓝色是往年足迹。点光斑可查看记录。光斑示意地点周边，不代表行政范围。</p>'+
+ '<p>圆点代表地点，三角代表山峰，菱形代表中转。下车或下飞机换乘也会点亮。只经过、没下车的站选「途经」，不点亮。虚线表示路线未经确认。连线只示意方向，不代表实际轨迹。</p>'+
  '<p>地图采用 Natural Earth，东亚及北美局部采用 NASA Blue Marble 2004 年地形图。地图仅供回忆，无法精确定位到街道。</p>'+
  '<p class="globe-attrib">争议九段线示意改绘自 <a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c">mapmakersami</a>，按 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 授权，不用于界定主权。</p>'+
  '<a href="../annual/TERRAIN-SOURCES.md">底图来源及许可</a>');

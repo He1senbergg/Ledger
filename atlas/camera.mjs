@@ -1,31 +1,34 @@
 /* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,clamp,deg,rad,GLOBE_MAX_ZOOM */
+import {createPainter} from './paint.mjs';
 const canvas=document.getElementById('globeCanvas');
 const pointers=new Map();
-let state, onPlace, onPosition, origin;
+let state, onPlace, onPosition, onTap, origin, pendingTap;
 const norm=lon=>((lon+180)%360+360)%360-180;
 
-export function showWorld(stops,update,select,position){
+export function showWorld(stops,update,select,position,past,tap){
  disposeGlobe();
  pointers.clear();
  onPlace=select;
  onPosition=position;
+ onTap=tap;
  window.setAnnualRealFootprint(0,{year:0,real:true,stops,canceled:[]});
- const first=stops.find(p=>p.kind!=='transit')||stops[0];
+ const first=stops.find(p=>p.kind!=='pass')||stops[0];
  const initial={lat:first?.lat??26,lon:first?.lon??108,zoom:1.04,showAll:true};
- state=initGlobe(0,{initial,update,shade});
+ state=initGlobe(0,{initial,update,shade,paint:createPainter(stops,past)});
 }
 
 function shade(ctx,x,y,r){
+ if(r>Math.hypot(canvas.width,canvas.height)*.69)return;
  const shadow=ctx.createRadialGradient(x-.45*r,y-.5*r,.28*r,x-.2*r,y-.22*r,1.27*r);
- shadow.addColorStop(0,'#83ecf020');
+ shadow.addColorStop(0,'#abbfff12');
  shadow.addColorStop(.55,'#0525390d');
- shadow.addColorStop(1,'#000613d8');
+ shadow.addColorStop(1,'#0006139a');
  ctx.fillStyle=shadow;
  ctx.fillRect(x-r,y-r,r*2,r*2);
  const rim=ctx.createRadialGradient(x,y,r*.84,x,y,r);
  rim.addColorStop(0,'transparent');
- rim.addColorStop(.83,'#50ebff12');
+ rim.addColorStop(.83,'#558cff2c');
  rim.addColorStop(1,'#b4fcffac');
  ctx.fillStyle=rim;
  ctx.fillRect(x-r,y-r,r*2,r*2);
@@ -88,6 +91,7 @@ function distance(){
 const point=e=>({x:e.clientX,y:e.clientY});
 canvas.addEventListener('pointerdown',e=>{
  if(e.button!==0||!state)return;
+ pendingTap=null;
  canvas.setPointerCapture(e.pointerId);
  pointers.set(e.pointerId,point(e));
  origin=pointers.size===1?point(e):null;
@@ -110,14 +114,25 @@ canvas.addEventListener('pointermove',e=>{
 canvas.addEventListener('pointerup',e=>{
  if(!pointers.delete(e.pointerId)||!origin)return;
  origin=null;
+ pendingTap=point(e);
+});
+// Consume a tap before revealing links or dialogs under the finger.
+canvas.addEventListener('click',()=>{
+ if(!pendingTap)return;
+ const tap=pendingTap;pendingTap=null;
+ if(onTap())return;
  const r=canvas.getBoundingClientRect();
- const x=e.clientX-r.left,y=e.clientY-r.top;
+ const x=tap.x-r.left,y=tap.y-r.top;
  let best=19,hit=null;
  for(const p of state.markers){
   const d=Math.hypot(p.x-x,p.y-y);
-  if(d<best){best=d;hit=p.index;}
+  if(d<best){best=d;hit=state.f.stops[p.index];}
  }
- if(hit!==null)onPlace(state.f.stops[hit]);
+ for(const p of state.pastMarkers||[]){
+  const d=Math.hypot(p.x-x,p.y-y);
+  if(d<best){best=d;hit=p.visit;}
+ }
+ if(hit)onPlace(hit);
 });
 for(const event of ['pointercancel','lostpointercapture']){
  canvas.addEventListener(event,e=>{if(pointers.delete(e.pointerId))origin=null;});

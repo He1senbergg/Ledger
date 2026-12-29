@@ -4,7 +4,7 @@ import {FIRST_REVIEW_YEAR, localDay} from '../annual/prompt-state.mjs';
 
 const LOCAL_KEY='atlasledger.visits.v1';
 const modes=['highspeed','ferry','plane','metro','shinkansen','train','car','walk','unknown'];
-const kinds=['city','mountain','transit','base','place'];
+const kinds=['city','mountain','transit','pass','base','place'];
 const readOnly=()=>new URLSearchParams(globalThis.location?.search).get('readonly')==='1';
 const cloud=()=>createCloudClient(cloudTokens(),{signal:AbortSignal.timeout(25000)});
 const pointKey=v=>'p:'+v.lat.toFixed(4)+','+v.lon.toFixed(4);
