@@ -4,7 +4,7 @@ try{if(!require('node:fs').existsSync('/opt/google/chrome/chrome'))throw Error('
 catch{
  const base=process.env.LEDGER_TEST_BROWSER_MODULES;
  const resolveModule=name=>base?path.join(base,name):name;
- ({chromium}=require(resolveModule('playwright-core')));const sp=require(resolveModule('@sparticuz/chromium/build/index.js')).default;
+ ({chromium}=require(resolveModule('playwright-core')));const sp=require(base?path.join(base,'@sparticuz/chromium/build/index.js'):'@sparticuz/chromium').default;
  launch=async()=>({executablePath:await sp.executablePath(),args:sp.args});
 }
 const root=process.env.LEDGER_TEST_ROOT||path.resolve(__dirname,'..');
