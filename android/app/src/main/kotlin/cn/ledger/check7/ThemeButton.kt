@@ -109,7 +109,7 @@ class ThemeButton : View {
     }
 
     private fun drawRing(canvas: Canvas) {
-        val chainColor = theme.pick(0xff4f877b.toInt(), 0xff5a9383.toInt())
+        val chainColor = theme.pick(0xff4f877b.toInt(), 0xfff2e7e1.toInt())
         if (locked) {
             pen.color = chainColor
             pen.strokeWidth = 2.2f
