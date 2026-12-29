@@ -101,6 +101,19 @@ async function checkAppearance(p,name) {
    const fg=getComputedStyle(document.body).color.match(/[0-9]+/g);
    return (Number(rgb[1])<128)===dark&&(Number(fg[1])>=128)===dark;
   },colorScheme==='dark',{timeout:3000});
+  if(name==='learn'){
+   // Only the app supplies sticky backgrounds for older downloaded headers.
+   const colors=await p.evaluate(()=>{
+    const main=document.querySelector('main');
+    const old=main.classList.contains('ledger-old-study');
+    main.classList.add('ledger-old-study');
+    try{
+     return ['header','#study nav'].map(s=>getComputedStyle(main.querySelector(s)).backgroundColor);
+    }finally{main.classList.toggle('ledger-old-study',old)}
+   });
+   const bg=colorScheme==='dark'?'rgb(21, 28, 39)':'rgb(246, 248, 251)';
+   assert.deepEqual(colors,[bg,bg],'cached header '+colorScheme);
+  }
   assert.equal(await field.evaluate(i=>i.isConnected&&i.value),'pending',name);
  }
  await field.evaluate(i=>i.remove());

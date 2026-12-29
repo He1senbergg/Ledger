@@ -53,3 +53,6 @@ header.top.ledger-life { grid-template-columns:max-content minmax(44px,1fr) max-
 .ledger-old-study > header, .ledger-old-study #study nav { position:sticky; z-index:3; background:#f6f8fb }
 .ledger-old-study > header { top:0; padding:12px 0 6px }
 .ledger-old-study #study nav { top:var(--study-heading); margin-top:0 }
+@media (prefers-color-scheme:dark) {
+  .ledger-old-study > header, .ledger-old-study #study nav { background:#151c27 }
+}

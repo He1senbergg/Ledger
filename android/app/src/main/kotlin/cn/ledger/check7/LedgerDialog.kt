@@ -124,7 +124,7 @@ class LedgerDialog : Dialog {
         val outline = StateListDrawable()
         for (focus in booleanArrayOf(true, false)) {
             val fill: GradientDrawable = round((if (focus) theme.card else theme.pick(0xfff5f8f6.toInt(), theme.surface)), 13)
-            fill.setStroke(dp(1), (if (focus) GREEN else theme.pick(0xffdce6e1.toInt(), theme.line)))
+            fill.setStroke(dp(1), (if (focus) GREEN else theme.pick(0xffdce6e1.toInt(), 0xff748f86.toInt())))
             outline.addState((if (focus) intArrayOf(android.R.attr.state_focused) else IntArray(0)), fill)
         }
         edit.setBackground(outline)
