@@ -55,6 +55,7 @@ export function allocation(balances,rates={},detailed=false){
  const detailKeys={'A股':'cn','美股':'us','股票（待拆分）':'fund','黄金余额':'gold','公积金':'provident','补充公积金':'provident'};
  let missing=false;
  for(const b of balances){
+  if(b.amount===null){missing=true;continue;}
   const rate=b.currency==='CNY'?1:rates?.[b.currency];
   if(!Number.isFinite(rate)&&b.amount){missing=true;continue;}
   const key=(detailed&&Object.hasOwn(detailKeys,b.account)?detailKeys[b.account]:null)||

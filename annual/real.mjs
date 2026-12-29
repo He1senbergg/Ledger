@@ -1,9 +1,9 @@
 import {BOOKS,BOOK_KEYS,ANNUAL_TOKEN_KEY} from './credentials.mjs';
 import {shanghaiDay,localStudySummary,annualWindow} from './data.mjs';
-import {cloudTokens,createCloudClient,readyForPrompt} from './cloud.mjs?v=manual-annual-1';
-import {FIRST_REVIEW_YEAR,patchState} from './prompt-state.mjs?v=manual-annual-1';
+import {cloudTokens,createCloudClient,readyForPrompt} from './cloud.mjs?v=annual-audit-1';
+import {FIRST_REVIEW_YEAR,patchState,statusFor} from './prompt-state.mjs?v=annual-audit-1';
 import {validNarrative,narrativeMarkdown,curatedFootprint} from './narrative.mjs?v=transport-relief-2';
-import {journeyMarkup,initJourney} from './journey.mjs?v=2';
+import {journeyMarkup,initJourney} from './journey.mjs?v=annual-audit-1';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -18,7 +18,8 @@ const today=shanghaiDay(),current=Number(today.slice(0,4)),requested=Number(new 
 let selected=Number.isInteger(requested)&&requested>=1900&&requested<=current?requested:today.endsWith('-01-01')?current-1:current;
 let active=Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'overview',report=null,compareReport=null,footprint=null,travelStatus='',sequence=0,controller,comparison=false,connectionDisabled=false,storyStep=0,narrative=null,storyPages=[];
 const archiveKey='annual.real.archive.v1',letterKey='annual.real.letter.v1',history=new Map(),drafts=new Map();
-let readingIndex=[],pollTimer=null;
+let readingIndex=[],pollTimer=null,comparisonState='idle',compareSequence=0,lastReadError=false,retainedPrevious=false,checkedAt=null;
+const viewing=new Set();
 const stored=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
 const save=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}};
 const storedToken=()=>{try{return sessionStorage.getItem(ANNUAL_TOKEN_KEY)||localStorage.getItem(ANNUAL_TOKEN_KEY)||'';}catch{return '';}};
@@ -61,12 +62,37 @@ function updateReading(){
 }
 window.addEventListener('scroll',()=>{const fab=document.querySelector('.reading-fab');if(fab)fab.hidden=active!=='overview'||!matchMedia('(max-width:760px)').matches&&window.scrollY<650;},{passive:true});
 function statusText(loading=false){
- if(loading){$('sourceStatus').innerHTML='<b>正在读取</b><span>正在读取私有年度纪实和统计快照，不逐个读取五个原始账本。</span>';return;}
- if(!report){$('sourceStatus').innerHTML=narrative?'<b>已读取年度纪实</b><span>统计快照未取得。</span>':'<b>尚未读取</b><span>请连接年度私有数据仓。不会展示模拟数据替代真实记录。</span>';return;}
- const ready=BOOK_KEYS.filter(k=>report.sections[k].state==='ready').length;
- const status=report.archived?'本机历史快照':report.provisional?'统计快照 · 截至 '+report.to:'年度统计 · 截至 '+report.to;
- $('sourceStatus').innerHTML='<b>'+esc(status)+'</b><span>'+ready+'/5 数据源可读 · '+(report.ready?'已取得报告':'部分数据暂不可用')+' · '+esc(new Date(report.generatedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}))+' 生成；未记录不等于零。</span>';
+ const status=$('sourceStatus');
+ if(loading){status.innerHTML='<b>正在读取</b><span>正在读取私有年度纪实和统计快照，不逐个读取五个原始账本。</span>';return;}
+ if(!report)status.innerHTML=narrative?'<b>已读取年度纪实</b><span>统计快照未取得。</span>':'<b>尚未读取</b><span>请连接年度私有数据仓。不会展示模拟数据替代真实记录。</span>';
+ else{
+  const ready=BOOK_KEYS.filter(k=>report.sections[k].state==='ready').length;
+  const label=report.archived?'本机历史快照':report.provisional?'统计快照 · 截至 '+report.to:'年度统计 · 截至 '+report.to;
+  status.innerHTML='<b>'+esc(label)+'</b><span>'+ready+'/5 数据源可读 · '+(report.ready?'已取得报告':'部分数据暂不可用')+' · '+esc(new Date(report.generatedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}))+' 生成；未记录不等于零。</span>';
+ }
+ if(lastReadError)status.insertAdjacentHTML('beforeend','<small>本次读取部分失败'+(retainedPrevious?'，已保留本年度上次成功读取的内容':'')+'。检查时间 '+esc(checkedAt||'')+'；请检查权限或稍后重试。</small>');
 }
+function receiptWarning(message){
+ $('receiptWarning')?.remove();if(!message)return;
+ const el=document.createElement('small');el.id='receiptWarning';el.textContent=message;$('sourceStatus').append(el);
+}
+function markVisibleViewed(){
+ const gen=sequence,year=selected,key=gen+':'+year;
+ const canRead=()=>gen===sequence&&year===selected&&document.visibilityState==='visible'&&!readOnly&&year>=FIRST_REVIEW_YEAR&&active!=='archive'&&!report?.archived&&readyForPrompt(narrative,year)&&$('content').querySelector('.annual-editorial');
+ if(!canRead()||viewing.has(key)||statusFor(year).viewedAt)return;
+ viewing.add(key);
+ requestAnimationFrame(()=>requestAnimationFrame(async()=>{
+  try{
+   if(!canRead())return;
+   const c=createCloudClient(auth()||[],{signal:AbortSignal.timeout(25000)}),ok=await c.markViewed(year);
+   if(ok){patchState(year,{viewedAt:new Date().toISOString()});if(gen===sequence)receiptWarning('');}
+   else if(gen===sequence)receiptWarning('已读尚未跨设备同步，请确认年度私仓 Contents 读写权限后重新读取。');
+  }catch{if(gen===sequence)receiptWarning('已读同步失败，请检查年度私仓权限或重新读取。');}
+  finally{viewing.delete(key);}
+ }));
+}
+document.addEventListener('visibilitychange',markVisibleViewed);
+
 function setView(v,scroll=true){
  if(!Object.hasOwn(names,v))return;active=v;historyReplace();render();if(scroll)window.scrollTo({top:0,behavior:'instant'});
 }
@@ -117,8 +143,8 @@ function overview(){
  html+=editorialOverview();
  html+=title('数据来源','只读 · 固定提交版本')+sc;
  html+=title('这一年的四个数字','点击五个维度获取统计依据')+metrics([
-  ['复盘日档',l?fmt(l.reviewDays)+' 日':'—','LifeLedger · 日期文件去重'],['截止日总资产',money(f?.assetEnd?.amount),'FinanceLedger · '+(f?.assetEnd?.warnings?.length?'估值待核实':'截至 '+(report?.to||'所选日期'))],
-  ['已记录净工时',hour(t?.minutes),'TimeLedger · 完整上下班记录'],['明确完成日期的学习事项',learn?.recordedCompletions!=null?fmt(learn.recordedCompletions)+' 项':'未记录','LearnLedger · 不推算学习时长']
+  ['复盘日档',l?fmt(l.reviewDays)+' 日':'—','LifeLedger · 日期文件去重'],['快照截止日资产',money(f?.assetEnd?.amount),'FinanceLedger · '+(f?.assetEnd?.warnings?.length?'估值待核实':'截至 '+(report?.to||'所选日期'))],
+  ['已登记在岗时长',hour(t?.minutes),'TimeLedger · 完整上下班记录，仅扣已登记休息'],['明确完成日期的学习事项',learn?.recordedCompletions!=null?fmt(learn.recordedCompletions)+' 项':'未记录','LearnLedger · 不推算学习时长']
  ]);
  const preview=[[l?fmt(l.reviewDays)+' 个复盘日期':'未读取','这一年，我经历了什么','life'],[money(f?.assetEnd?.amount),'这一年，我积累了什么','finance'],[hour(t?.minutes),'这一年，我的时间去了哪里','time'],[learn?.recordedCompletions!=null?fmt(learn.recordedCompletions)+' 项明确完成事项':'年度完成时间未记录','这一年，我学会了什么','learn'],[w?fmt(w.published)+' 篇已归档':'未读取','这一年，世界发生了什么','weekly']];
  html+=title('五个 Ledger，五份年报','选择维度深入回看')+'<div class="grid">'+preview.map(([amount,h,k])=>'<article class="card"><div class="eyebrow" style="color:'+colors[k]+'">'+esc(BOOKS[k].name)+'</div><h3>'+esc(h)+'</h3><div class="real-metric"><strong>'+esc(amount)+'</strong><span>真实记录口径</span></div><button type="button" data-report-view="'+k+'">查看年报</button></article>').join('')+'</div>';
@@ -159,7 +185,7 @@ function financeView(){
  const f=value('finance');let html=heading('FinanceLedger · 年度报告','这一年，我积累了什么','按原账本退款及历史汇率口径；区分资产统计截止日、估值有效日及读取日期。');
  html+=editorialChapter('finance');
  if(!f)return html+drawEmpty(report?.sections.finance?.error||'尚未读取');
- html+=metrics([['期初资产',money(f.assetStart.amount),'截至 '+f.assetStart.date],['期末／截至资产',money(f.assetEnd.amount),'截至 '+f.assetEnd.date+' · '+(f.assetEnd.warnings.length?'待核实估值':'按账本报价')],['已拆分收入',money(f.income),f.classifiedOnly?'仅可拆分记录':'含其它收入'],['已拆分日常支出',money(f.expense),f.classifiedOnly?'仅可拆分记录':'退款按原支出日冲减'],['收支结余',money(f.net),'旧净额或缺汇率时不计算'],['记录笔数',fmt(f.recorded)+' 笔','所有未删除的入账记录']]);
+ html+=metrics([['期初资产',money(f.assetStart.amount),'截至 '+f.assetStart.date],['期末／截至资产',money(f.assetEnd.amount),'截至 '+f.assetEnd.date+' · '+(f.assetEnd.warnings.length?'待核实估值':'按账本报价')],['账面分类收入',money(f.income),f.classifiedOnly?'仅可拆分记录':'含公积金等，非可支配现金'],['账面分类支出',money(f.expense),f.classifiedOnly?'仅可拆分记录':'退款按原支出日冲减'],['账面收支差额',money(f.net),'旧净额或缺汇率时不计算'],['记录笔数',fmt(f.recorded)+' 笔','所有未删除的入账记录']]);
  const warn=[...f.warnings,...f.assetStart.warnings,...f.assetEnd.warnings];
  if(warn.length)html+=[...new Set(warn)].map(warning).join('');
  html+=monthChart('每月已拆分收支',f.months,{mode:'flow',caption:'绿：收入 · 红：支出；高度表示绝对金额，符号见明细'});
@@ -170,11 +196,11 @@ function financeView(){
  return html;
 }
 function timeView(){
- const t=value('time');let html=heading('TimeLedger · 年度报告','这一年，我的时间去了哪里','只统计已登记且完整的到岗、离岗记录；不把未登记工作日算作实际工时。');
+ const t=value('time');let html=heading('TimeLedger · 年度报告','这一年，我的时间去了哪里','只统计已登记且完整的到岗、离岗记录，扣除已登记休息。排除统计日期不是实际休假；未登记休息不代表没有休息。');
  html+=editorialChapter('time');
  if(!t)return html+drawEmpty(report?.sections.time?.error||'尚未读取');
- html+=metrics([['已登记净工时',hour(t.minutes),'扣除明确登记的休息分钟'],['完整工时日期',fmt(t.complete)+' 日','含跨午夜'],['不完整工作日',fmt(t.incomplete)+' 日','无完整上下班记录'],['已记录非工作日',fmt(t.off)+' 日','休息/排除日期']]);
- return html+monthChart('每月已登记工时',t.months,{mode:'hours'})+rows([['有记录日期',fmt(t.recorded)+' 日'],['记录覆盖',t.coverage?t.coverage.join(' 至 '):'未记录']]);
+ html+=metrics([['已登记在岗时长',hour(t.minutes),'扣除明确登记的休息分钟'],['完整工时日期',fmt(t.complete)+' 日','含跨午夜'],['不完整工作日',fmt(t.incomplete)+' 日','无完整上下班记录'],['实际登记非工作日',t.excluded==null?'旧快照未分列':fmt(t.off)+' 日','不包括排除统计日期'],['排除统计日期',t.excluded==null?'待刷新快照':fmt(t.excluded)+' 日','不代表实际休假'],['已登记休息扣除',t.registeredBreakMinutes==null?'旧快照未提供':fmt(t.registeredBreakMinutes)+' 分钟','不推算未登记的休息']]);
+ return html+monthChart('每月已登记在岗时长',t.months,{mode:'hours'})+rows([['有记录日期',fmt(t.recorded)+' 日'],['完整工作记录覆盖',t.completeCoverage?t.completeCoverage.join(' 至 '):'未记录或旧版快照'],['登记日期覆盖',t.coverage?t.coverage.join(' 至 '):'未记录']]);
 }
 function learnView(){
  const l=value('learn');let html=heading('LearnLedger · 年度报告','这一年，我学会了什么','课程计划不等于实际学习；无明确完成日期的任务不能归入某年。');
@@ -210,10 +236,10 @@ function letterView(){
 function comparableMetrics(a){
  const get=k=>a?.sections?.[k]?.state==='ready'?a.sections[k].value:null;
  const l=get('life'),f=get('finance'),t=get('time'),w=get('weekly'),learn=get('learn');
- return [['复盘日期',l?.reviewDays,fmt],['截止总资产',f?.assetEnd?.amount,money],['收支结余',f?.net,money],['已登记净工时',t?.minutes,hour],['有明确完成日期事项',learn?.recordedCompletions,fmt],['周报已归档',w?.published,fmt]];
+ return [['复盘日期',l?.reviewDays,fmt],['截止总资产',f?.assetEnd?.amount,money],['账面收支差额',f?.net,money],['已登记在岗时长',t?.minutes,hour],['有明确完成日期事项',learn?.recordedCompletions,fmt],['周报已归档',w?.published,fmt]];
 }
 function comparisonMarkup(){
- if(!compareReport)return title('年度对比','同口径 · 未记录不作差')+drawEmpty('正在或尚未读取前一年度。');
+ if(!compareReport){const text={loading:'正在读取前一年度。',missing:'前一年度尚未制作。',failed:'未取得前一年度数据。请确认数据连接。',idle:'尚未读取前一年度。'}[comparisonState];return title('年度对比','同口径 · 未记录不作差')+'<div class="card"><p class="muted" role="status">'+esc(text)+'</p>'+(comparisonState==='loading'?'':'<button type="button" data-retry-comparison>重新读取前一年度</button>')+'</div>';}
  const a=comparableMetrics(report),b=comparableMetrics(compareReport);
  return title('年度对比',selected+' 与 '+(selected-1)+'；数据覆盖可能不同')+rows(a.map((x,i)=>[x[0],x[2](x[1])+' / '+x[2](b[i][1])]));
 }
@@ -234,11 +260,11 @@ function render(){
  initJourney($('content'));
  if(active==='overview'&&footprint?.stops?.length)window.initGlobe?.(selected);
  updateReading();
- $('export').disabled=!hasData();
+ $('export').disabled=!hasData();markVisibleViewed();
 }
 async function load({force=false}={}){
  const gen=++sequence;controller?.abort();controller=new AbortController();clearTimeout(pollTimer);
- if(!force){report=null;compareReport=null;footprint=null;narrative=null;travelStatus='';}
+ if(!force){report=null;compareReport=null;footprint=null;narrative=null;travelStatus='';comparisonState='idle';lastReadError=false;checkedAt=null;}
  const creds=auth();
  if(!creds?.length){statusText();render();return;}
  if(!report){statusText(true);render();}$('refresh').disabled=true;
@@ -247,24 +273,19 @@ async function load({force=false}={}){
   const forYear=selected;
   const docs=await Promise.allSettled([c.getReport(forYear),c.getNarrative(forYear)]);
   if(gen!==sequence)return;
-  report=docs[0].status==='fulfilled'?docs[0].value:null;
-  narrative=docs[1].status==='fulfilled'?docs[1].value:null;
+  retainedPrevious=(docs[0].status==='rejected'&&!!report)||(docs[1].status==='rejected'&&!!narrative);
+  if(docs[0].status==='fulfilled')report=docs[0].value;
+  if(docs[1].status==='fulfilled')narrative=docs[1].value;
+  lastReadError=docs.some(x=>x.status==='rejected');checkedAt=new Date().toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'});
   footprint=curatedFootprint(narrative?.footprint,selected)||report?.footprint||null;travelStatus=report?.footprintStatus||'年度足迹以经核实的纪实为准';
   if(report){
    if(report.sections.learn.state==='ready')report.sections.learn.value.localStudy=localStudySummary(stored('learnledger.entries.v1',[]),report);
    history.set(selected,report);
   }
   statusText();render();
-  if(!narrative){$('sourceStatus').insertAdjacentHTML('beforeend','<span>年度纪实尚未制作，请在与 dot 的对话中请我整理。统计快照仅供参考。</span>');}
-  else if(!readyForPrompt(narrative,selected)){$('sourceStatus').insertAdjacentHTML('beforeend','<span>年度纪实仍在准备或验收中。</span>');}
-  else if(!readOnly&&selected>=FIRST_REVIEW_YEAR){
-   // A rendered, manually marked ready review counts as read even if viewed
-   // before New Year. Only the canonical private repo receipt is authoritative.
-   const viewedYear=selected;
-   void c.markViewed(viewedYear).then(ok=>{if(ok){patchState(viewedYear,{viewedAt:new Date().toISOString()});}else if(gen===sequence){$('sourceStatus').insertAdjacentHTML('beforeend','<small>已读尚未跨设备同步，请确认年度私仓 Contents 读写权限。</small>');}}).catch(()=>{if(gen===sequence)$('sourceStatus').insertAdjacentHTML('beforeend','<small>已读同步失败，请重试。</small>');});
-  }
-  if(docs.some(x=>x.status==='rejected'))$('sourceStatus').insertAdjacentHTML('beforeend','<small>部分私仓文件读取失败，可检查权限后重新读取。</small>');
-  if(comparison&&report)void loadCompare();
+  if(!narrative&&docs[1].status==='fulfilled')$('sourceStatus').insertAdjacentHTML('beforeend','<span>年度纪实尚未制作，请在与 dot 的对话中请我整理。统计快照仅供参考。</span>');
+  else if(narrative&&!readyForPrompt(narrative,selected))$('sourceStatus').insertAdjacentHTML('beforeend','<span>年度纪实仍在准备或验收中。</span>');
+  if(comparison)void loadCompare();
  }catch(e){if(gen!==sequence)return;$('sourceStatus').textContent='读取未完成。请检查 AnnualReview-Data 权限或稍后重试。';}
  finally{if(gen===sequence)$('refresh').disabled=false;}
 }
@@ -275,11 +296,15 @@ function refreshFootprintRegion(){
 }
 async function readFootprint(){travelStatus='正在重新读取私仓足迹…';refreshFootprintRegion();void load({force:true});}
 async function loadCompare(){
- const gen=sequence,y=selected-1;if(y<1900)return;
- try{const c=createCloudClient(auth()||[],{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])});const r=history.get(y)||await c.getReport(y);if(gen!==sequence)return;
-  if(!r){if(gen===sequence)modal('年度对比','<p>上一年度尚未制作。请在与 dot 的对话中请我整理该年报告。</p>');return;}
-  history.set(y,r);compareReport=r;if(active==='overview')render();
- }catch{if(gen===sequence)modal('年度对比','<p>未取得前一年度数据。可重新连接后读取。</p>');}
+ const gen=sequence,req=++compareSequence,y=selected-1;if(y<1900||!comparison)return;
+ const current=()=>gen===sequence&&req===compareSequence&&comparison&&selected===y+1;
+ comparisonState='loading';compareReport=null;if(active==='overview')render();
+ try{
+  const c=createCloudClient(auth()||[],{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])});
+  const r=history.get(y)||await c.getReport(y);if(!current())return;
+  if(!r)comparisonState='missing';else{history.set(y,r);compareReport=r;comparisonState='ready';}
+ }catch{if(!current())return;comparisonState='failed';}
+ if(current()&&active==='overview')render();
 }
 function switchYear(y){if(!Number.isInteger(y)||y<1900||y>current)return;report=null;footprint=null;selected=y;$('year').value=String(y);historyReplace();void load();}
 function showConnection(){
@@ -297,11 +322,11 @@ $('connectionForm').addEventListener('submit',e=>{
 $('disconnectAnnual').onclick=()=>{
  try{localStorage.removeItem(ANNUAL_TOKEN_KEY);sessionStorage.removeItem(ANNUAL_TOKEN_KEY);}catch{}
  $('annualToken').value='';$('connectMessage').textContent='已清除 Annual 专用令牌。可继续复用其他账本令牌，或者关闭并停止本会话读取。';
- controller?.abort();clearTimeout(pollTimer);sequence++;history.clear();report=null;footprint=null;narrative=null;connectionDisabled=true;$('refresh').disabled=false;statusText();render();
+ controller?.abort();clearTimeout(pollTimer);sequence++;history.clear();report=null;compareReport=null;footprint=null;narrative=null;lastReadError=false;comparisonState='idle';connectionDisabled=true;$('refresh').disabled=false;statusText();render();
 };
 $('refresh').onclick=()=>{connectionDisabled=false;void load({force:true});};
 $('year').onchange=()=>switchYear(Number($('year').value));
-$('compare').onclick=()=>{comparison=!comparison;$('compare').setAttribute('aria-pressed',String(comparison));if(comparison){setView('overview',false);void loadCompare();}else render();};
+$('compare').onclick=()=>{comparison=!comparison;$('compare').setAttribute('aria-pressed',String(comparison));if(comparison){setView('overview',false);void loadCompare();}else{compareSequence++;compareReport=null;comparisonState='idle';render();}};
 function download(text,name,type='text/plain;charset=utf-8'){
  const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
@@ -353,6 +378,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.hasAttribute('data-report-view'))setView(b.dataset.reportView);
  else if(b.hasAttribute('data-open-connect'))showConnection();
+ else if(b.hasAttribute('data-retry-comparison'))void loadCompare();
  else if(b.id==='readFootprint')void readFootprint();
  else if(b.hasAttribute('data-month-detail'))modal(b.dataset.chartLabel+' · '+(Number(b.dataset.monthDetail)+1)+' 月','<p>'+esc(b.dataset.chartValue)+'</p>');
  else if(b.hasAttribute('data-jump')){if($('detail').open)$('detail').close();$(b.dataset.jump)?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}

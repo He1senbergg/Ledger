@@ -30,8 +30,12 @@ export function validCloudReport(r,y){
 }
 export function readyForPrompt(r,y){return validNarrative(r,y)&&r.status==='ready';}
 const validReceipt=(v,y)=>v?.schema===1&&v.year===y&&v.viewed===true;
-const validPrompt=(v,y,day)=>v?.schema===1&&v.year===y&&v.day===day&&['missing','ready'].includes(v.kind);
-export function createCloudClient(tokens,{request=fetch,signal}={}){
+export const PROMPT_LEASE_MS=60_000;
+const validPrompt=(v,y,day)=>v?.schema===1&&v.year===y&&v.day===day&&['missing','ready'].includes(v.kind)&&(
+ v.phase===undefined||v.phase==='shown'||v.phase==='claimed'&&typeof v.claimId==='string'&&v.claimId.length>0&&Number.isFinite(v.leaseUntil));
+export const promptShown=v=>!!v&&(v.phase===undefined||v.phase==='shown');
+export const promptRetryAt=v=>v?.phase==='claimed'?v.leaseUntil:0;
+export function createCloudClient(tokens,{request=fetch,signal,now=()=>Date.now(),uuid=()=>globalThis.crypto.randomUUID()}={}){
  tokens=[...new Set((tokens||[]).filter(validToken))];let usable;
  async function raw(token,route,{method='GET',body,accept='application/vnd.github+json'}={}){
   return request(BASE+route,{method,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal,headers:{Authorization:'Bearer '+token,Accept:accept,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -83,12 +87,28 @@ export function createCloudClient(tokens,{request=fetch,signal}={}){
   }
   return false;
  }
- async function getDailyPrompt(year,day){const r=await read(year,'prompt',day);if(!r)return null;if(!validPrompt(r.value,year,day))throw Error('年度提醒状态格式无效');return r.value;}
+ async function readPrompt(year,day){const r=await read(year,'prompt',day);if(!r)return null;if(!validPrompt(r.value,year,day))throw Error('年度提醒状态格式无效');return r;}
+ async function getDailyPrompt(year,day){return (await readPrompt(year,day))?.value||null;}
  async function claimDailyPrompt(year,day,kind){
   if(!['missing','ready'].includes(kind))throw Error('无效提示类型');
-  if(await getViewed(year)||await getDailyPrompt(year,day))return false;
-  // Create-only. Concurrent browsers cannot both commit the same daily receipt.
-  return await put(year,'prompt',{schema:1,year,day,kind},undefined,day);
+  if(await getViewed(year))return false;
+  const old=await readPrompt(year,day),v=old?.value;
+  if(promptShown(v)||promptRetryAt(v)>now())return false;
+  const claim={schema:1,year,day,kind,phase:'claimed',claimId:uuid(),leaseUntil:now()+PROMPT_LEASE_MS};
+  return await put(year,'prompt',claim,old?.sha,day)?claim:false;
  }
- return {getReport,getNarrative,getViewed,markViewed,getDailyPrompt,claimDailyPrompt,read,put,verified};
+ async function showDailyPrompt(claim){
+  const {year,day,kind,claimId}=claim;
+  const old=await readPrompt(year,day),v=old?.value;
+  if(v?.phase==='shown'&&v.claimId===claimId)return true;
+  if(v?.phase!=='claimed'||v.claimId!==claimId||v.leaseUntil<=now())return false;
+  return await put(year,'prompt',{schema:1,year,day,kind,phase:'shown',claimId},old.sha,day);
+ }
+ async function releaseDailyPrompt(claim){
+  const {year,day,claimId}=claim;
+  const old=await readPrompt(year,day),v=old?.value;
+  if(v?.phase!=='claimed'||v.claimId!==claimId)return false;
+  return await put(year,'prompt',{...v,leaseUntil:0},old.sha,day);
+ }
+ return {getReport,getNarrative,getViewed,markViewed,getDailyPrompt,claimDailyPrompt,showDailyPrompt,releaseDailyPrompt,read,put,verified};
 }

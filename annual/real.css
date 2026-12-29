@@ -14,8 +14,8 @@
 /* Separate metric box and its report action on every Ledger preview card. */
 .grid > .card > .real-metric + button[data-report-view]{margin-top:12px}
 .real-months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;min-height:154px}
-.real-month{height:150px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;color:var(--muted);font-size:10px;overflow:hidden}
-.real-month .bars{width:100%;height:100px;display:flex;align-items:flex-end;justify-content:center;gap:2px}.real-month .bars i{display:block;width:min(34%,16px);min-height:2px;background:#95b790;border-radius:3px 3px 0 0}.real-month .bars i.out{background:#bd776d}.real-month .bars .missing{width:100%;height:1px;background:none;border-top:1px dashed var(--line)}.real-month small{font-size:10px;overflow-wrap:normal}
+.real-month{min-width:0;width:100%;padding:8px 4px;height:150px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;color:var(--muted);font-size:10px;overflow:hidden}
+.real-month .bars{width:100%;height:100px;display:flex;align-items:flex-end;justify-content:center;gap:2px}.real-month .bars i{display:block;width:min(34%,16px);min-height:2px;background:#95b790;border-radius:3px 3px 0 0}.real-month .bars i.out{background:#bd776d}.real-month .bars .missing{width:100%;height:1px;background:none;border-top:1px dashed var(--line)}.real-month small{font-size:12px;overflow-wrap:normal}
 .real-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;min-width:0;padding:9px 0;border-bottom:1px solid var(--line)}
 .real-row:last-child{border-bottom:0}.real-row>*{min-width:0;overflow-wrap:anywhere}.real-row small{color:var(--muted);font-size:12px}.real-row a{color:var(--green);text-decoration:underline;overflow-wrap:anywhere}
 .real-note{width:100%;min-height:120px;padding:12px;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:10px;resize:vertical}
@@ -25,8 +25,8 @@
 #connectDialog p{margin:8px 0}
 .real-story-inner{padding:clamp(22px,6vw,60px);text-align:left;color:#fff;max-width:720px;margin:auto}
 .real-story-inner h2{color:#fff;font-size:clamp(34px,7vw,62px);line-height:1.2}.real-story-inner strong{display:block;color:#e4edbb;font-size:clamp(35px,8vw,72px);line-height:1.2;overflow-wrap:anywhere}.real-story-inner p{font-size:clamp(16px,3vw,20px)}
-@media(max-width:760px){.real-toolbar{gap:4px;margin-bottom:12px}.real-metric{padding:10px;min-height:84px}.real-source{padding:9px}.real-months{gap:2px}.real-month small{font-size:9px}.real-month .bars i{width:40%}}
-@media(prefers-color-scheme:dark){.real-source[data-state=ready] strong::before{color:#9edba2}.real-row a{color:#ccdcb1}}
+@media(max-width:760px){.real-toolbar{gap:4px;margin-bottom:12px}.real-metric{padding:10px;min-height:84px}.real-source{padding:9px}.real-months{gap:6px}.real-month .bars i{width:40%}}
+@media(prefers-color-scheme:dark){.real-source[data-state=ready] strong::before{color:#9edba2}.real-row a{color:#c3dfca}}
 
 /* Keep the exact existing scrollable navigation classes and compact header. */
 @media(max-width:760px){#sourceStatus{display:block}#sourceStatus b,#sourceStatus span{display:block;white-space:normal}#sourceStatus span{margin-top:4px}.sidebar .nav-button{flex:0 0 auto;min-width:max-content;white-space:nowrap}.sidebar .nav-button .nav-icon{display:none}.sidebar .nav-button>span:last-child{white-space:nowrap;word-break:normal;overflow-wrap:normal}}
@@ -40,3 +40,16 @@
 .annual-editorial-full summary{font-weight:650;cursor:pointer;padding:7px 0;min-height:44px}
 .annual-editorial-full[open] summary{margin-bottom:12px}
 .annual-editorial .real-actions{margin-top:12px}
+
+@media (max-width:1100px){.real-months{grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}.real-month{height:126px}.real-month .bars{height:84px}}
+@media (max-width:375px){.real-months{grid-template-columns:repeat(4,minmax(0,1fr))}.real-month{height:104px}.real-month .bars{height:65px}}
+#sourceStatus small{display:block;color:inherit;line-height:1.55}
+@media (prefers-color-scheme:dark){
+ :root{color-scheme:dark;--ink:#edf5ee;--muted:#b1c7bb;--line:#466056;--bg:#141f1b;--paper:#1e2d27;--green:#20473c}
+ .sidebar{background:#1b2b24}.sample{background:#333321;color:#f0e2ac;border-color:#626047}
+ button[aria-pressed=true]:not(.globe-mode button,.globe-stops button){background:#355d4d;color:#eef6e9;border-color:#85b89d}
+ .demo-badge{border-color:var(--line)}.grid>.card>.eyebrow{color:var(--ink)!important}
+ .real-month .bars i{background:#a6caa0}.real-month .bars i.out{background:#efa99b}
+ select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20'%3E%3Cpath d='m5 7 5 5 5-5' fill='none' stroke='%23b1c7bb' stroke-width='1.5'/%3E%3C/svg%3E")}
+ @media(min-width:761px) and (hover:hover) and (pointer:fine){button:hover:not(.footprint button,.hero-actions button,#story button,.reading-fab){background:#30483d;color:var(--ink);border-color:#85b89d}}
+}

@@ -25,12 +25,40 @@ async function local(fn,write=false){
 }
 const version=(db,d)=>db.days[d]?.version||null;
 let formDate='',formVersion=null,formSnapshot='',batchBase=null;
+const editKey='wl-form-drafts-v1',editDateKey='wl-form-date-v1';
+let edits={};try{edits=JSON.parse(sessionStorage.getItem(editKey))||{};}catch{}
+const formControls=['type','start','end','breakMinutes','note'];
+const leaveModes={'excluded':'off','full':'off','half-am':'work','half-pm':'work'};
+function attendance(){const choice=$('type').value;return {type:leaveModes[choice]||choice,leave:leaveModes[choice]?choice:undefined};}
+function showAttendance(){
+ const info={'excluded':'不计入统计：基准、当日工时均为 0，即使录入时间。','full':'全天请假：基准 0 小时；如有实际在岗时间，仍计入工时。','half-am':'上午半天：基准 5 小时，实际工时按到岗与离岗计算。','half-pm':'下午半天：基准 5 小时，实际工时按到岗与离岗计算。','off':'普通休息：基准 0 小时，实际加班计入总工时。'}[$('type').value]||'';
+ $('attendanceHelp').textContent=info;$('attendanceHelp').hidden=!info;
+}
+function persistEdits(){sessionStorage.setItem(editKey,JSON.stringify(edits));}
+function rememberForm(){
+ if(!formDate)return;
+ const fields=formFields();
+ if(fields===formSnapshot)delete edits[formDate];else edits[formDate]={fields,snapshot:formSnapshot,version:formVersion};
+ persistEdits();
+}
+function setFields(fields){const values=JSON.parse(fields);formControls.forEach((k,i)=>$(k).value=values[i]);$('overnight').checked=values[formControls.length];}
+
 const localReviewVersions=new Map();
-let conflictRemote={},conflictVersions={}; let token=sessionStorage.getItem('wl-token')||localStorage.getItem('wl-token')||'',busy=false;
+let conflictRemote={},conflictVersions={};
+const storedToken=()=>sessionStorage.getItem('wl-token')||localStorage.getItem('wl-token')||'';
+let token=storedToken(),busy=false;
 const previousRepo = localStorage.getItem('wl-repo');
 if (previousRepo?.toLowerCase() === 'he1senbergg/workledger-data') {
   localStorage.setItem('wl-repo', 'He1senbergg/TimeLedger-Data');
 }
+const defaultRepo='He1senbergg/TimeLedger-Data',bindingKey='wl-bound-repo-v1',repoIdKey='wl-bound-repo-id-v1';
+const savedRepo=()=>localStorage.getItem('wl-repo')||defaultRepo;
+const sameRepo=(a,b)=>a.toLowerCase()===b.toLowerCase();
+const normalizeRepo=name=>sameRepo(name,'He1senbergg/WorkLedger-Data')?defaultRepo:name;
+const boundRepo=normalizeRepo(localStorage.getItem(bindingKey)||savedRepo());
+localStorage.setItem(bindingKey,boundRepo);
+const bindingMatches=()=>sameRepo(savedRepo(),boundRepo)&&sameRepo(localStorage.getItem(bindingKey)||'',boundRepo);
+function resetSettings(){ $('repo').value=boundRepo;$('token').value=token;$('remember').checked=!!localStorage.getItem('wl-token'); }
 let noticeTimer;
 const message=s=>{
  $('status').textContent=s;
@@ -41,17 +69,17 @@ const message=s=>{
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.hidden=true,5000);
  }
 };
-$('month').value=today().slice(0,7);$('date').value=today();$('repo').value=localStorage.getItem('wl-repo')||'He1senbergg/TimeLedger-Data';$('token').value=token;$('remember').checked=!!localStorage.getItem('wl-token');
+$('month').value=today().slice(0,7);const rememberedDate=sessionStorage.getItem(editDateKey)||'';$('date').value=validDate(rememberedDate)&&edits[rememberedDate]?rememberedDate:today();resetSettings();
+$('syncOpen').addEventListener('click',resetSettings);$('syncDialog').addEventListener('close',resetSettings);
 function showTodayCheckout(){
   const date = $('date').value;
   const output = $('todayCheckout');
   output.textContent = '';
   if (date !== today() || !$('start').value) return;
-  const type = $('type').value;
-  const saved = state.db.days[date];
+  const selected = attendance();
   try {
     const result = checkoutToday(state.db, date, {
-      type, leave: saved?.type === type ? saved?.leave : undefined,
+      ...selected,
       start: $('start').value, breakMinutes: $('breakMinutes').value,
     });
     if (result) output.textContent = '预计可下班 ' + (result.overnight ? '次日 ' : '') + result.time;
@@ -60,7 +88,7 @@ function showTodayCheckout(){
   }
 }
 for (const id of ['start', 'type', 'breakMinutes']) $(id).addEventListener('input', showTodayCheckout);
-for(const id of ['start','end','type','breakMinutes','note','overnight'])$(id).addEventListener('input',()=>paintRecordStatus());
+for(const id of [...formControls,'overnight'])$(id).addEventListener('input',()=>{rememberForm();showAttendance();paintRecordStatus();});
 function historicalMissing(month,cutoff=today()){
  return dates(month).filter(d=>d<cutoff&&isWork(d,state.db.days[d])&&!(state.db.days[d]?.start&&state.db.days[d]?.end));
 }
@@ -87,8 +115,19 @@ function render(){
  forecast();showTodayCheckout();
  $('syncTime').textContent=`${Object.keys(state.pending).length} 天待同步。${state.lastSync?'上次同步：'+new Date(state.lastSync).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'尚未同步云端'}`;
 }
-function formFields(){return JSON.stringify(['type','start','end','breakMinutes','note'].map(k=>$(k).value).concat($('overnight').checked));}
-function load(){formDate=$('date').value;formVersion=version(state.db,formDate);const r=state.db.days[formDate]||{type:'auto',start:'',end:'',overnight:false,breakMinutes:0,note:''};for(const k of ['type','start','end','breakMinutes','note'])$(k).value=r[k];$('overnight').checked=r.overnight;formSnapshot=formFields();showTodayCheckout();}
+function formFields(){return JSON.stringify(formControls.map(k=>$(k).value).concat($('overnight').checked));}
+function load(){
+ formDate=$('date').value;sessionStorage.setItem(editDateKey,formDate);
+ const draft=edits[formDate];
+ if(draft){formVersion=draft.version;formSnapshot=draft.snapshot;setFields(draft.fields);}
+ else{
+  formVersion=version(state.db,formDate);const r=state.db.days[formDate]||{type:'auto',start:'',end:'',overnight:false,breakMinutes:0,note:''};
+  for(const k of formControls)$(k).value=k==='type'?r.leave||r.type:r[k];$('overnight').checked=r.overnight;formSnapshot=formFields();
+ }
+ showAttendance();showTodayCheckout();
+}
+function switchDate(){rememberForm();load();paintRecordStatus();}
+$('discardDraft').onclick=()=>{delete edits[formDate];persistEdits();load();paintRecordStatus();};
 // A cloud/local-tab update can refresh an untouched form, but must never replace
 // unsaved inputs or advance their base version past a concurrent edit.
 function refreshFormIfClean(){
@@ -116,19 +155,21 @@ function paintLocalDrafts(){
  }).join('');
 }
 async function save(){
- const d=$('date').value,expected=formDate===d?formVersion:version(state.db,d),type=$('type').value;
+ const d=$('date').value,expected=formDate===d?formVersion:version(state.db,d);
  const submittedFields=formFields();
- const r={type,start:$('start').value,end:$('end').value,overnight:$('overnight').checked,breakMinutes:+$('breakMinutes').value,note:$('note').value,version:crypto.randomUUID(),updatedAt:new Date().toISOString()};
+ const r={...attendance(),start:$('start').value,end:$('end').value,overnight:$('overnight').checked,breakMinutes:+$('breakMinutes').value,note:$('note').value,version:crypto.randomUUID(),updatedAt:new Date().toISOString()};
  validate({schema:1,days:{[d]:r}});
  const saved=await local(fresh=>{
-  const previous=fresh.db.days[d];
-  if(previous?.type===type)r.leave=previous.leave;
   if(version(fresh.db,d)!==expected){
    fresh.localDrafts??={};fresh.localDrafts[r.version]={date:d,row:r};return false;
   }
   setDay(fresh,d,r);return true;
  },true);
- if(saved&&$('date').value===d){formDate=d;formVersion=r.version;formSnapshot=submittedFields;}
+ const remainingFields=formDate===d?formFields():edits[d]?.fields;
+ if(remainingFields==null||remainingFields===submittedFields)delete edits[d];
+ else edits[d]={fields:remainingFields,version:saved?r.version:expected,snapshot:submittedFields};
+ persistEdits();
+ if(formDate===d)load();
  render();paintLocalDrafts();message(saved?'已保存在此设备，等待同步':'另一个标签页已更改这一天。当前记录未覆盖，你的版本已保存为本机草稿，请选择。');
  paintSync();if(saved)void sync();
 }
@@ -142,11 +183,19 @@ $('localDrafts').onclick=async e=>{
    if(b.dataset.choice==='draft')setDay(fresh,entry.date,{...entry.row,version:crypto.randomUUID(),updatedAt:new Date().toISOString()});
    delete fresh.localDrafts[id];return entry.date;
   },true);
-  if(done===$('date').value)load();render();paintLocalDrafts();paintSync();
+  if(done===$('date').value)refreshFormIfClean();render();paintLocalDrafts();paintSync();
   if(done){message(b.dataset.choice==='draft'?'已采用这版草稿，等待同步。':'已保留当前记录。');if(b.dataset.choice==='draft')void sync();}
  }catch(err){try{state=readState();render();paintLocalDrafts();}catch{}message(err.message);}
 };
 addEventListener('storage',event=>{
+ if(event.key==='wl-repo'||event.key===bindingKey||event.key===repoIdKey||event.key==='wl-token'){
+  if(!bindingMatches()){
+   stopWaiting({disconnect:true});setPaused('blocked');message('已绑定仓库设置出现冲突，已停止同步；本机记录仍保留。');
+  }else if(event.key==='wl-token'&&storedToken()!==token){
+   stopWaiting({disconnect:true});token=storedToken();if(!$('syncDialog').open)resetSettings();if(busy)queued=!!token;else wake();
+  }
+  paintSync();return;
+ }
  if(event.key!==stateKey||event.newValue===null)return;
  try{state=readState();refreshFormIfClean();render();paintLocalDrafts();paintSync();}catch(err){message('无法读取另一标签页的保存结果：'+err.message);}
 });
@@ -169,6 +218,7 @@ function paintRecordStatus(){
  }else if(state.base[d]===version(state.db,d)){
   label='本机已保存 · 上次云端已确认';tone='synced';
  }else{label='已保存本机 · 云端尚未确认';tone='pending';}
+ $('discardDraft').hidden=!(formDate===d&&formFields()!==formSnapshot);
  const output=$('recordSaveState');
  if(output.textContent!==label)output.textContent=label;
  output.dataset.tone=tone;
@@ -210,19 +260,27 @@ function printConflicts(remote,dates){
  message('同一天在两端都改过。本机记录仍保留，尚未覆盖云端。');
 }
 async function sync({manual=false}={}){
+ if(!bindingMatches()){
+  setPaused('blocked');message('已绑定仓库设置出现冲突，已停止同步；本机记录仍保留。');paintSync();return;
+ }
  if(!token||!navigator.onLine||unresolved.size||(!manual&&pause)){paintSync();return;}
  if(busy){queued=true;return;}
  if(manual&&pause!=='user')setPaused('');
- const run={token,ctrl:new AbortController(),started:Date.now()};
+ const run={token,repo:boundRepo,ctrl:new AbortController(),started:Date.now()};
  const timer=setTimeout(()=>run.ctrl.abort('timeout'),30000);active=run;busy=true;hasError=false;
  const connectButton=$('settings').querySelector('button');connectButton.disabled=true;
  const step=(label)=>{phase=label;paintSync();};
- const guard=()=>{if(active!==run||run.ctrl.signal.aborted)throw Error('已停止等待');};
+ const guard=()=>{if(active!==run||run.ctrl.signal.aborted)throw Error('已停止等待');if(!bindingMatches()||storedToken()!==run.token||(run.repoId&&localStorage.getItem(repoIdKey)!==run.repoId))throw Error('连接已改变，已停止旧同步');};
  try{
-  const repo=$('repo').value.trim();if(!/^[\w.-]+\/[\w.-]+$/.test(repo))throw Error('仓库格式应为 owner/repo');
+  guard();const repo=run.repo;if(!/^[\w.-]+\/[\w.-]+$/.test(repo))throw Error('仓库格式应为 owner/repo');
   step('正在检查私有仓库');
   const meta=await api(run,'repos/'+repo);guard();
   if(!meta.private)throw Error('数据仓必须为私有，已停止同步');
+  if(meta.full_name&&!sameRepo(meta.full_name,repo))throw Error('云端仓库身份不一致，已停止同步');
+  const repoId=localStorage.getItem(repoIdKey);
+  if(repoId&&String(meta.id)!==repoId)throw Error('云端仓库身份不一致，已停止同步');
+  if(!repoId&&meta.id!=null)localStorage.setItem(repoIdKey,String(meta.id));
+  run.repoId=localStorage.getItem(repoIdKey);
   const path='repos/'+repo+'/contents/workhours.json';
   for(let attempt=0;attempt<3;attempt++){
    const {pending,db:snapshot,base:readBase}=await local(fresh=>({pending:structuredClone(fresh.pending),db:structuredClone(fresh.db),base:{...fresh.base}}));
@@ -245,7 +303,7 @@ async function sync({manual=false}={}){
    if(changed){
     step('正在提交本机修改');
     const bytes=new TextEncoder().encode(JSON.stringify(remote,null,2));let binary='';for(const n of bytes)binary+=String.fromCharCode(n);
-    try{await api(run,path,{method:'PUT',body:JSON.stringify({message:'工时：同步登记',branch:meta.default_branch,sha:file.sha,content:btoa(binary)})});}
+    guard();try{await api(run,path,{method:'PUT',body:JSON.stringify({message:'工时：同步登记',branch:meta.default_branch,sha:file.sha,content:btoa(binary)})});}
     catch(e){if(e.status===409&&attempt<2){guard();continue;}throw e;}
    }
    guard();step('正在确认结果');
@@ -283,7 +341,7 @@ async function sync({manual=false}={}){
  }
 }
 $('record').onsubmit=async e=>{e.preventDefault();try{await save();}catch(e){message('本机未保存：'+e.message);paintRecordStatus();}};
-$('settings').onsubmit=e=>{e.preventDefault();const repo=$('repo').value.trim(),old=localStorage.getItem('wl-repo')||'He1senbergg/TimeLedger-Data';if(repo!==old){message('当前设备的数据已绑定 '+old+'，请使用另一浏览器配置其他仓库，避免交叉合并');return;}token=$('token').value.trim();if(!token){message('请填写 GitHub 令牌');return;}localStorage.setItem('wl-repo',repo);localStorage.removeItem('wl-token');sessionStorage.removeItem('wl-token');($('remember').checked?localStorage:sessionStorage).setItem('wl-token',token);void sync({manual:true});};
+$('settings').onsubmit=e=>{e.preventDefault();const repo=$('repo').value.trim(),nextToken=$('token').value.trim();if(!sameRepo(repo,boundRepo)){message('当前设备的数据已绑定 '+boundRepo+'，请使用另一浏览器配置其他仓库，避免交叉合并');return;}if(!nextToken){message('请填写 GitHub 令牌');return;}if(active)stopWaiting({disconnect:true});token=nextToken;localStorage.setItem(bindingKey,boundRepo);localStorage.setItem('wl-repo',boundRepo);localStorage.removeItem('wl-token');sessionStorage.removeItem('wl-token');($('remember').checked?localStorage:sessionStorage).setItem('wl-token',token);resetSettings();if(busy){queued=true;if(pause!=='user')setPaused('');}void sync({manual:true});};
 $('disconnect').onclick=()=>{token='';stopWaiting({disconnect:true});unresolved.clear();$('conflicts').replaceChildren();setPaused('');phase='等待同步';localStorage.removeItem('wl-token');sessionStorage.removeItem('wl-token');$('token').value='';message('已断开连接，本地数据仍保留');paintSync();};
 $('conflicts').onclick=async e=>{
  const b=e.target.closest('button[data-conflict]');if(!b)return;
@@ -298,7 +356,7 @@ $('conflicts').onclick=async e=>{
    fresh.base[d]=r?.version||null;return true;
   },true);
   if(!applied){unresolved.clear();$('conflicts').replaceChildren();setPaused('');message('本机记录已变化，正在重新核对冲突。');void sync({manual:true});return;}
-  render();paintLocalDrafts();if($('date').value===d)load();
+  render();paintLocalDrafts();if($('date').value===d)refreshFormIfClean();
   unresolved.delete(d);b.closest('article').remove();
   if(unresolved.size){message('还有 '+unresolved.size+' 天需要选择。');paintSync();return;}
   void sync({manual:true});
@@ -306,10 +364,10 @@ $('conflicts').onclick=async e=>{
 };
 $('export').onclick=()=>{const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(state.db,null,2)],{type:'application/json'}));a.href=url;a.download='workhours-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 for(const id of ['clockIn','clockOut'])$(id).onclick=async()=>{if($('date').value!==today()){message('快捷打卡仅用于今天，请先将日期改为今天');return;}$(id==='clockIn'?'start':'end').value=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());try{await save();}catch(e){message('本机未保存：'+e.message);paintRecordStatus();}};
-function openRow(tr){if(tr){$('date').value=tr.dataset.date;load();paintRecordStatus();if($('dataDialog').open)$('dataDialog').close();$('record').scrollIntoView({behavior:'smooth',block:'center'});}}
+function openRow(tr){if(tr){$('date').value=tr.dataset.date;switchDate();if($('dataDialog').open)$('dataDialog').close();$('record').scrollIntoView({behavior:'smooth',block:'center'});}}
 $('rows').onclick=e=>openRow(e.target.closest('tr[data-date]'));
 $('rows').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const tr=e.target.closest('tr.missing-day');if(tr){e.preventDefault();openRow(tr);}}};
-$('date').onchange=()=>{load();paintRecordStatus();};$('month').onchange=render;$('future').oninput=forecast;$('arrival').oninput=forecast;
+$('date').onchange=switchDate;$('month').onchange=render;$('future').oninput=forecast;$('arrival').oninput=forecast;
 $('batchOpen').onclick=()=>{
   try{state=readState();batchBase=Object.fromEntries(Object.entries(state.db.days).map(([d,r])=>[d,r.version]));}catch(e){message(e.message);return;}
   $('batchDays').innerHTML=dates($('month').value).map(d=>`<label class="check"><input type="checkbox" value="${d}">${d.slice(8)} 日</label>`).join('');
@@ -330,6 +388,9 @@ $('batchForm').onsubmit=async e=>{
       }
     }
     if(!selected.size)throw Error('请选择要修改的日期');
+    rememberForm();
+    const unsaved=[...selected].filter(d=>edits[d]);
+    if(unsaved.length)throw Error('所选日期有未保存的登记草稿：'+unsaved.join('、')+'。请先保存或放弃草稿，再批量修改。');
     const mode=$('batchMode').value,updatedAt=new Date().toISOString();
     await local(fresh=>{
     for(const d of selected)if(version(fresh.db,d)!==(batchBase?.[d]||null))throw Error(d+' 已被另一个标签页更改；本次未修改任何日期，请核对后重新打开批量编辑。');
@@ -347,7 +408,7 @@ $('batchForm').onsubmit=async e=>{
     validate({schema:1,days:changes});
     for(const [d,r] of Object.entries(changes))setDay(fresh,d,r);
     },true);
-    load();render();paintLocalDrafts();$('batchDialog').close();message(`已保存 ${selected.size} 天的修改`);sync();
+    refreshFormIfClean();render();paintLocalDrafts();$('batchDialog').close();message(`已保存 ${selected.size} 天的修改`);sync();
   }catch(err){$('batchStatus').textContent=err.message;}
 };
 $('timeSyncNow').onclick=()=>void sync({manual:true});
@@ -730,7 +791,7 @@ installTimePickers();
   if(year<2026)return;
   try{const state=JSON.parse(localStorage.getItem('annual.newyear.manual-state.v2')||'{}').years?.[year]||{};if(state.viewedAt||state.promptDay===day)return;}catch{}
   annualStarted=true;
-  const run=()=>void import('../annual/entry.mjs?v=manual-annual-1').catch(()=>{annualStarted=false;});
+  const run=()=>void import('../annual/entry.mjs?v=annual-audit-1').catch(()=>{annualStarted=false;});
   if('requestIdleCallback' in window)requestIdleCallback(run,{timeout:3500});else setTimeout(run,1500);
  };
  if(typeof location!=='undefined'){startAnnual();document.addEventListener?.('visibilitychange',startAnnual);}

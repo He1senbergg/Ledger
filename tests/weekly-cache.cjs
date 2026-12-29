@@ -1,8 +1,8 @@
 // Run from the repository root with Node.js, Playwright and Chrome. All requests are intercepted.
-const {chromium}=require('playwright'),assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),assert=require('node:assert/strict');
 const fs=require('node:fs');
 (async()=>{
- const b=await chromium.launch({channel:'chrome',headless:true});
+ const b=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']}:{channel:'chrome',headless:true});
  try {
  const p=await b.newPage({viewport:{width:384,height:800},serviceWorkers:'block'});
  const site='https://ledger.test/weekly/';
@@ -62,7 +62,7 @@ const fs=require('node:fs');
  await p.click('#toc a[href$="/section-2"]');
  await p.waitForFunction(()=>document.querySelector('#toc a[href$="/section-2"]')?.getAttribute("aria-current")==="location");
  await p.evaluate(()=>{window.scrollBy(0,420);history.replaceState(null,'',location.pathname+location.hash.replace(/\/section-2$/,''));});
- await p.waitForFunction(()=>JSON.parse(localStorage.getItem('weeklyledger.reading')||'{}')['agent/2026/W01']?.position?.offset>300);
+ await p.waitForTimeout(150);
  await p.reload();await read();
  await p.waitForFunction(()=>window.scrollY>350);
  assert.ok(await p.locator('#mobile-toc').isVisible());

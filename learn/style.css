@@ -9,13 +9,18 @@ body, h1, h2, h3, p, ul { margin: 0; }
 main { width: min(100% - 2rem, 68rem); margin: auto; padding: clamp(2rem, 6vw, 5rem) 0 2rem; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  :is(button, a, summary, input, select, textarea) { -webkit-tap-highlight-color: transparent; }
+}
 button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 3px solid #3069a5;
   outline-offset: 3px;
 }
 [hidden] { display: none !important; }
 .back { color: #284b76; text-decoration: none; font-weight: 650; }
-.back:hover { text-decoration: underline; }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .back:hover { text-decoration: underline; }
+}
 .intro { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: .75rem 1.5rem; margin: .9rem 0 1.6rem; }
 h1 { font-size: clamp(2.8rem, 8vw, 5.5rem); line-height: .99; letter-spacing: -.075em; }
 .intro p { color: #46617f; margin-top: .55rem; }
@@ -30,7 +35,9 @@ h1 { font-size: clamp(2.8rem, 8vw, 5.5rem); line-height: .99; letter-spacing: -.
 .axes, .edit, .completed summary, footer, .status { font-size: .875rem; }
 button { border: 1px solid #a5b5ac; border-radius: .5rem; padding: .4rem .68rem; color: inherit; background: #fff; }
 .add { flex: none; border-color: currentColor; background: transparent; font-weight: 650; }
-button:hover { background: #eef4ed; }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  button:hover { background: #eef4ed; }
+}
 .pending { min-height: 7.75rem; padding: .55rem 1.1rem; flex: 1; }
 .empty { padding: 1rem 0; color: #53685e; font-size: .9rem; }
 ul { list-style: none; padding: 0; }
@@ -57,7 +64,9 @@ textarea { resize: vertical; }
 .dialog-actions { display: flex; justify-content: end; gap: .55rem; }
 .remove { margin-inline-end: auto; color: #8a392b; }
 .primary { background: #284b76; color: white; border-color: #284b76; }
-.primary:hover { background: #315d91; }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .primary:hover { background: #315d91; }
+}
 @media (max-width: 38rem) { .board { grid-template-columns: 1fr; } }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .sync-trigger { display: inline-flex; align-items: center; gap: .5rem; padding: .38rem .55rem .38rem .72rem; border-color: #cbd8cb; border-radius: 2rem; background: #f7faf4; font-size: .8125rem; font-weight: 650; color: #31594b; }

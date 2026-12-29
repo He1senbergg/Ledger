@@ -8,7 +8,7 @@ export function parseRates(rows){
  }return {rates,dates};
 }
 export function convertedBalance(balances,rates){
- let sum=0;const missing=[];
- for(const b of balances){if(!Number.isFinite(b.amount))throw Error('余额无效');if(b.currency==='CNY'){sum+=b.amount;continue;}if(b.amount===0)continue;const rate=rates?.[b.currency];if(!Number.isFinite(rate)||rate<=0){missing.push(b.currency);continue;}sum+=b.amount*rate;}
- return {amount:missing.length?null:Math.round(sum*100)/100,missing:[...new Set(missing)]};
+ let sum=0;const missing=[],unknown=[];
+ for(const b of balances){if(b.amount===null){unknown.push(b.currency);continue;}if(!Number.isFinite(b.amount))throw Error('余额无效');if(b.currency==='CNY'){sum+=b.amount;continue;}if(b.amount===0)continue;const rate=rates?.[b.currency];if(!Number.isFinite(rate)||rate<=0){missing.push(b.currency);continue;}sum+=b.amount*rate;}
+ return {amount:missing.length||unknown.length?null:Math.round(sum*100)/100,missing:[...new Set(missing)],unknown:[...new Set(unknown)]};
 }

@@ -1115,3 +1115,10 @@ html.ledger-region-reading body>main,html.ledger-region-reading body>#sidebar{di
 }
 
 @media(max-width:760px){.overview-currency-cards.currency-carousel-capable [data-currency-gesture],.overview-currency-cards.currency-carousel-capable [data-currency-gesture] *{-webkit-tap-highlight-color:transparent}}
+/* Text uses higher-contrast ink in light mode without altering chart fills or paths. */
+@media (prefers-color-scheme:light){
+ :root{--chart-caption:var(--muted);--chart-expense-label:#b13c43;--chart-bond-label:#745597}
+ .tag-donut .donut-caption{fill:var(--chart-caption)}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#e95f64"]{color:var(--chart-expense-label)!important;--legend-ink:var(--chart-expense-label)}
+ :is(#profitLegend,#fxHistoryLegend,#dailyLegend,#monthIncomeLegend,#monthInvestmentLegend) span[style*="#8e71b5"]{color:var(--chart-bond-label)!important;--legend-ink:var(--chart-bond-label)}
+}

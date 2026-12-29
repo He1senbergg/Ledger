@@ -88,9 +88,9 @@ export function lifeSummary(tree,w){
 }
 export function timeSummary(raw,w){
  validateTime(raw);const rows=Object.entries(raw.days).filter(([d])=>windowed(d,w)).sort(([a],[b])=>a.localeCompare(b));
- const complete=rows.filter(([d,r])=>isWork(d,r)&&r.leave!=='excluded'&&r.start&&r.end),incomplete=rows.filter(([d,r])=>isWork(d,r)&&r.leave!=='excluded'&&!(r.start&&r.end)),off=rows.filter(([d,r])=>!isWork(d,r)||r.leave==='excluded');
+ const complete=rows.filter(([d,r])=>isWork(d,r)&&r.leave!=='excluded'&&r.start&&r.end),incomplete=rows.filter(([d,r])=>isWork(d,r)&&r.leave!=='excluded'&&!(r.start&&r.end)),off=rows.filter(([d,r])=>!isWork(d,r)&&r.leave!=='excluded'),excluded=rows.filter(([,r])=>r.leave==='excluded');
  const minutes=complete.reduce((n,[,r])=>n+duration(r),0);
- return {minutes:complete.length?minutes:null,complete:complete.length,incomplete:incomplete.length,off:off.length,recorded:rows.length,coverage:rows.length?[rows[0][0],rows.at(-1)[0]]:null,months:monthKeys(w.year).map(m=>{
+ return {minutes:complete.length?minutes:null,complete:complete.length,incomplete:incomplete.length,off:off.length,excluded:excluded.length,registeredBreakMinutes:complete.reduce((n,[,r])=>n+(Number(r.breakMinutes)||0),0),completeCoverage:complete.length?[complete[0][0],complete.at(-1)[0]]:null,recorded:rows.length,coverage:rows.length?[rows[0][0],rows.at(-1)[0]]:null,months:monthKeys(w.year).map(m=>{
   const rs=complete.filter(([d])=>d.startsWith(m));return rs.length?rs.reduce((n,[,r])=>n+duration(r),0):null;
  }),recordedMonths:countMonths(rows.map(([d])=>d),w)};
 }
@@ -127,6 +127,7 @@ function financePoint(ledger,records,date,auto){
  const manualNotes=[...(estimate.rowManualApplied||[]),...(bank.manualApplied||[])].map(x=>({platform:x.platform,product:x.product,asOf:x.asOf,navDates:[],manual:1}));
  const actualPositions=(estimate.portfolio.positions||[]).filter(p=>p.value>0||p.cost>0);
  const warnings=[];
+ if(converted.unknown?.length)warnings.push('部分账户缺少有效期初余额，无法确认 '+converted.unknown.join('、')+' 资产；不显示不完整人民币总额');
  if(converted.missing.length)warnings.push('资产折算缺少 '+converted.missing.join('、')+' 有效汇率；不显示人民币不完整总额');
  if(Object.entries(quotes.dates).some(([k,d])=>k!=='CNY'&&d<date&&cs.some(c=>c.currency===k&&c.amount!==0)))warnings.push('非交易日或未更新汇率时沿用此前实际有效汇率，详见日期');
  if(actualPositions.some(p=>!p.lastValuation||p.lastValuation<date)&&!nav.length)warnings.push('部分持仓估值日期早于截止日，以最晚可用账本估值展示');

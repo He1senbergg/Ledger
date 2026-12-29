@@ -87,7 +87,7 @@ export function createFinanceUI(ctx){
  function accounts(balances,rates){
   const a=allocation(balances,rates,true);
   const items=a.items.filter(item=>item.amount!==0||item.name==='公积金');
-  $('assetAllocation').innerHTML=a.missing?'<p class="muted">等待完整汇率后显示分布。</p>':pie(items,a.total,'资产分布');
+  $('assetAllocation').innerHTML=a.missing?'<p class="muted">等待完整期初余额或汇率后显示分布。</p>':pie(items,a.total,'资产分布');
   $('assetAllocationRows').innerHTML=items.map(i=>`<div class="allocation-row"><span><i style="background:${i.color}"></i>${i.name}</span><strong>${a.missing?'—':e(money(i.amount))}</strong><span>${a.missing?'—':(i.share*100).toFixed(2)+'%'}</span></div>`).join('');
  }
  function planning(balances,records,ledger,rates,date,accountTotal){
@@ -112,7 +112,7 @@ export function createFinanceUI(ctx){
   if(Object.keys(additions).length)ctx.saveMilestones(additions);
   planningSnapshot={...planningSnapshot,date,total:amountNow??a.total,allocation:a.items,provident:restricted,realized,
    targetWeights:available?positive.slice(0,2).map(value=>value/available*100):[0,0],
-   unavailable:!balances.length?'暂无可用的账本余额。':(a.missing||amountNow===null)?'等待完整汇率后计算财富动态平衡。':amountNow<0?'账本总余额为负，暂无法预测打平时间。':''};
+   unavailable:!balances.length?'暂无可用的账本余额。':(a.missing||amountNow===null)?'等待完整期初余额或汇率后计算财富动态平衡。':amountNow<0?'账本总余额为负，暂无法预测打平时间。':''};
   renderMilestones();
  }
  function renderMilestones(){

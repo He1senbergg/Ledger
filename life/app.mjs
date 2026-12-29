@@ -6,6 +6,7 @@ const dietRoot = '饮食记录';
 const oldMealPlan = dietRoot + '/食堂点餐方案.md';
 const mealRecord = /^饮食记录\/(\d{4})\/(\d{1,2})月\/(\d{4}-\d{2}(?:-\d{2})?)\.md$/;
 const journal = /^每日复盘\/\d{4}\/\d{1,2}月\/(\d{4}-\d{2}-\d{2})\.md$/;
+const journalAttachment = /^每日复盘\/\d{4}\/\d{1,2}月\//;
 const annualReview = /^年度复盘\/(\d{4}-\d{2}-\d{2})-([^/]+)\.md$/;
 const roots = ['体检','租房','知乎文章','职业生涯总结','财务测算','饮食记录','年度复盘','精选文章','卦记原文'];
 const featuredIndex = '精选索引.json';
@@ -25,7 +26,9 @@ const shortcuts = {
  finance:{file:'财务状况概览.md'},
 };
 const $ = id => document.getElementById(id);
-let session, generation = 0, activeQuery = '';
+let session, generation = 0;
+let currentSearch, monthDialog, monthHistoryOpen, monthBackPending=false, monthSequence=0;
+const searchHistoryKey='lifeSearch', monthHistoryKey='lifeMonthPicker';
 let imageViewer, imageBackPending=false, imageSequence=0;
 const imageHistoryKey='lifeImageViewer';
 const previewURLs = new Set();
@@ -559,6 +562,16 @@ function reviewListShell(key) {
  result.querySelector('h2').textContent=reviewListTitles[key];
  return result.querySelector('.review-list-body');
 }
+function closeMonthPicker(returnHistory=true) {
+ const picker=monthDialog;if(!picker)return;
+ monthDialog=undefined;
+ if(picker.dialog.open)picker.dialog.close();
+ picker.trigger.setAttribute('aria-expanded','false');
+ if(picker.trigger.isConnected)picker.trigger.focus({preventScroll:true});
+ if(returnHistory && picker.id && location.hash===picker.hash && history.state?.[monthHistoryKey]===picker.id){
+  monthBackPending=true;history.back();
+ }
+}
 function monthPicker(months, onChange, initial=months[0]||'') {
  const wrap = element('div','','review-month-picker');
  const trigger = element('button','','review-month-trigger');
@@ -578,10 +591,9 @@ function monthPicker(months, onChange, initial=months[0]||'') {
  const button = (text,cls,action)=>{
   const b=element('button',text,cls);b.type='button';b.addEventListener('click',action);return b;
  };
- const close=()=>{if(dialog.open)dialog.close();};
- function open(inputMode) {
-  if(dialog.open || trigger.disabled)return;
-  dialog.dataset.inputMode=inputMode;
+ const close=()=>closeMonthPicker();
+ function open(historyId=0) {
+  if(dialog.open || trigger.disabled || monthBackPending || monthDialog)return;
   const head=element('div','','lp-head'),heading=element('div');
   const title=element('h2','选择月份');title.id='review-month-title';
   heading.append(title,element('p','当前：'+selected,'lp-subtitle'));
@@ -600,17 +612,19 @@ function monthPicker(months, onChange, initial=months[0]||'') {
   }
   const footer=element('div','','lp-footer');footer.append(button('取消','lp-cancel',close));
   dialog.replaceChildren(head,list,footer);dialog.showModal();
+  const picker={dialog,trigger,hash:location.hash,id:historyId};monthDialog=picker;
+  if(!historyId){
+   try{const id=++monthSequence;history.pushState({...history.state,[monthHistoryKey]:id},'');picker.id=id;}catch{}
+  }
   trigger.setAttribute('aria-expanded','true');
   const initial=list.querySelector('[aria-pressed="true"]')||list.firstElementChild||x;
   initial.focus({preventScroll:true});initial.scrollIntoView({block:'nearest'});
  }
- trigger.addEventListener('click',event=>open(event.detail===0?'keyboard':'pointer'));
+ trigger.addEventListener('click',()=>open());
  trigger.addEventListener('keydown',event=>{
-  if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open('keyboard');}
+  if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open();}
  });
- dialog.addEventListener('pointerdown',()=>{dialog.dataset.inputMode='pointer';},true);
  dialog.addEventListener('keydown',event=>{
-  dialog.dataset.inputMode='keyboard';
   if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
   const options=[...dialog.querySelectorAll('.lp-option')];
   if(!options.length)return;
@@ -622,7 +636,8 @@ function monthPicker(months, onChange, initial=months[0]||'') {
  dialog.addEventListener('click',event=>{
   if(event.target===dialog){const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)close();}
  });
- dialog.addEventListener('close',()=>{trigger.setAttribute('aria-expanded','false');if(trigger.isConnected)trigger.focus({preventScroll:true});});
+ dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+ monthHistoryOpen=id=>{if(trigger.isConnected)open(id);};
  return wrap;
 }
 async function renderReviewList(s,key,current) {
@@ -639,7 +654,10 @@ async function renderReviewList(s,key,current) {
   const selected=months.includes(reviewState.month)?reviewState.month:months[0]||'';
   if(selected!==reviewState.month){reviewState.month=selected;reviewState.scroll['']=0;}
   update(selected);body.replaceChildren(monthPicker(months,month=>{reviewState.month=month;reviewState.scroll['']=0;saveReviewState();update(month);window.scrollTo(0,0);},selected),list);
-  rememberReviewList(key,current,s);return;
+  rememberReviewList(key,current,s);
+  const marker=history.state?.[monthHistoryKey];
+  if(marker&&!monthBackPending)monthHistoryOpen?.(marker);
+  return;
  }
  const hexagrams=key==='hexagrams';
  body.replaceChildren(element('p','正在读取'+(hexagrams?'卦记':'精选')+'…','muted'));
@@ -843,49 +861,72 @@ function healthSwitch(view) {
 function healthDate(path) {
  return path.split('/').at(-1).match(/^\d{4}-\d{2}(?:-\d{2})?(?=[-_.\s]|$)/)?.[0] || '';
 }
-function defaultHealthCategory(path) {
- const parts = path.split('/').slice(1);
- if (parts.at(-1)==='README.md') return '公共';
- if (parts.slice(0,-1).includes('就医')) return '就医';
- if (parts.slice(0,-1).includes('体检')) return '体检';
- return /体检/.test(parts.at(-1)) && !/门诊|就医|复诊/.test(parts.at(-1)) ? '体检' : '就医';
-}
-async function healthCategories(s) {
- const map = new Map();
- if (s.entries.has(healthIndex)) {
-  try {
-   const value = JSON.parse(await read(s,healthIndex));
-   if (Array.isArray(value)) for (const e of value) {
-    if (e && typeof e.path==='string' && e.path.startsWith(healthRoot+'/') &&
-        s.entries.has(e.path) && ['就医','体检','公共'].includes(e.category)) map.set(e.path,e.category);
-   }
-  } catch (error) {
-   if (error.status===401) throw error;
-  }
+function parseHealthCategories(text,paths) {
+ const value=JSON.parse(text),map=new Map();
+ if(!Array.isArray(value))throw Error('健康索引格式不正确。');
+ for(const e of value){
+  if(!e||typeof e.path!=='string'||!e.path.startsWith(healthRoot+'/')||
+     !paths.has(e.path)||!['就医','体检','公共'].includes(e.category)||map.has(e.path))
+   throw Error('健康索引包含无效或重复的分类。');
+  map.set(e.path,e.category);
  }
  return map;
 }
-async function healthRecords(s,key='visits') {
- const view = key==='exams' ? 'exams' : 'visits';
- const result = panel('健康');
- result.prepend(healthSwitch(view));
- const categories = await healthCategories(s);
- const category = view==='exams' ? '体检' : '就医';
- const paths = archivePaths(s,healthRoot);
- const entries=paths.map(path=>({path,date:healthDate(path),category:categories.get(path)||defaultHealthCategory(path)}))
-  .filter(entry=>entry.category===category || entry.category==='公共')
-  .sort((a,b)=>Number(b.category!=='公共')-Number(a.category!=='公共') ||
-    b.date.localeCompare(a.date) ||
-    Number(b.path.endsWith('.md'))-Number(a.path.endsWith('.md')) ||
-    a.path.localeCompare(b.path,'zh-CN',{numeric:true}));
- for (const {path,category:kind} of entries) {
-  const name=path.split('/').at(-1);
-  const title=archiveTitle(name);
-  const href=path.endsWith('.md') || previewType(path) ? internal('file',path) : contentLink(path);
-  const meta=kind==='公共' ? '档案说明' : path.split('/').includes('原始报告') ? '原始报告' : '';
-  result.append(item(title,href,meta));
+async function healthCategories(s) {
+ const entry=s.entries.get(healthIndex);
+ if(!entry)return {map:new Map(),error:'当前版本没有健康分类索引。'};
+ if(s.healthVerified?.sha===entry.sha)return {map:s.healthVerified.map};
+ const key='/git/blobs/'+entry.sha;
+ try {
+  const hit=await cached(s,key);
+  let map;
+  if(hit){
+   try{map=parseHealthCategories(await hit.text(),s.entries);}catch{}
+  }
+  if(!map){
+   const blob=await request(s,key);
+   if(blob.encoding!=='base64')throw Error('无法读取健康分类索引。');
+   const bytes=Uint8Array.from(atob(blob.content.replace(/\s/g,'')),c=>c.charCodeAt(0));
+   map=parseHealthCategories(new TextDecoder().decode(bytes),s.entries);
+   if(s.cache)void remember(s,key,new Response(bytes));
+  }
+  s.healthVerified={sha:entry.sha,map};
+  return {map};
+ }catch(error){
+  if(error.status===401)throw error;
+  return {map:new Map(),error:'健康分类索引读取失败：'+error.message};
  }
- if (!entries.some(entry=>entry.category===category)) result.append(element('p','暂无记录。','muted'));
+}
+async function healthRecords(s,key='visits') {
+ const view=key==='exams'?'exams':'visits',result=panel('健康');
+ result.prepend(healthSwitch(view));
+ const {map:categories,error}=await healthCategories(s);
+ const category=view==='exams'?'体检':'就医',paths=archivePaths(s,healthRoot);
+ const entries=paths.map(path=>({path,date:healthDate(path),category:categories.get(path)}))
+  .sort((a,b)=>Number(b.category!=='公共')-Number(a.category!=='公共') ||
+   b.date.localeCompare(a.date)||Number(b.path.endsWith('.md'))-Number(a.path.endsWith('.md'))||
+   a.path.localeCompare(b.path,'zh-CN',{numeric:true}));
+ const confirmed=entries.filter(entry=>entry.category===category||entry.category==='公共'),unknown=entries.filter(entry=>!entry.category);
+ if(error){
+  const warning=element('div','','health-warning');
+  warning.setAttribute('role','status');
+  warning.append(element('p',error+' 分类暂未确认，不会按文件名猜测。','muted'));
+  const retry=element('button','重试分类');retry.type='button';
+  retry.addEventListener('click',()=>s.entries.has(healthIndex)?render():connect(s.token,true));
+  warning.append(retry);result.append(warning);
+ }
+ function append(entry){
+  const {path,category:kind}=entry,name=path.split('/').at(-1);
+  const href=path.endsWith('.md')||previewType(path)?internal('file',path):contentLink(path);
+  const meta=kind==='公共'?'档案说明':!kind?'分类未确认':path.split('/').includes('原始报告')?'原始报告':'';
+  result.append(item(archiveTitle(name),href,meta));
+ }
+ for(const entry of confirmed)append(entry);
+ if(!error&&!unknown.length&&!confirmed.some(entry=>entry.category===category))result.append(element('p','暂无记录。','muted'));
+ if(unknown.length){
+  result.append(element('h3','分类未确认', 'section-title'));
+  for(const entry of unknown)append(entry);
+ }
  return result;
 }
 
@@ -945,7 +986,7 @@ function searchDocumentHits(path,text,terms){
  // Conventional daily # title and arbitrary ## sections are valid daily entries.
  // Whole-file fallback also finds date/path terms and keywords spanning sections.
  const meal=mealEntry(path);
- return matched(path+'\n'+text)?[[meal?.label||firstTitle(text,path),internal(reviewDate(path)?'reviews':'file',path),reviewDate(path)||path,text]]:[];
+ return matched(path+'\n'+text)?[[meal?.label||firstTitle(text,path),internal(path===decisionsPath?'decisions':reviewDate(path)?'reviews':'file',path===decisionsPath?'':path),reviewDate(path)||path,text]]:[];
 }
 async function searchFiles(paths,readPath,onResult,isCurrent,limit=5){
  let cursor=0;
@@ -957,55 +998,83 @@ async function searchFiles(paths,readPath,onResult,isCurrent,limit=5){
   }
  }));
 }
+function saveSearchPosition(){
+ if(!currentSearch||location.hash!==currentSearch.hash)return;
+ const {page,hash}=currentSearch;
+ try{history.replaceState({...history.state,[searchHistoryKey]:{hash,page,scroll:Math.max(0,scrollY)}},'');}catch{}
+}
 async function search(s,query,current){
  const result=panel('搜索结果'),terms=searchTerms(query),paths=[...s.entries.keys()].filter(path=>path.endsWith('.md'));
  const searchable=paths.filter(path=>(s.entries.get(path).size||0)<600000),skipped=paths.length-searchable.length;
- const hits=new Map(paths.map(path=>[path,searchPathHit(path,terms)]).filter(([,rows])=>rows.length));
+ s.searchCache??=new Map();
+ let cachedSearch=s.searchCache.get(query);
+ if(!cachedSearch){
+  cachedSearch={hits:new Map(paths.map(path=>[path,searchPathHit(path,terms)]).filter(([,rows])=>rows.length)),processed:new Set(),failed:new Set()};
+  s.searchCache.set(query,cachedSearch);
+  if(s.searchCache.size>6)s.searchCache.delete(s.searchCache.keys().next().value);
+ }
+ const {hits,processed}=cachedSearch;
  const summary=element('p','','muted'),list=element('div','','search-result-list'),pager=element('div','','search-pagination');
  const previous=element('button','上一页'),indicator=element('span','','muted'),next=element('button','下一页');
  previous.type=next.type='button';pager.append(previous,indicator,next);result.append(summary,list,pager);
+ const hash=location.hash,stored=history.state?.[searchHistoryKey];
+ const restore=stored?.hash===hash?stored:{};
+ const state={hash,page:Number.isInteger(restore.page)&&restore.page>=0?restore.page:0,restoring:Boolean(restore.scroll||restore.page)};
+ currentSearch=state;
  $('content').replaceChildren(result);
+ if(!state.restoring)window.scrollTo(0,0);
  const isCurrent=()=>current===generation&&session===s&&result.isConnected;
- let page=0,done=0,failed=0,denied=false,queued=false,entries=[],renderedRows=[],emptyShown=false;
+ let denied=false,queued=false,entries=[],renderedRows=[],emptyShown=false;
  const uniqueHits=()=>{const found=new Map();for(const entry of hits.values())for(const row of entry)if(!found.has(row[1]))found.set(row[1],row);return orderDietSearchRows([...found.values()]);};
  function update(){
   queued=false;if(!isCurrent())return;
-  entries=uniqueHits();const last=Math.max(0,Math.ceil(entries.length/searchPageSize)-1);page=Math.min(page,last);
-  const pending=done<searchable.length;
-  summary.textContent=(pending?'正在检索正文 '+done+'/'+searchable.length+' · ':'')+'找到 '+entries.length+' 条记录'+(failed?' · '+failed+' 篇正文读取失败':'')+(skipped?' · '+skipped+' 篇大文件仅搜索文件名':'');
-  const visible=entries.slice(page*searchPageSize,(page+1)*searchPageSize),empty=!entries.length&&!pending;
+  entries=uniqueHits();const last=Math.max(0,Math.ceil(entries.length/searchPageSize)-1);
+  const pending=processed.size<searchable.length;
+  if(!pending)state.page=Math.min(state.page,last);
+  summary.textContent=(pending?'正在检索正文 '+processed.size+'/'+searchable.length+' · ':'')+'找到 '+entries.length+' 条记录'+(cachedSearch.failed.size?' · '+cachedSearch.failed.size+' 篇正文读取失败':'')+(skipped?' · '+skipped+' 篇大文件仅搜索文件名':'');
+  const visible=entries.slice(state.page*searchPageSize,(state.page+1)*searchPageSize),empty=!entries.length&&!pending;
   if(visible.length!==renderedRows.length||visible.some((row,index)=>row!==renderedRows[index])||empty!==emptyShown){
    list.replaceChildren(...visible.map(([title,href,meta,body])=>{
     const preview=body.split('\n').find(line=>terms.some(term=>line.toLocaleLowerCase().includes(term)))||'';return item(title,href,meta,preview.trim().slice(0,180));
    }));
    if(empty)list.append(element('p','没有找到匹配记录。','muted'));renderedRows=visible;emptyShown=empty;
   }
-  pager.hidden=entries.length<=searchPageSize;previous.disabled=page===0;next.disabled=page===last;indicator.textContent=(page+1)+' / '+(last+1)+' 页';
+  pager.hidden=entries.length<=searchPageSize;previous.disabled=state.page===0;next.disabled=state.page>=last;indicator.textContent=(state.page+1)+' / '+(last+1)+' 页';
+  if(state.restoring&&!pending){
+   requestAnimationFrame(()=>{if(!isCurrent()||!state.restoring)return;window.scrollTo(0,Math.max(0,Number(restore.scroll)||0));state.restoring=false;saveSearchPosition();});
+  }
  }
  function schedule(){if(!queued){queued=true;requestAnimationFrame(update);}}
- previous.addEventListener('click',()=>{if(page>0){page--;update();}});next.addEventListener('click',()=>{page++;update();});
+ function changePage(page){state.restoring=false;state.page=page;update();window.scrollTo(0,0);saveSearchPosition();}
+ previous.addEventListener('click',()=>{if(state.page>0)changePage(state.page-1);});
+ next.addEventListener('click',()=>{changePage(state.page+1);});
  update();
- // Filename hits are immediate. Prioritize existing in-memory documents and name hits.
- searchable.sort((a,b)=>Number(s.documents.has(b))-Number(s.documents.has(a))||Number(hits.has(b))-Number(hits.has(a)));
- await searchFiles(searchable,path=>read(s,path),(path,value,error)=>{
-  done++;if(error){if(error.status===401){denied=true;disconnect();$('auth-status').textContent=error.message;return;}failed++;}
+ const remaining=searchable.filter(path=>!processed.has(path));
+ remaining.sort((a,b)=>Number(s.documents.has(b))-Number(s.documents.has(a))||Number(hits.has(b))-Number(hits.has(a)));
+ await searchFiles(remaining,path=>read(s,path),(path,value,error)=>{
+  processed.add(path);
+  if(error){if(error.status===401){denied=true;disconnect();$('auth-status').textContent=error.message;return;}cachedSearch.failed.add(path);}
   else {const rows=searchDocumentHits(path,value,terms);if(rows.length)hits.set(path,rows);else hits.delete(path);}
   schedule();
  },()=>!denied&&isCurrent());
  if(isCurrent())update();
 }
-async function render(query = '', keepContent = false) {
+
+async function render(keepContent = false) {
  const s = session;
  if (!s?.entries) return;
  saveReviewPosition();reviewListKey=null;
+ if(currentSearch&&!currentSearch.restoring)saveSearchPosition();currentSearch=undefined;
+ closeMonthPicker(monthDialog?.hash===location.hash);monthHistoryOpen=undefined;
  closeImageViewer(imageViewer?.hash===location.hash);
- activeQuery = query;
  const current = ++generation;
  const previousPreviews = keepContent ? [...previewURLs] : [];
  if (!keepContent) clearPreviews();
  try {
   const [view,keyEncoded] = (location.hash.slice(1) || 'home').split('/');
   const key = decodeURIComponent(keyEncoded || '');
+  const query=view==='search'?key:'';
+  $('query').value=query;
   const shortcut = Object.hasOwn(shortcuts,view) ? shortcuts[view] : undefined;
   const relatedShortcut = ['archive','file'].includes(view) && Object.entries(shortcuts).find(([,target])=>
    target.file===key || (target.folder && (key===target.folder || key.startsWith(target.folder+'/'))));
@@ -1046,8 +1115,8 @@ async function archiveDocument(s,path,dietBack=internal('diet')) {
  const parts = path.split('/');
  const isDiet = parts[0]===dietRoot;
  const isHealth=parts[0]===healthRoot;
- const healthCategory=isHealth ? (await healthCategories(s)).get(path)||defaultHealthCategory(path) : '';
- const back = isHealth ? returnLink('返回健康',internal('medical',healthCategory==='体检'?'exams':'visits')) : isDiet ? returnLink('返回饮食记录',dietBack) :
+ const healthCategory=isHealth ? (await healthCategories(s)).map.get(path) : '';
+ const back = isHealth ? returnLink('返回健康',internal('medical',healthCategory==='体检'?'exams':healthCategory==='就医'?'visits':'')) : isDiet ? returnLink('返回饮食记录',dietBack) :
   returnLink('返回档案',internal('archive',parts.slice(0,-1).join('/')));
  if (previewType(path)) {
   if (!s.entries.has(path)) throw Error('当前版本中找不到此文件。');
@@ -1098,7 +1167,7 @@ function disconnect() {
  $('disconnect').hidden=true;
  $('content').replaceChildren();
  $('query').value='';
- activeQuery='';
+ currentSearch=undefined;closeMonthPicker(false);
  $('auth-status').textContent='';
  $('token').value='';
  $('sync-retry').hidden=true;
@@ -1124,7 +1193,7 @@ async function latestIndex(s) {
  const tree = await request(s,'/git/trees/' + branch.commit.commit.tree.sha + '?recursive=1');
  if (tree.truncated) throw Error('仓库索引未完整返回。');
  const entries = tree.tree.filter(entry=>entry.type==='blob' &&
-  !entry.path.split('/').some(part=>part.startsWith('.')) && (journal.test(entry.path) ||
+  !entry.path.split('/').some(part=>part.startsWith('.')) && (journal.test(entry.path) || (journalAttachment.test(entry.path) && previewType(entry.path).startsWith('image/')) ||
   entry.path===featuredIndex || entry.path===hexagramIndex || entry.path===healthIndex || files.includes(entry.path) || roots.includes(entry.path.split('/')[0]))).map(entry=>[entry.path,{sha:entry.sha,size:entry.size}]);
  return {ref:branch.commit.sha,entries};
 }
@@ -1198,8 +1267,8 @@ async function connect(token, automatic = false) {
    await firstRender;
    if (session!==s) return;
    const keepContent = Boolean(s.entries);
-   session=useIndex({...s,documents:new Map(),prefetchScheduled:false},index);
-   await render(activeQuery,keepContent);
+   session=useIndex({...s,documents:new Map(),searchCache:new Map(),prefetchScheduled:false},index);
+   await render(keepContent);
   } else { s.checkedAt=checkedAt; await firstRender; }
   if (session?.abort===s.abort) {
    syncStatus(session,(index ? '已更新' : '已是最新版本') + (stored ? '' : '（浏览器未保存令牌）'));
@@ -1244,10 +1313,16 @@ function init() {
   sidebarToggle.title=collapsed?'展开菜单':'收起菜单';sidebarToggle.setAttribute('aria-label',sidebarToggle.title);
  });
  clearImageHistoryMarker();
- addEventListener('popstate',()=>{imageBackPending=false;if(imageViewer&&history.state?.[imageHistoryKey]!==imageViewer.historyId)closeImageViewer(false);else if(!imageViewer)clearImageHistoryMarker();});
- addEventListener('scroll',()=>saveReviewPosition(true),{passive:true});
- addEventListener('pagehide',()=>{saveReviewPosition();saveReviewState();});
- $('content').addEventListener('click',event=>{if(event.target.closest('a'))saveReviewPosition();});
+ addEventListener('popstate',()=>{
+  imageBackPending=false;if(imageViewer&&history.state?.[imageHistoryKey]!==imageViewer.historyId)closeImageViewer(false);else if(!imageViewer)clearImageHistoryMarker();
+  monthBackPending=false;
+  const marker=history.state?.[monthHistoryKey];
+  if(monthDialog&&marker!==monthDialog.id)closeMonthPicker(false);
+  else if(!monthDialog&&marker)monthHistoryOpen?.(marker);
+ });
+ addEventListener('scroll',()=>{saveReviewPosition(true);if(!currentSearch?.restoring)saveSearchPosition();},{passive:true});
+ addEventListener('pagehide',()=>{saveReviewPosition();saveReviewState();if(!currentSearch?.restoring)saveSearchPosition();});
+ $('content').addEventListener('click',event=>{if(event.target.closest('a')){saveReviewPosition();saveSearchPosition();}});
 narrowNavigation.addEventListener('change',()=>revealActiveTab($('nav').querySelector('[aria-current="page"]')));
 $('auth').addEventListener('submit',event=>{
  event.preventDefault();
@@ -1258,10 +1333,11 @@ $('nav').addEventListener('click',event=>{
  const view=event.target.closest('[data-view]')?.dataset.view;
  if (!view) return;
  $('query').value='';
+ saveSearchPosition();
  const target=internal(view,view==='reviews'?reviewState.tab:'');
  if (location.hash===target) render(); else location.hash=target;
 });
-$('search').addEventListener('submit',event=>{event.preventDefault(); const query=$('query').value.trim(); if(query)render(query);});
+$('search').addEventListener('submit',event=>{event.preventDefault(); const query=$('query').value.trim(); if(query){saveSearchPosition();const target=internal('search',query);if(location.hash===target){const cachedSearch=session?.searchCache?.get(query);if(cachedSearch){for(const path of cachedSearch.failed)cachedSearch.processed.delete(path);cachedSearch.failed.clear();}render();}else location.hash=target;}});
 $('disconnect').addEventListener('click',disconnect);
 addEventListener('hashchange',()=>render());
 const existingToken = savedToken();
@@ -1270,7 +1346,7 @@ else $('connect').hidden=false;
 
 }
 if(typeof document!=='undefined')init();
-export {searchTerms,searchPathHit,searchDocumentHits,searchFiles,relatedDecisionIds,validateReviewState,dietDays,dietLevel,mealEntry,orderDietSearchRows};
+export {searchTerms,searchPathHit,searchDocumentHits,searchFiles,relatedDecisionIds,validateReviewState,parseHealthCategories,dietDays,dietLevel,mealEntry,orderDietSearchRows};
 
 // Only check the previous year's manual review once per day, never in the
 // native isolated WebView (the annual assets are not bundled in Android).
@@ -1283,7 +1359,7 @@ export {searchTerms,searchPathHit,searchDocumentHits,searchFiles,relatedDecision
   if(year<2026)return;
   try{const state=JSON.parse(localStorage.getItem('annual.newyear.manual-state.v2')||'{}').years?.[year]||{};if(state.viewedAt||state.promptDay===day)return;}catch{}
   annualStarted=true;
-  const run=()=>void import('../annual/entry.mjs?v=manual-annual-1').catch(()=>{annualStarted=false;});
+  const run=()=>void import('../annual/entry.mjs?v=annual-audit-1').catch(()=>{annualStarted=false;});
   if('requestIdleCallback' in window)requestIdleCallback(run,{timeout:3500});else setTimeout(run,1500);
  };
  if(typeof location!=='undefined'){startAnnual();document.addEventListener?.('visibilitychange',startAnnual);}

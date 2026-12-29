@@ -5,10 +5,10 @@ body{margin:0}
 a{color:var(--accent);text-underline-offset:.2em}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line);border-radius:.55rem;padding:.45rem .8rem;background:var(--paper)}
-button:hover{background:var(--tint)}
+@media(min-width:761px) and (hover:hover) and (pointer:fine){button:hover{background:var(--tint)}}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .primary{background:var(--accent);border-color:var(--accent);color:white;white-space:nowrap}
-.primary:hover{background:#193d35}
+@media(min-width:761px) and (hover:hover) and (pointer:fine){.primary:hover{background:#193d35}}
 input,select{border:1px solid var(--line);border-radius:.55rem;padding:.48rem .7rem;background:var(--paper);min-width:0}
 .top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.65rem 1rem;padding:.85rem max(1rem,calc((100vw - 67rem)/2));background:var(--paper);border-bottom:1px solid var(--line)}
 .refresh-toolbar{grid-column:1 / -1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.6rem;padding-top:.55rem;border-top:1px solid var(--line)}
@@ -36,7 +36,7 @@ h3{font-size:1.125rem}
 .panel,.source{background:var(--paper);border:1px solid var(--line);border-radius:.85rem;padding:1rem 1.2rem}
 .item{padding:.7rem 0;border-top:1px solid var(--line)}
 .item a{display:block;font-weight:650;text-decoration:none}
-.item a:hover{text-decoration:underline}
+@media(min-width:761px) and (hover:hover) and (pointer:fine){.item a:hover{text-decoration:underline}}
 .item p{margin:.3rem 0}
 .meta{display:flex;gap:.65rem;flex-wrap:wrap;margin:.5rem 0}
 .section-title{margin:1.25rem 0 .75rem}
@@ -53,7 +53,7 @@ h3{font-size:1.125rem}
 .decision-card summary::after{content:"▸";position:absolute;right:.6rem;top:.75rem;color:var(--accent)}
 .decision-card[open] summary::after{content:"▾"}
 .decision-card summary a{font-weight:650;text-decoration:none}
-.decision-card summary a:hover{text-decoration:underline}
+@media(min-width:761px) and (hover:hover) and (pointer:fine){.decision-card summary a:hover{text-decoration:underline}}
 .decision-card summary .muted{display:block}
 .decision-card ul{margin:0 0 1rem;padding-left:1.5rem}
 .decision-card li{padding:.2rem 0}
@@ -64,7 +64,7 @@ h3{font-size:1.125rem}
 
 .review-switch{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .75rem}
 .review-switch a{display:inline-flex;align-items:center;min-height:44px;padding:.35rem .8rem;border:1px solid var(--line);border-radius:.55rem;text-decoration:none}
-.review-switch a:hover{background:var(--tint)}
+@media(min-width:761px) and (hover:hover) and (pointer:fine){.review-switch a:hover{background:var(--tint)}}
 .review-switch a[aria-current]{background:var(--accent);border-color:var(--accent);color:white}
 
 /* A LifeLedger-coloured version of the FinanceLedger responsive navigation.
@@ -102,7 +102,7 @@ main{width:auto;max-width:1600px;margin:0 0 0 var(--sidebar-width);padding:24px 
  }
  #sidebarToggle::before{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateX(2px) rotate(45deg)}
  #sidebarToggle::after{content:"";position:absolute;inset:-5px;border-radius:50%}
- #sidebarToggle:hover{color:white;background:var(--accent);border-color:var(--accent)}
+ @media(hover:hover) and (pointer:fine){#sidebarToggle:hover{color:white;background:var(--accent);border-color:var(--accent)}}
  .sidebar-collapsed #sidebar{width:0;padding:0;border:0}
  .sidebar-collapsed #sidebar .brand,.sidebar-collapsed #sidebarMenu{display:none}
  .sidebar-collapsed #sidebarToggle{transform:translateY(-50%);width:32px;height:44px;border-radius:0 16px 16px 0;border-left:none}
@@ -197,9 +197,8 @@ h3{font-size:15px}
  .top .brand{font-size:18px;gap:8px}
  .top .brand img{width:32px;height:32px}
 }
-#nav button{-webkit-tap-highlight-color:transparent}
 @media(max-width:760px),(hover:none),(pointer:coarse){
- #nav button:not([aria-current]):hover{background:transparent}
+ a,button,summary,input,select{-webkit-tap-highlight-color:transparent}
 }
 
 /* Use FinanceLedger's navigation row height, not the longer reading line-height. */
@@ -209,7 +208,7 @@ h3{font-size:15px}
 /* The month selector uses the same modal language as the Ledger family. */
 .review-month-picker,.return-link{display:inline-block;margin-bottom:6px}
 .review-month-picker{max-width:100%}
-.review-month-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:12px;padding:.48rem .7rem;max-width:100%;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
+.review-month-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:12px;padding:.48rem .7rem;max-width:100%;font-variant-numeric:tabular-nums}
 .review-month-arrow{width:7px;height:7px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg);flex:none}
 .review-month-trigger:disabled{opacity:.55;cursor:default}
 dialog.life-picker{width:min(390px,calc(100% - 24px));max-height:calc(100dvh - 26px);padding:0 20px 20px;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink);box-shadow:0 12px 50px #1e403926;overflow:auto;overscroll-behavior:contain;scroll-padding-top:90px}
@@ -225,8 +224,6 @@ dialog.life-picker::backdrop{background:#24332f55}
 .life-picker .lp-footer{display:flex;justify-content:flex-end;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
 .life-picker .lp-cancel{min-height:40px;padding:0 13px}
 .life-picker button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
-.life-picker[data-input-mode="pointer"] button:focus-visible{outline:none}
-.life-picker button{-webkit-tap-highlight-color:transparent}
 @media (hover:none),(pointer:coarse){.life-picker .lp-option:not([aria-pressed="true"]):hover{background:var(--paper)}.review-month-trigger:hover{background:var(--paper)}}
 html:has(dialog.life-picker[open]){overflow:hidden;overscroll-behavior:none;scrollbar-gutter:stable}
 @media(max-width:350px){dialog.life-picker{padding-inline:16px}.life-picker .lp-head{margin-inline:-16px;padding-inline:16px}}
@@ -241,7 +238,7 @@ dialog.life-image-viewer::backdrop{background:#111713}
 .image-viewer-caption{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .image-viewer-actions{display:flex;align-items:center;gap:.4rem;flex:none}
 .image-viewer-actions button{background:#233b30;color:#eef6ef;border-color:#485b50;min-height:36px;padding:.3rem .6rem;white-space:nowrap}
-.image-viewer-actions button:hover{background:#334e3e}
+@media(min-width:761px) and (hover:hover) and (pointer:fine){.image-viewer-actions button:hover{background:#334e3e}}
 .image-viewer-actions button:disabled{opacity:.5;cursor:default}
 .image-viewer-actions button:focus-visible{outline:2px solid #9ed5b5;outline-offset:-3px}
 .image-viewer-scale{min-width:3rem;text-align:center;font-variant-numeric:tabular-nums;font-size:12px;color:#c2d5c8}
@@ -256,8 +253,9 @@ html:has(dialog.life-image-viewer[open]){overflow:hidden;overscroll-behavior:non
    active text, links, input borders and modal focus indicators. */
 @media(prefers-color-scheme:dark){
  :root{color-scheme:dark;--ink:#e7efe8;--muted:#a9c0b0;--accent:#9ed5b5;--paper:#202e27;--line:#52665a;--tint:#2e4135;--sidebar-bg:#1b2922;background:#16231c}
- .primary,#nav button[aria-current],.review-switch a[aria-current],#sidebarToggle:hover{background:#34624c;color:#f5fff7;border-color:#6b9b7f}
- .primary:hover{background:#3e7257}
+ .primary,#nav button[aria-current],.review-switch a[aria-current]{background:#34624c;color:#f5fff7;border-color:#6b9b7f}
+@media(min-width:761px) and (hover:hover) and (pointer:fine){.primary:hover{background:#3e7257}}
+ @media(min-width:761px) and (hover:hover) and (pointer:fine){#sidebarToggle:hover{background:#34624c;color:#f5fff7;border-color:#6b9b7f}}
  #sidebarToggle{border-color:var(--line);box-shadow:0 2px 8px #0005}
  .life-picker .lp-option[aria-pressed=true]{background:#30523e;color:#b9e8ca;border-color:#64866d}
  dialog.life-picker{box-shadow:0 12px 50px #0006}

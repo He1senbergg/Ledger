@@ -35,7 +35,9 @@ function plain(task) {
 function validateTasks(tasks, label) {
   const ids = new Set();
   if (!Array.isArray(tasks) || tasks.some((task) => {
-    if (!plain(task) || typeof task.id !== "string" || !task.id || ids.has(task.id)) return true;
+    if (!plain(task) || typeof task.id !== "string" || !task.id || ids.has(task.id) ||
+        typeof task.title !== "string" || !["now", "plan", "quick", "later"].includes(task.quadrant) ||
+        typeof task.completed !== "boolean" || (task.notes != null && typeof task.notes !== "string")) return true;
     ids.add(task.id);
     return false;
   })) throw Error(label + "学习事项格式有误，未改写任何记录。");
@@ -54,6 +56,17 @@ function equal(left, right) {
 
 function valueAt(task, key) {
   return task && Object.hasOwn(task, key) ? task[key] : undefined;
+}
+
+const completionFields = ["completed", "completedAt"];
+function completionOf(task) {
+  return Object.fromEntries(completionFields.filter(key => task && Object.hasOwn(task, key)).map(key => [key, task[key]]));
+}
+
+export function setTaskCompleted(task, completed, now = new Date()) {
+  if (task.completed === completed) return task;
+  const { completedAt, ...rest } = task;
+  return completed ? { ...rest, completed: true, completedAt: now.toISOString() } : { ...rest, completed: false };
 }
 
 export function mergeTasks(remote, local, baseline, selections = new Map()) {
@@ -80,11 +93,13 @@ export function mergeTasks(remote, local, baseline, selections = new Map()) {
     else if (equal(cloud, before)) merged = device;
     else if (!device || !cloud) merged = resolve(null, device, cloud, before);
     else {
+      const mergeField = (field, a, b, base) => equal(a, b) || equal(b, base) ? a : equal(a, base) ? b : resolve(field, a, b, base);
       merged = Object.fromEntries([...new Set([...Object.keys(cloud), ...Object.keys(device), ...Object.keys(before ?? {})])].flatMap((field) => {
-        const [a, b, base] = [device, cloud, before].map((record) => valueAt(record, field));
-        const value = equal(a, b) || equal(b, base) ? a : equal(a, base) ? b : resolve(field, a, b, base);
+        if (completionFields.includes(field)) return [];
+        const value = mergeField(field, ...[device, cloud, before].map(record => valueAt(record, field)));
         return value === undefined ? [] : [[field, value]];
       }));
+      Object.assign(merged, mergeField("completed", ...[device, cloud, before].map(completionOf)));
     }
     if (merged !== undefined) tasks.push(merged);
   }
@@ -107,6 +122,7 @@ export function startSync(render) {
   };
   const fields = { title: "学习事项", quadrant: "象限", notes: "备注", completed: "完成状态" };
   let session, running = false, queued = false, paused = false, blocked = false, typing;
+  let retryTimer, retryAttempts = 0;
   let conflicts = [];
   try {
     const saved = JSON.parse(localStorage.getItem(conflictKey) ?? "[]");
@@ -127,7 +143,11 @@ export function startSync(render) {
   function describe(value, field) {
     if (value === undefined) return field ? "未填写" : "删除事项";
     if (!field) return [value.title || "未命名事项", ({ now:"优先学", plan:"计划学", quick:"快速补", later:"有空再学" })[value.quadrant] || value.quadrant, value.completed ? "已完成" : "待学", value.notes].filter(Boolean).join(" · ");
-    if (field === "completed") return value ? "已完成" : "待学";
+    if (field === "completed") {
+      const completed = typeof value === "boolean" ? value : value.completed;
+      const date = typeof value === "object" && value.completedAt;
+      return completed ? "已完成" + (date ? " · " + date : " · 日期未记录") : "待学";
+    }
     if (field === "quadrant") return ({ now:"优先学", plan:"计划学", quick:"快速补", later:"有空再学" })[value] ?? String(value);
     return typeof value === "string" ? value || "（空）" : JSON.stringify(value);
   }
@@ -175,7 +195,7 @@ export function startSync(render) {
     } catch {}
     const time = readLastSync();
     details.textContent = pending + " · 上次成功：" + (time && Number.isFinite(Date.parse(time)) ? new Date(time).toLocaleString() : "尚未完成");
-    form.hidden = Boolean(session) && phase !== "error";
+    form.hidden = Boolean(session) && (phase !== "error" || !blocked);
     node("sync-help").hidden = form.hidden;
     disconnect.hidden = refresh.hidden = !session;
     refresh.disabled = running;
@@ -189,20 +209,34 @@ export function startSync(render) {
   }
 
   async function request(connection, signal, path, body) {
-    const response = await fetch(api + path, {
-      method: body ? "PUT" : "GET", cache: "no-store", redirect: "error", signal,
-      headers: {
-        Authorization: "Bearer " + connection.token,
-        Accept: "application/vnd.github+json",
-        ...(body && { "Content-Type": "application/json" }),
-      },
-      body: body && JSON.stringify(body),
-    });
+    let response;
+    try {
+      response = await fetch(api + path, {
+        method: body ? "PUT" : "GET", cache: "no-store", redirect: "error", signal,
+        headers: {
+          Authorization: "Bearer " + connection.token,
+          Accept: "application/vnd.github+json",
+          ...(body && { "Content-Type": "application/json" }),
+        },
+        body: body && JSON.stringify(body),
+      });
+    } catch (error) {
+      if (error instanceof TypeError) error.retryable = true;
+      throw error;
+    }
     if (!response.ok) {
-      const error = Error(response.status === 401 || response.status === 403 || response.status === 404
+      const rateLimited = response.status === 429 || (response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after")));
+      const error = Error(!rateLimited && [401, 403, 404].includes(response.status)
         ? "无法访问私有仓库。请检查令牌有效期和 Contents 读写权限。"
         : "GitHub 同步失败（" + response.status + "）。");
       error.status = response.status;
+      error.retryable = rateLimited || response.status === 408 || response.status >= 500;
+      if (rateLimited) {
+        const after = response.headers.get("retry-after");
+        const reset = response.headers.get("x-ratelimit-reset");
+        error.retryAfter = after ? (/^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now())
+          : reset ? Number(reset) * 1000 - Date.now() : 0;
+      }
       throw error;
     }
     return response.json();
@@ -276,18 +310,33 @@ export function startSync(render) {
       }
       return ["synced", connection.couldNotRemember ? "已同步，但浏览器无法记住令牌。" : "本机与云端已同步。"];
     }
-    throw Error("云端持续更新，请稍后重试。");
+    throw Object.assign(Error("云端持续更新，请稍后重试。"), { retryable: true });
+  }
+
+  function resetRetry() {
+    window.clearTimeout(retryTimer);
+    retryTimer = undefined;
+    retryAttempts = 0;
+  }
+
+  function scheduleRetry(delay) {
+    const backoff = Math.min(60000, 2000 * 2 ** Math.min(retryAttempts++, 5));
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      refreshVisible();
+    }, Math.min(2147483647, Math.max(backoff, Number.isFinite(delay) ? delay : 0)));
   }
 
   async function sync({ manual = false, useChoices = false } = {}) {
-    if (!session || ((paused || blocked || conflicts.length) && !manual)) return;
+    if (!session || (!manual && (paused || blocked || conflicts.length || retryTimer !== undefined || navigator.onLine === false))) return;
     if (running) { queued = true; return; }
+    if (manual) resetRetry();
     running = true;
     paused = blocked = false;
     const connection = session, abort = new AbortController();
     connection.abort = abort;
     const timeout = window.setTimeout(() => abort.abort("timeout"), 30000);
-    let finalStatus = ["pending", "已保存在本机，等待同步。"];
+    let finalStatus = ["pending", "已保存在本机，等待同步。"], retryDelay;
     try {
       const run = () => {
         return synchronize(connection, abort.signal, useChoices);
@@ -297,15 +346,23 @@ export function startSync(render) {
         : await run();
     } catch (error) {
       if (paused) finalStatus = ["paused", "已暂停，可继续编辑。若上传已发出，恢复时会重新确认云端。"];
-      else if (abort.signal.reason === "timeout") finalStatus = ["error", "同步超时。本地改动仍在，可重试。"];
-      else finalStatus = ["error", (error instanceof SyntaxError ? "学习事项文件无法解析。" : error.message || "无法连接 GitHub。") + " 本地改动仍在。"];
+      else {
+        const timedOut = abort.signal.reason === "timeout";
+        const retryable = !conflicts.length && (timedOut || error.retryable === true);
+        if (retryable) retryDelay = error.retryAfter || 0;
+        const reason = timedOut ? "同步超时。" : error instanceof SyntaxError ? "学习事项文件无法解析。" :
+          error instanceof TypeError && retryable ? "无法连接 GitHub API，请检查网络。" : error.message || "无法连接 GitHub。";
+        finalStatus = ["error", reason + " 本地改动仍在。" + (retryable ? " 网络恢复后自动重试。" : " 请检查后手动重试。")];
+      }
     } finally {
       window.clearTimeout(timeout);
       running = false;
       const again = queued;
       queued = false;
       if (session === connection) {
-        blocked = finalStatus[0] === "error";
+        blocked = finalStatus[0] === "error" && retryDelay === undefined;
+        if (retryDelay !== undefined && !paused) scheduleRetry(retryDelay);
+        else resetRetry();
         show(...finalStatus);
       }
       if (again && session && !paused && (session !== connection || !["error", "conflict"].includes(finalStatus[0]))) void sync({ manual: session !== connection });
@@ -317,6 +374,7 @@ export function startSync(render) {
     choices.clear();
     session = { token, remember };
     paused = blocked = false;
+    resetRetry();
     show("connecting", "正在连接 GitHub…");
     // A stored conflict may be stale after reconnecting; only re-read, never apply old choices.
     if (running) queued = true;
@@ -338,6 +396,7 @@ export function startSync(render) {
     session?.abort?.abort();
     session = undefined;
     paused = blocked = false;
+    resetRetry();
     choices.clear();
     try { localStorage.removeItem(tokenKey); } catch {}
     show("local", "仅保存在当前浏览器。未同步改动仍在。");
@@ -345,6 +404,7 @@ export function startSync(render) {
   stop.addEventListener("click", () => {
     paused = true;
     queued = false;
+    resetRetry();
     session?.abort?.abort();
     show("paused", "已暂停，可继续编辑。若上传已发出，恢复时会重新确认云端。");
   });
@@ -369,6 +429,7 @@ export function startSync(render) {
       if (!session) show("local", "已保存在当前浏览器。");
       else if (paused) show("paused", "已保存在本机，待恢复同步。");
       else if (blocked) show("error", "新改动已保存在本机。请手动重试同步。");
+      else if (retryTimer !== undefined) show("error", "新改动已保存在本机。网络恢复后自动重试同步。");
       else if (conflicts.length) show("conflict", "本地已保存。请重新读取云端，确认当前的冲突内容。");
       else show("pending", "已保存在本机，等待同步。");
     }

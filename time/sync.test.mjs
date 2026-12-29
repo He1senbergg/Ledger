@@ -13,7 +13,7 @@ async function eventually(predicate){
  for(let i=0;i<120&&!predicate();i++)await new Promise(r=>realTimeout(r,2));
  assert.ok(predicate(),'expected sync state did not arrive');
 }
-async function setup({pause='',localRow,remoteRow,initialPending,online=true,hidden=false,token=true,status=200,networkError=false}={}){
+async function setup({pause='',localRow,remoteRow,initialPending,online=true,hidden=false,token=true,status=200,networkError=false,repo,meta}={}){
  const elements=new Map(),events=new Map(),tick=new Map(),timeouts=new Map();
  let timeoutId=0;
  const el=id=>{
@@ -25,6 +25,7 @@ async function setup({pause='',localRow,remoteRow,initialPending,online=true,hid
  };
  const local=storage(),session=storage();
  if(token)local.setItem('wl-token','dummy-test-token');
+ if(repo)local.setItem('wl-repo',repo);
  if(pause)local.setItem('wl-sync-pause',pause);
  if(localRow)local.setItem('wl-state',JSON.stringify({db:database(localRow),pending:initialPending?{[date]:initialPending}:{},base:{[date]:initialPending?.base??localRow.version}}));
  const state={remote:database(remoteRow),status,networkError,putError:0,hold:false,requests:[],get persisted(){return JSON.parse(local.getItem('wl-state'));}};
@@ -38,7 +39,7 @@ async function setup({pause='',localRow,remoteRow,initialPending,online=true,hid
   if(method==='PUT'&&state.putError){const status=state.putError;state.putError=0;return {ok:false,status,headers:new Headers()};}
   if(state.status!==200)return {ok:false,status:state.status,headers:new Headers()};
   if(method==='PUT'){state.remote=JSON.parse(Buffer.from(JSON.parse(options.body).content,'base64').toString('utf8'));return {ok:true,json:async()=>({})};}
-  return {ok:true,json:async()=>url.includes('/contents/')?{sha:'mock',content:Buffer.from(JSON.stringify(state.remote)).toString('base64')}:{private:true,default_branch:'main'}};
+  return {ok:true,json:async()=>url.includes('/contents/')?{sha:'mock',content:Buffer.from(JSON.stringify(state.remote)).toString('base64')}:(meta||{private:true,default_branch:'main'})};
  }});
  await import('./app.mjs?test='+(++sequence));
  return {state,local,el,events,tick,timeouts,nav,doc,synced:()=>el('timeSyncState').textContent.startsWith('已同步'),statusText:()=>el('timeSyncState').textContent};
@@ -146,5 +147,16 @@ test('历史漏登、今天待登记与未来日期分开；旧月筛选不改�
  assert.equal(s.el('missingDays').hidden,true);
  assert.match(s.el('rows').innerHTML,/未到日期/);
  assert.doesNotMatch(s.el('rows').innerHTML,/missing-day/);
+});
+test('未保存仓库草稿不会改变同步读写，旧仓库迁移保留',async()=>{
+ const s=await setup({hidden:true,repo:'He1senbergg/WorkLedger-Data',localRow:row('r'),remoteRow:row('r')});
+ s.el('repo').value='Fixture/Wrong-Private';s.doc.hidden=false;s.events.get('visibilitychange')();await eventually(s.synced);
+ assert.equal(s.local.getItem('wl-repo'),'He1senbergg/TimeLedger-Data');assert.equal(s.state.persisted.db.days[date].version,'r');
+ s.el('end').value='19:00';await s.el('record').onsubmit({preventDefault(){}});await eventually(s.synced);
+ assert.equal(s.state.remote.days[date].end,'19:00');assert.ok(s.state.requests.every(r=>r.url.includes('/repos/He1senbergg/TimeLedger-Data')));
+});
+test('云端实际仓库身份不一致时不读取数据，不上传，不覆盖本机',async()=>{
+ const s=await setup({localRow:row('local'),remoteRow:row('cloud'),meta:{private:true,default_branch:'main',full_name:'Fixture/Wrong-Private',id:7}});
+ await eventually(()=>s.local.getItem('wl-sync-pause')==='blocked');assert.equal(s.state.persisted.db.days[date].version,'local');assert.equal(s.state.requests.length,1);onlyGets(s);
 });
 test.after(()=>{globalThis.setTimeout=realTimeout;globalThis.clearTimeout=realClearTimeout;});

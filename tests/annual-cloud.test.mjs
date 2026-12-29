@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BOOK_KEYS} from '../annual/credentials.mjs';
-import {createCloudClient,CLOUD_REPO,readyForPrompt} from '../annual/cloud.mjs';
+import {createCloudClient,CLOUD_REPO,readyForPrompt,promptShown,PROMPT_LEASE_MS} from '../annual/cloud.mjs';
 import {generateAnnual,targetYear,generationPhase} from '../annual/generate-cloud.mjs';
 const year=2026,ref='a'.repeat(40);
 const report=(phase='preclose')=>({schema:1,year,from:'2026-01-01',to:'2026-12-31',provisional:phase==='preclose',ready:true,hasEvidence:true,generatedAt:'2026-12-31T15:30:00Z',generation:{phase},sections:Object.fromEntries(BOOK_KEYS.map(k=>[k,{state:'ready',source:{ref},value:k==='life'?{review:[],paths:['unrelated.md']}:{} }])),footprint:{complete:true}});
@@ -37,9 +37,28 @@ test('independent clients claim at most one daily receipt; next day can remind',
  const res=await Promise.all(Array.from({length:5},()=>m.client().claimDailyPrompt(year,day,'missing')));
  assert.equal(res.filter(Boolean).length,1);
  assert.equal(await m.client().claimDailyPrompt(year,day,'ready'),false);
- assert.equal(await m.client().claimDailyPrompt(year,'2027-01-02','ready'),true);
+ assert.equal(await m.client().showDailyPrompt(res.find(Boolean)),true);
+ const second=await m.client().claimDailyPrompt(year,'2027-01-02','ready');assert.ok(second);
+ assert.equal(await m.client().showDailyPrompt(second),true);
  assert.equal(await m.client().getDailyPrompt(year,'2027-01-02').then(x=>x.kind),'ready');
  assert.equal(m.log.some(([p])=>p.includes('/actions/')),false);
+});
+test('unseen provisional claim expires; stale owner cannot show, healthy owner commits visible delivery',async()=>{
+ const m=api(),day='2027-01-01',a=m.client(),b=m.client();
+ const lost=await a.claimDailyPrompt(year,day,'ready');assert.ok(lost);
+ assert.equal(promptShown(await b.getDailyPrompt(year,day)),false);
+ assert.equal(await b.claimDailyPrompt(year,day,'ready'),false);
+ m.advance(PROMPT_LEASE_MS+1);const recovered=await b.claimDailyPrompt(year,day,'ready');assert.ok(recovered);
+ assert.equal(await a.showDailyPrompt(lost),false);assert.equal(await a.releaseDailyPrompt(lost),false);
+ assert.equal(await b.showDailyPrompt(recovered),true);assert.equal(promptShown(await a.getDailyPrompt(year,day)),true);
+ m.advance(PROMPT_LEASE_MS+1);assert.equal(await a.claimDailyPrompt(year,day,'ready'),false);
+});
+test('a pre-paint abort releases only its own claim; old receipt remains delivered',async()=>{
+ const m=api(),day='2027-01-01',a=m.client(),b=m.client();const claim=await a.claimDailyPrompt(year,day,'missing');
+ assert.equal(await a.releaseDailyPrompt(claim),true);const c=await b.claimDailyPrompt(year,day,'ready');assert.ok(c);assert.equal(await a.releaseDailyPrompt(claim),false);
+ assert.equal(await b.showDailyPrompt(c),true);assert.equal(await b.showDailyPrompt(c),true);
+ m.save('state/2026.reminded-2027-01-02.json',{schema:1,year,day:'2027-01-02',kind:'ready'});
+ assert.equal(await a.claimDailyPrompt(year,'2027-01-02','ready'),false);
 });
 test('an automatic snapshot alone is never a completed authored narrative',()=>assert.equal(readyForPrompt(report(),2026),false));
 test('viewed skips reminders across devices and days',async()=>{

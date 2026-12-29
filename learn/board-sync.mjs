@@ -1,9 +1,9 @@
 import { startStudy } from "./study.mjs?v=study1";
 
 const readOnly = new URLSearchParams(location.search).get("readonly") === "1";
-const { boardKey, readBoard, writeBoard, startSync, startReader } = readOnly
+const { boardKey, readBoard, writeBoard, startSync, startReader, setTaskCompleted } = readOnly
   ? await import("./reader.mjs?v=annual-2")
-  : await import("./sync.mjs?v=sync1");
+  : await import("./sync.mjs?v=sync2");
 
 const quadrants = [
   { id: "now", title: "优先学", axes: "重要 · 紧急" },
@@ -99,6 +99,21 @@ function taskRow(task) {
   const notes = row.querySelector("p");
   notes.textContent = task.notes;
   notes.hidden = !task.notes;
+  if (task.completed) {
+    const date = document.createElement("p");
+    const raw = task.completedAt;
+    const timestamp = typeof raw === "string" ? Date.parse(raw) : NaN;
+    const validDate = Number.isFinite(timestamp) && (/^\d{4}-\d{2}-\d{2}$/.test(raw)
+      ? new Date(timestamp).toISOString().slice(0, 10) === raw
+      : /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw));
+    if (validDate) {
+      const time = document.createElement("time");
+      time.dateTime = task.completedAt;
+      time.textContent = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(timestamp);
+      date.append("完成于 ", time);
+    } else date.textContent = "完成日期未记录";
+    row.querySelector(".task-body").append(date);
+  }
   if (readOnly) {
     row.querySelector(".toggle").remove();
     row.querySelector(".edit").remove();
@@ -110,7 +125,7 @@ function taskRow(task) {
   toggle.setAttribute("aria-label", (task.completed ? "恢复待学：" : "标记完成：") + task.title);
   toggle.addEventListener("change", () => {
     const completed = toggle.checked;
-    if (!update((tasks) => tasks.map((item) => item.id === task.id ? { ...item, completed } : item))) {
+    if (!update((tasks) => tasks.map((item) => item.id === task.id ? setTaskCompleted(item, completed) : item))) {
       toggle.checked = !completed;
       return;
     }
@@ -247,7 +262,7 @@ document.querySelector("#startup").hidden = true;
   if(year<2026)return;
   try{const state=JSON.parse(localStorage.getItem('annual.newyear.manual-state.v2')||'{}').years?.[year]||{};if(state.viewedAt||state.promptDay===day)return;}catch{}
   annualStarted=true;
-  const run=()=>void import('../annual/entry.mjs?v=manual-annual-1').catch(()=>{annualStarted=false;});
+  const run=()=>void import('../annual/entry.mjs?v=annual-audit-1').catch(()=>{annualStarted=false;});
   if('requestIdleCallback' in window)requestIdleCallback(run,{timeout:3500});else setTimeout(run,1500);
  };
  if(typeof location!=='undefined'){startAnnual();document.addEventListener?.('visibilitychange',startAnnual);}

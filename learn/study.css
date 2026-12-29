@@ -14,7 +14,10 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
 .sync-trigger { background: white; border-color: var(--line); }
 #study nav { display: flex; gap: 2rem; margin: 0 0 1.35rem; border-bottom: 1px solid var(--line); }
 #study nav button { border: 0; padding: .64rem .15rem .78rem; border-radius: 0; color: var(--muted); background: none; font-weight: 550; }
-#study nav button:hover, #study nav [aria-current] { color: var(--blue); }
+#study nav [aria-current] { color: var(--blue); }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  #study nav button:hover { color: var(--blue); }
+}
 #study nav [aria-current] { box-shadow: inset 0 -3px var(--blue); font-weight: 700; }
 #study > section:not(#quadrants) { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 #finished { display: grid; gap: 1rem; min-width: 0; }
@@ -33,7 +36,9 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
 .day-info svg { margin-left: .65rem; }
 .hero h2 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.35; margin: .4rem 0 1.15rem; letter-spacing: -.03em; text-wrap: pretty; overflow-wrap: anywhere; }
 .copy, .toggle-notes { font-size: .86rem; font-weight: 600; border: 1px solid var(--line); color: #294b6d; border-radius: .56rem; padding: .46rem .76rem; gap: .42rem; }
-.copy:hover, .toggle-notes:hover { background: #f1f6ff; border-color: #aebfd5; }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .copy:hover, .toggle-notes:hover { background: #f1f6ff; border-color: #aebfd5; }
+}
 .copy-day { padding: .68rem 1rem; border: none; font-size: .94rem; color: #163b64; }
 .tracks { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,24rem),1fr)); align-items: stretch; gap: 1rem; }
 .track, .extra, .no-courses { min-width: 0; border: 1px solid var(--line); border-radius: 1rem; background: #fff; padding: 1.1rem 1.25rem; }
@@ -66,7 +71,9 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
 .lesson summary::-webkit-details-marker, .extra > summary::-webkit-details-marker { display: none; }
 .lesson summary { padding: .74rem .16rem; }
 .lesson + .lesson { border-top: 1px solid #e8eef4; }
-.lesson summary:hover, .extra > summary:hover { color: var(--blue); }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .lesson summary:hover, .extra > summary:hover { color: var(--blue); }
+}
 .lesson-name { flex: 1; overflow-wrap: anywhere; }
 .lesson .number { min-width: 2.8rem; }
 .lesson .badge { font-size: .76rem; color: var(--muted); }
@@ -123,7 +130,6 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
   :root { color-scheme:dark; background:#151c27; color:#e4edf9; --line:#36475b; --muted:#a9bbcc; --blue:#a8cdf9; }
   main > header,#study nav { background:#151c27; }
   button,input:not([type="checkbox"]),select,textarea { background:#222d3b; color:inherit; border-color:#465a6e; }
-  button:hover,.copy:hover,.toggle-notes:hover { background:#303f52; border-color:#7592b4; }
   .back,.mode-link { color:#b5d6ff; }
   .sync-trigger,.sync-state { background:#273b3b; border-color:#435857; color:#b5d9c9; }
   .sync-state[data-tone="ready"] { background:#22483a; color:#a5e3c2; }
@@ -147,10 +153,14 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
   .quadrant[data-id="quick"] { --accent:#f8d08b; --tint:#453a27; }
   .quadrant[data-id="later"] { --accent:#d1cbf6; --tint:#37354e; }
   .primary { background:#315d91; color:#fff; border-color:#527fb0; }
-  .primary:hover { background:#3d6c9e; }
   .remove { color:#ffb5a2; }
   .copy-day { background:#eff5ff; color:#163b64; }
-  .copy-day:hover { background:#d8e8ff; }
   .sync-close,.edit,.add,.sync-disconnect { background:transparent; }
-  #study nav button,#study nav button:hover { background:transparent; }
+  #study nav button { background:transparent; }
+  @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+    button:hover,.copy:hover,.toggle-notes:hover { background:#303f52; border-color:#7592b4; }
+    .primary:hover { background:#3d6c9e; }
+    .copy-day:hover { background:#d8e8ff; }
+    #study nav button:hover { background:transparent; }
+  }
 }

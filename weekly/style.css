@@ -73,7 +73,7 @@ dialog::backdrop { background: #4c286380; }
 #archive { overflow: visible; max-height: none; }
 #archive h3 { font-size: .95rem; margin: .95rem 0 .3rem; color: var(--muted); }
 #archive a { font-size: 1rem; font-weight: 600; line-height: 1.45; padding: .8rem 0; border-top: 1px solid var(--line); }
-#archive a:hover { text-decoration: underline; }
+@media (min-width:761px) and (hover:hover) and (pointer:fine) { #archive a:hover { text-decoration: underline; } }
 #archive a small { font-size: .85rem; font-weight: 400; }
 .session { order: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: auto; }
 .session button { padding: .35rem .65rem; font-size: .8rem; }
@@ -199,7 +199,7 @@ button,input{font-size:14px}
  .top .brand{font-size:18px;gap:8px}
  .top .brand img{width:32px;height:32px}
 }
-#topics :is(button,a){-webkit-tap-highlight-color:transparent}
+@media (max-width:760px), (hover:none), (pointer:coarse) { :is(a,button,summary) {-webkit-tap-highlight-color:transparent} }
 
 /* Match FinanceLedger's menu row height while retaining the purple theme and 8px gap. */
 .filters :is(button,a){line-height:normal;min-height:0;padding-block:12px}
