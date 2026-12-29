@@ -1,6 +1,6 @@
 /* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {createPainter} from './paint.mjs?v=12';
+import {createPainter} from './paint.mjs?v=13';
 import {overviewStops} from './overview.mjs?v=12';
 import {plan,travel,controls,reframe} from './motion.mjs?v=12';
 const canvas=document.getElementById('globeCanvas');

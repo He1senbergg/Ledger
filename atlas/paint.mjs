@@ -2,7 +2,7 @@
 import {drawVehicle} from './vehicles.mjs?v=6';
 import {beforeLongFlight} from './motion.mjs?v=12';
 
-import {regions} from './regions.mjs?v=12';
+import {regions} from './regions.mjs?v=13';
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));
@@ -68,7 +68,7 @@ export function createPainter(stops,past){
    seen.add(v.id);
    const p=project(vectors[i]),[x,y,z]=p;
    if(z<=0||x<0||x>s.width||y<0||y>s.height)continue;
-   if(lighting&&s.lighting.currentYear&&v.date.slice(0,4)<s.lighting.currentYear){
+   if(lighting&&!s.lighting.activeIds.has(v.id)){
     c.beginPath();c.arc(x,y,2.1,0,Math.PI*2);
     c.fillStyle='#b9daefb0';c.fill();
     s.pastMarkers.push({x,y,visit:v});

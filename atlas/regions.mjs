@@ -29,7 +29,7 @@ function geometry(key,area){
  return vectors.get(key);
 }
 
-function outline(s,project,R,shape){
+function outline(s,project,R,shape,city){
  const {paths,center,radius}=shape;
  const [cx,cy,z]=project(center),ox=s.width/2,oy=s.height/2-3;
  if(z< -radius||cx< -radius*R||cy< -radius*R||cx>s.width+radius*R||cy>s.height+radius*R)return;
@@ -44,7 +44,8 @@ function outline(s,project,R,shape){
     const scale=R/(Math.hypot(x-ox,y-oy)||1);
     x=ox+(x-ox)*scale;y=oy+(y-oy)*scale;
    }
-   if(!first&&Math.abs(x-px)+Math.abs(y-py)<.65)return;
+   // A subpixel shortcut can cut a station out of a narrow city at low zoom.
+   if(!city&&!first&&Math.abs(x-px)+Math.abs(y-py)<.65)return;
    if(first)path.moveTo(x,y);else path.lineTo(x,y);
    first=false;px=x;py=y;
   }
@@ -115,15 +116,23 @@ export function regions(stops,past){
    if(code)cities.set(code,active);
   }
   for(const v of past)add(v,false);
-  // A selected trip is a single highlight even when it spans New Year.
+  // Keep the entire trip bright through its last leg, even in all-years
+  // playback. Historical trips still follow the year of the last arrival.
   const currentYear=s.client.summary?stops[Math.max(0,arrived)]?.date?.slice(0,4):null;
-  for(let i=0;i<=arrived;i++)add(stops[i],!currentYear||stops[i].date.slice(0,4)===currentYear);
-  s.lighting={ready,countries,cities,matches,currentYear};
+  const trip=!s.showAll&&stops[s.index]?.tripId;
+  const activeIds=new Set();
+  for(let i=0;i<=arrived;i++){
+   const v=stops[i];
+   const active=!currentYear||v.date.slice(0,4)===currentYear||!!trip&&v.tripId===trip;
+   if(active&&!v.carry&&v.kind!=='pass')activeIds.add(v.id);
+   add(v,active);
+  }
+  s.lighting={ready,countries,cities,matches,currentYear,activeIds};
   c.save();
   c.fillStyle='#06132d48';c.fillRect(0,0,s.width,s.height);
   function paint(entries,city){
    for(const [key,active] of entries){
-    if(!outlines.has(key))outlines.set(key,outline(s,project,R,geometry(key,shapes[key])));
+    if(!outlines.has(key))outlines.set(key,outline(s,project,R,geometry(key,shapes[key]),city));
     const path=outlines.get(key);
     if(!path)continue;
     if(city){
