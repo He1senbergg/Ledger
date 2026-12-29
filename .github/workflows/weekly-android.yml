@@ -4,6 +4,11 @@ on:
     # Monday 05:00 Asia/Shanghai (Sunday 21:00 UTC)
     - cron: '0 21 * * 0'
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: '仅检查与回归，即使网页无变化也构建。跳过签名、上传和发布'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,30 +38,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash android/plan.sh
-      - if: steps.plan.outputs.version
+      - if: steps.plan.outputs.version || inputs.check_only
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
       - name: Install test dependencies
-        if: steps.plan.outputs.version
+        if: steps.plan.outputs.version || inputs.check_only
         run: |
           npm install --prefix "$RUNNER_TEMP/web" --ignore-scripts --no-save playwright@1.56.1
           echo "NODE_PATH=$RUNNER_TEMP/web/node_modules" >> "$GITHUB_ENV"
       - name: Compile public release without signing
         id: compile
-        if: steps.plan.outputs.version
+        if: steps.plan.outputs.version || inputs.check_only
         run: |
           sdkmanager "platforms;android-35"
           python android/build.py ci-unsigned
           echo "digest=$(sha256sum "$LEDGER_TEST_APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Release, Android and web regressions
-        if: steps.plan.outputs.version
+        if: steps.plan.outputs.version || inputs.check_only
         run: |
           python android/working/tests/test_weekly.py
+          android/gradlew -p android -PledgerVariant=release :app:testReleaseUnitTest
           node --test tests/valuation-separation.test.mjs time/core.test.mjs time/sync.test.mjs
           python android/working/tests/web.py
           node android/web/smoke.cjs
-      - if: steps.plan.outputs.version
+      - if: steps.plan.outputs.version && !inputs.check_only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: unsigned-${{ github.run_id }}
@@ -67,7 +73,7 @@ jobs:
 
   publish:
     needs: build
-    if: needs.build.outputs.version != ''
+    if: needs.build.outputs.version != '' && !inputs.check_only
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

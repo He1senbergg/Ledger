@@ -98,7 +98,7 @@ python android/working/tests/web.py
 
 ## 定时更新公开版
 
-[Android web refresh](../.github/workflows/weekly-android.yml) 每周一北京时间 05:00 调度，也可以在 Actions 中选择该工作流，在 main 分支点 Run workflow。两种触发方式都执行相同的差异检查。推送、打标签和发布 Release 都不会触发此任务。
+[Android web refresh](../.github/workflows/weekly-android.yml) 每周一北京时间 05:00 调度，也可以在 Actions 中选择该工作流，在 main 分支点 Run workflow。默认按网页差异决定是否发布。手动勾选 `check_only` 可以在没有网页变化时也运行 Gradle 构建、Android 单元测试和网页回归，跳过签名、上传、版本提交与发布。推送、打标签和发布 Release 都不会触发此任务。
 
 - 对比最新正式 APK 的 `assets/mobile/blobs.txt` 和 main 上六个账本的 Git 对象。只更新 README、版本号或工作流时跳过。资源增删或重命名时停止，需审查 `android/assets.txt` 并手动发布新基线。
 - 网页内容有变化时，仅补丁号和 versionCode 各加 1。版本提交已成功而发布中断时，先检查同名草稿，再重新运行整个任务，复用待发布版本。
