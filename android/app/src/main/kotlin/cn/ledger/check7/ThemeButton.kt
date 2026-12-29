@@ -109,9 +109,9 @@ class ThemeButton : View {
     }
 
     private fun drawRing(canvas: Canvas) {
-        val gold = theme.pick(0xff995a14.toInt(), 0xfff0bf78.toInt())
+        val chainColor = theme.pick(0xff4f877b.toInt(), 0xff5a9383.toInt())
         if (locked) {
-            pen.color = gold
+            pen.color = chainColor
             pen.strokeWidth = 2.2f
             canvas.drawPath(backLinks, pen)
             pen.color = theme.surface
@@ -122,7 +122,7 @@ class ThemeButton : View {
         pen.strokeWidth = 1.7f
         canvas.drawCircle(0f, 0f, 47f, pen)
         if (locked) {
-            pen.color = gold
+            pen.color = chainColor
             pen.strokeWidth = 2.3f
             canvas.drawPath(frontLinks, pen)
             pen.color = theme.green
