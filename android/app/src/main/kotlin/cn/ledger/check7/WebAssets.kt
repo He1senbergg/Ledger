@@ -142,7 +142,7 @@ private constructor(
 
     companion object {
         // A repository ZIP also contains the other sites. Bound both transfer and expansion.
-        private const val ATLAS_LIMIT = 48_000_000
+        private const val ATLAS_LIMIT = 60_000_000
         const val ARCHIVE_LIMIT = ATLAS_LIMIT + 8_000_000
         private const val UNPACKED_LIMIT = ATLAS_LIMIT + 16_000_000
         private val atlasFile = Regex(
