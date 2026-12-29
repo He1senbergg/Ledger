@@ -89,7 +89,7 @@ function fixtures(mode){
  const target=content.locator('.search-result-list a').nth(8);const title=await target.innerText();
  await target.scrollIntoViewIfNeeded();await page.waitForTimeout(100);
  const prior=await page.evaluate(()=>scrollY);assert.ok(prior>100,prior);
- const before=blobGets;await target.click();await content.getByText('分页检索词',{exact:true}).waitFor();await page.goBack();await content.getByText('2 / 2 页',{exact:true}).waitFor();await page.waitForTimeout(150);
+ const before=blobGets;await target.click();await content.locator('.search-result-list').waitFor({state:'detached'});await content.getByText('分页检索词',{exact:true}).waitFor();await page.goBack();await content.getByText('2 / 2 页',{exact:true}).waitFor();await page.waitForTimeout(150);
  assert.equal(await target.innerText(),title);assert.ok(Math.abs((await page.evaluate(()=>scrollY))-prior)<=5);
  assert.equal(blobGets,before);
  await page.reload();await content.getByText('2 / 2 页',{exact:true}).waitFor();await page.waitForFunction(y=>Math.abs(scrollY-y)<=5,prior);
