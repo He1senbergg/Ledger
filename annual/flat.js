@@ -7,17 +7,18 @@ function drawFlatGlobe(s){
  const seamCount=center=>s.f.stops.slice(1).reduce((n,b,i)=>{const a=s.f.stops[i];return n+((!s.f.real||b.connectFromPrevious)&&Math.abs(wrap(a.lon-center)-wrap(b.lon-center))>180?1:0)},0);
  s.flatCenter=seamCount(180)<seamCount(0)?180:0;
  const proj=(lat,lon)=>[x0+(wrap(lon-s.flatCenter)+180)/360*ww,y0+(90-lat)/180*hh];
- ctx.clearRect(0,0,W,H);ctx.fillStyle='#153740';ctx.fillRect(x0,y0,ww,hh);ctx.strokeStyle='#4b9ba06d';ctx.lineWidth=1;ctx.strokeRect(x0,y0,ww,hh);
- ctx.save();ctx.beginPath();ctx.rect(x0,y0,ww,hh);ctx.clip();ctx.strokeStyle='#7ed9cf25';ctx.lineWidth=.6;
- for(let a=-60;a<=60;a+=30){let y=proj(a,0)[1];ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(x0+ww,y);ctx.stroke()}
- for(let l=-180;l<=180;l+=30){let x=proj(0,l)[0];ctx.beginPath();ctx.moveTo(x,y0);ctx.lineTo(x,y0+hh);ctx.stroke()}
- drawEarth(s,1,0,0,[x0,y0,ww,hh]);
+ ctx.clearRect(0,0,W,H);const back=earthBackdrop(s);if(back!==ctx)back.clearRect(0,0,W,H);back.fillStyle='#153740';back.fillRect(x0,y0,ww,hh);back.strokeStyle='#4b9ba06d';back.lineWidth=1;back.strokeRect(x0,y0,ww,hh);
+ back.save();back.beginPath();back.rect(x0,y0,ww,hh);back.clip();back.strokeStyle='#7ed9cf25';back.lineWidth=.6;
+ for(let a=-60;a<=60;a+=30){let y=proj(a,0)[1];back.beginPath();back.moveTo(x0,y);back.lineTo(x0+ww,y);back.stroke()}
+ for(let l=-180;l<=180;l+=30){let x=proj(0,l)[0];back.beginPath();back.moveTo(x,y0);back.lineTo(x,y0+hh);back.stroke()}
+ if(back!==ctx){back.restore();ctx.save();ctx.beginPath();ctx.rect(x0,y0,ww,hh);ctx.clip()}
+ drawEarth(s,1,0,0,[x0,y0,ww,hh],Boolean(s.earthLayers));
  ctx.globalAlpha=1;drawGeography(s,ctx,v=>[...proj(deg(Math.asin(clamp(v[1],-1,1))),deg(Math.atan2(v[2],v[0]))),1],1,true);
  const end=s.showAll?s.f.stops.length-1:s.index;
  for(let i=1;i<=end;i++){
-  let a=s.f.stops[i-1],b=s.f.stops[i];if(a.id===b.id||s.f.real&&!b.connectFromPrevious||(a.tripId&&b.tripId&&a.tripId!==b.tripId))continue;let av=v3(a.lat,a.lon),bv=v3(b.lat,b.lon),prev=null;ctx.beginPath();
-  for(let j=0;j<=90*(i===s.index&&!s.showAll?(s.routeProgress??1):1);j++){let p=routePoint(v=>[...proj(deg(Math.asin(clamp(v[1],-1,1))),deg(Math.atan2(v[2],v[0]))),1],av,bv,j/90);if(prev&&Math.abs(p[0]-prev[0])<ww*.5)ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prev=p}
-  ctx.strokeStyle=b.confirmed?'#cce8b3cf':'#e5bf7dba';ctx.lineWidth=i===s.index&&!s.showAll?2:1.15;ctx.setLineDash(b.confirmed?[]:[4,3]);ctx.stroke();routeArrow(ctx,v=>[...proj(deg(Math.asin(clamp(v[1],-1,1))),deg(Math.atan2(v[2],v[0]))),1],av,bv,i===s.index&&!s.showAll?(s.routeProgress??1):1,W,H,'#d7efc9')
+  let a=s.f.stops[i-1],b=s.f.stops[i];if(a.id===b.id||s.f.real&&!b.connectFromPrevious||(a.tripId&&b.tripId&&a.tripId!==b.tripId))continue;const {av,bv,points,arrow}=routeSamples(a,b,90);let prev=null;ctx.beginPath();
+  for(let j=0;j<=90*(i===s.index&&!s.showAll?(s.routeProgress??1):1);j++){let p=routePoint(v=>[...proj(deg(Math.asin(clamp(v[1],-1,1))),deg(Math.atan2(v[2],v[0]))),1],av,bv,j/90,3.5,points[j]);if(prev&&Math.abs(p[0]-prev[0])<ww*.5)ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prev=p}
+  ctx.strokeStyle=b.confirmed?'#cce8b3cf':'#e5bf7dba';ctx.lineWidth=i===s.index&&!s.showAll?2:1.15;ctx.setLineDash(b.confirmed?[]:[4,3]);ctx.stroke();routeArrow(ctx,v=>[...proj(deg(Math.asin(clamp(v[1],-1,1))),deg(Math.atan2(v[2],v[0]))),1],av,bv,i===s.index&&!s.showAll?(s.routeProgress??1):1,W,H,'#d7efc9',arrow)
  }
  ctx.setLineDash([]);let cancelProject=v=>[...proj(deg(Math.asin(clamp(v[1],-1,1))),deg(Math.atan2(v[2],v[0]))),1];drawCancelLines(s,ctx,cancelProject,true);ctx.restore();
  let stops=s.f.stops,done=new Map();for(let i=0;i<=end;i++)done.set(stops[i].id,i);done.set(stops[s.index].id,s.index);s.markers=[];let boxes=[];
