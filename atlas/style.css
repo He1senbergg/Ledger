@@ -199,6 +199,15 @@ main.immersive #screenPlay{display:inline-flex}
 #panelBack svg{transform:none}
 #detailTitle{flex:1}
 
+#plans small,#detail.canceled small{color:#e7ae76}
+main.preview>:not(.globe-stage),main.preview::after{display:none!important}
+main.preview .globe-stage{bottom:min(42dvh,300px)}
+#detail.canceled{margin:auto auto var(--foot);max-height:calc(min(42dvh,300px) - var(--foot))}
+#detail.canceled::backdrop{background:transparent;backdrop-filter:none}
+#detail.canceled header{padding:7px 14px}
+#detail.canceled #detailBody{padding:12px 18px 18px}
+#detail.canceled p{margin-top:7px}
+
 @media(max-width:540px) and (orientation:portrait){
  #current{display:grid;justify-content:stretch;gap:0;line-height:1.26;text-align:left}
  #current b{font-size:15px}

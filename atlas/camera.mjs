@@ -1,6 +1,6 @@
 /* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
-          setGlobeIndex,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {createPainter} from './paint.mjs?v=12';
+          setGlobeIndex,globeFrame,clamp,deg,rad,GLOBE_MAX_ZOOM */
+import {createPainter} from './paint.mjs?v=13';
 import {overviewStops} from './overview.mjs?v=12';
 import {plan,travel,controls,reframe} from './motion.mjs?v=12';
 const canvas=document.getElementById('globeCanvas');
@@ -13,10 +13,32 @@ const norm=lon=>((lon+180)%360+360)%360-180;
 const layout=new ResizeObserver(entries=>{
  if(!state)return;
  state.controls=controls(canvas);
- if(entries.some(e=>e.target===canvas||e.target.id==='screenPlay'))reframe(state);
+ if(state.preview)fitPreview();
+ else if(entries.some(e=>e.target===canvas||e.target.id==='screenPlay'))reframe(state);
  requestGlobeFrame();
 });
 for(const el of document.querySelectorAll('#globeCanvas,.summary,#camera,#player,#screenPlay'))layout.observe(el);
+
+function fitPreview(){
+ const {from,to}=state.preview;
+ const {lat,lon,zoom}=globeFrame({width:canvas.clientWidth,height:canvas.clientHeight,f:{stops:[from,to]}},{start:0,end:1});
+ Object.assign(state,{lat,lon,zoom:Math.min(65,zoom*.88)});
+}
+
+// Keep the paused player, including the exact in-flight position, intact.
+export function previewCanceled(plan){
+ canvas.closest('main').classList.toggle('preview',!!plan);
+ if(plan){
+  const {lat,lon,zoom,anim}=state;
+  state.preview={...plan,restore:{lat,lon,zoom,anim}};
+  state.anim=null;
+  fitPreview();
+ }else if(state.preview){
+  Object.assign(state,state.preview.restore);
+  state.preview=null;
+ }
+ requestGlobeFrame();
+}
 
 export function showWorld(stops,update,select,position,past,tap,regionCount,lighting,summary){
  disposeGlobe();

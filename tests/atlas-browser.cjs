@@ -278,7 +278,7 @@ async function run(browser,width,height){
  await click('#lights');
  assert.equal(await p.locator('#coverage').isVisible(),true);
  await p.evaluate(()=>{
-  const visits=[[121.47,31.23,'2025-12-31'],[116.4,39.9,'2026-01-01']].map(([lon,lat,date],i)=>({
+  const visits=[[121.47,31.23,'2025-12-31'],[116.4,39.9,'2026-01-01'],[113.26,23.13,'2026-01-02']].map(([lon,lat,date],i)=>({
    uid:'local:cross'+i,tripId:'manual:Winter',tripTitle:'Winter',kind:'city',name:'City '+i,
    country:'中国',date,lon,lat,connectFromPrevious:i>0
   }));
@@ -288,10 +288,21 @@ async function run(browser,width,height){
  await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
  const active=()=>p.evaluate(()=>[...footprintState.lighting.cities.values()].filter(Boolean).length);
  assert.equal(await p.inputValue('#yearFilter'),'');
- assert.equal(await active(),1);
+ assert.equal(await p.inputValue('#tripFilter'),'');
+ assert.equal(await active(),2);
+ // During playback the two arrivals belong to the same trip. The third is still in flight.
+ const winter=await p.evaluate(()=>{
+  const s=footprintState,stops=s.f.stops,c=document.createElement('canvas').getContext('2d');
+  const view={...s,index:2,showAll:false,routeProgress:.5,
+   flightPoint:globeCameraMix(globePoint(stops[1]),globePoint(stops[2]),.5)};
+  s.client.paint(view,c,([x,y,z])=>[180+100*z,300+100*y,1],100);
+  const {cities,matches}=view.lighting;
+  return [stops.map(v=>cities.get(matches[v.id].code)??null),view.pastMarkers.length];
+ });
+ assert.deepEqual(winter,[[true,true,null],0]);
  await p.selectOption('#tripFilter','manual:Winter');
  await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
- assert.equal(await active(),2);
+ assert.equal(await active(),3);
  assert.equal(await visitOnly([[113.53056,22.09985]]),1);
  const detail=await p.evaluate(()=>{
   const s=footprintState,layer=document.createElement('canvas');
@@ -323,6 +334,30 @@ async function run(browser,width,height){
  for(const name of ['克什米尔','印巴停火线','（巴基斯坦实际控制区）','（印度实际控制区）']){
   assert.equal(detail.labels.filter(t=>t===name).length,3);
  }
+ // Preview a cancellation while the only visit is on another continent.
+ await p.route('**/atlas/data.mjs?*',r=>r.fulfill({contentType:'text/javascript',body:`
+  export * from './data.mjs';
+  import {loadAtlas as load} from './data.mjs';
+  export async function loadAtlas(){
+   return {...await load(),canceled:[{flight:'DEMO',transport:'plane',date:'2025-01-03',
+    from:{name:'A',lat:49,lon:2},to:{name:'B',lat:40,lon:-3},note:'Test only',reason:''}]};
+  }`}));
+ await p.reload();
+ await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
+ const position=()=>p.evaluate(()=>{
+  const s=footprintState;
+  return [s.lat,s.lon,s.zoom,s.index,s.f.stops.length,s.lighting.cities.size];
+ });
+ const original=await position();
+ await click('#library');await fill('#query','DEMO');
+ assert.equal(await p.locator('[data-visit]').count(),0);
+ await click('[data-plan]');
+ await p.waitForFunction(()=>footprintState.preview?.flight==='DEMO');
+ assert.match(await p.innerText('#detailBody'),/航班取消/);
+ assert.deepEqual((await position()).slice(3),original.slice(3));
+ await p.goBack();await p.locator('#query').waitFor();
+ assert.equal(await p.inputValue('#query'),'DEMO');
+ assert.deepEqual(await position(),original);
  assert.deepEqual(errors,[]);
  await ctx.close();
  console.log(width,height,'Atlas browser PASS');

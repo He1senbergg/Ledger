@@ -1,5 +1,5 @@
-import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=8';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=12';
+import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=9';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy,previewCanceled} from './camera.mjs?v=13';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -193,6 +193,10 @@ window.addEventListener('popstate',event=>{
   history.pushState({atlasDepth:layers.length},'',location.href);
   return;
  }
+ if($('detail').classList.contains('canceled')){
+  $('detail').classList.remove('canceled');
+  previewCanceled(null);
+ }
  layers.length=depth;
  const top=layers.at(-1);
  if(picking)pick(false);
@@ -303,12 +307,25 @@ function routeAction(d){
 }
 
 function library(){
- panel('足迹记录',(writable()?'<button class="wide" data-routes>编辑行程</button>':'')+'<input type="search" id="query" placeholder="查找地点或行程" aria-label="查找地点或行程"><div id="results"></div>');
+ const plans=(data.canceled||[]).filter(v=>(!year.value||period(v)===year.value)&&(!trip.value||v.tripId===trip.value));
+ panel('足迹记录',(writable()?'<button class="wide" data-routes>编辑行程</button>':'')+'<input type="search" id="query" placeholder="查找地点或行程" aria-label="查找地点或行程"><div id="plans"></div><div id="results"></div>');
  const search=()=>{
   const q=$('query').value.toLowerCase().trim();
+  const rows=plans.map((v,i)=>[v.from.name,v.to.name,v.flight,v.note,v.reason,'未成行'].some(t=>t.toLowerCase().includes(q))?
+   '<button class="row" data-plan="'+i+'"><span>'+esc(v.from.name+' → '+v.to.name)+'</span><small>未成行 · '+esc(v.flight||v.date)+'</small></button>':'').join('');
+  $('plans').hidden=!rows;
+  $('plans').innerHTML=rows;
   $('results').innerHTML=shown.map((v,i)=>
    [v.name,v.overviewName,v.tripTitle,v.country,v.title].some(t=>t?.toLowerCase().includes(q))?
-   '<button class="row" data-visit="'+i+'"><span>'+esc(v.name)+'</span><small>'+esc(when(v))+'</small></button>':'').reverse().join('')||'<p>没有匹配的记录</p>';
+   '<button class="row" data-visit="'+i+'"><span>'+esc(v.name)+'</span><small>'+esc(when(v))+'</small></button>':'').reverse().join('')||(rows?'':'<p>没有匹配的记录</p>');
+ };
+ $('plans').onclick=e=>{
+  const v=plans[e.target.closest('[data-plan]')?.dataset.plan];
+  if(!v)return;
+  const status=v.transport==='plane'?'航班取消':'未成行';
+  panel(v.from.name+' → '+v.to.name,'<small>'+esc([status,v.flight,v.date].filter(Boolean).join(' · '))+'</small><p>'+esc(v.note||v.reason)+'</p>');
+  $('detail').classList.add('canceled');
+  previewCanceled(v);
  };
  $('query').oninput=search;
  search();
