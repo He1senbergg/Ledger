@@ -139,3 +139,35 @@ test('one visit does not merge unrelated foreign highlights',()=>{
   assert.equal(find(x,y).iso,code);
  }
 });
+
+test('a single island cannot light with both Japan and Russia',()=>{
+ for(const [x,y] of [[147.95549,45.256389],[145.684977,43.961066]]){
+  const hits=['JPN','RUS'].filter(k=>worker.distance(world[k],x*1e4,y*1e4,0)===0);
+  assert.equal(hits.length,1);
+  assert.equal(find(x,y).iso,hits[0]);
+ }
+});
+
+test('border towns, islands and airports retain their own country fill',()=>{
+ for(const [x,y,code] of [
+  [-51.732659,64.198282,'GRL'],[-51.72157,64.18347,'GRL'],[173.017571,1.338188,'KIR'],[172.97696,1.3278,'KIR'],
+  [7.406913,43.739646,'MCO'],[-2.95626,35.2798,'ESP'],[75.30149,42.84194,'KGZ'],
+  [5.86944,50.99833,'NLD'],[5.93611,51.77667,'NLD'],[14.63971,51.73544,'DEU'],
+  [-55.885107,-27.357832,'ARG'],[-70.761635,7.090664,'COL'],[-86.471497,30.400101,'USA'],
+  [148.951996,-20.3581,'AUS'],[29.576401,36.141701,'GRC'],[-81.546,21.6165,'CUB'],
+  [155.565002,-7.41694,'SLB'],[-88.044985,17.683792,'BLZ'],[-140.945999,-18.0748,'PYF'],
+  [33.366635,35.166677,'CYP'],[63.241349,45.691357,'KAZ']
+ ])assert.equal(find(x,y).iso,code,x+','+y);
+});
+
+test('Chinese coastal arrivals land inside the painted district',()=>{
+ for(const [x,y,name] of [
+  [121.805,31.1434,'上海市'],[120.853465,27.910572,'温州市'],[121.277114,40.936032,'锦州市'],
+  [124.391639,40.145554,'丹东市'],[118.078071,24.451938,'厦门市'],
+  [121.398075,37.532354,'烟台市'],[116.66808,23.371952,'汕头市']
+ ]){
+  const result=find(x,y);
+  assert.equal(result.name,name);
+  assert.equal(worker.distance(result.city,x*1e4,y*1e4,0),0);
+ }
+});
