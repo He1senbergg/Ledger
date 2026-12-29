@@ -13,6 +13,18 @@ from weekly import bump, changes, fingerprints, check_components
 
 
 class SigningTest(unittest.TestCase):
+    def test_only_the_current_compiler_marker_is_excluded_from_privacy_scan(self):
+        digest = b'a' * 64
+        marker = b'~~R8{"pg-map-id":"' + digest + b'"}'
+        data = marker + b'\0' + digest
+        with tempfile.TemporaryDirectory() as root:
+            mapping = Path(root) / 'mapping.txt'
+            mapping.write_bytes(b'# pg_map_id: ' + digest + b'\n# pg_map_hash: SHA-256 ' + digest + b'\n')
+            self.assertEqual(build.privacy_input('classes.dex', data, mapping), b'~~R8{"pg-map-id":""}\0' + digest)
+            self.assertEqual(build.privacy_input('assets/other', data, mapping), data)
+            mapping.write_bytes(b'# pg_map_id: ' + b'b' * 64 + b'\n')
+            self.assertEqual(build.privacy_input('classes.dex', data, mapping), data)
+
     def test_missing_key_never_creates_material(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, LOCALAPPDATA=root):
             with self.assertRaises(SystemExit):
@@ -77,6 +89,12 @@ class SigningTest(unittest.TestCase):
 
 
 class WeeklyTest(unittest.TestCase):
+    def test_map_payload_excludes_ordinary_scripts(self):
+        for name in ('atlas/countries.bin', 'annual/land.js', 'annual/terrain-hires/index.js', 'atlas/terrain/r23-4.js'):
+            self.assertTrue(build.deferred(name))
+        for name in ('time/terrain.js', 'atlas/app.mjs', 'annual/globe.js', 'atlas/terrain.css'):
+            self.assertFalse(build.deferred(name))
+
     def test_icon_activity_is_internal_only(self):
         def activity(name, exported='false'):
             return f'E: activity\n  A: android:name(0x1)=".{name}"\n  A: android:exported(0x2)={exported}\n'

@@ -46,6 +46,7 @@ jobs:
         id: compile
         if: steps.plan.outputs.version
         run: |
+          sdkmanager "platforms;android-35"
           python android/build.py ci-unsigned
           echo "digest=$(sha256sum "$LEDGER_TEST_APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Release, Android and web regressions
@@ -53,8 +54,7 @@ jobs:
         run: |
           python android/working/tests/test_weekly.py
           node --test tests/valuation-separation.test.mjs time/core.test.mjs time/sync.test.mjs
-          javac -encoding UTF-8 -d android/local/test-classes android/working/src/cn/ledger/check7/WebAssets.java android/working/src/cn/ledger/check7/GitHubScope.java android/working/tests/WebTest.java
-          java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
+          python android/working/tests/web.py
           node android/web/smoke.cjs
       - if: steps.plan.outputs.version
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

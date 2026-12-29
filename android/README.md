@@ -6,7 +6,7 @@
 
 ## 截图和隐私
 
-首页、五个账本、弹窗及打卡页均允许系统截图。分享截图、录屏或投屏前，请检查画面中的账户、金额和令牌等信息。
+首页、六个账本、弹窗及打卡页均允许系统截图。分享截图、录屏或投屏前，请检查画面中的账户、金额和令牌等信息。
 
 ## 首次连接
 
@@ -15,15 +15,19 @@
 
 ## 外观
 
-首页方向锁左侧的圆钮控制外观，首次使用默认随系统。轻触依次切换到日间（亮色太阳）、夜间（深色满月）和随系统（齿轮）。齿轮颜色反映当前系统日夜状态。选择仅保存在本机，重启后沿用。五个账本使用各自的日夜配色。
+点首页左侧的小地球，直接在 App 内打开 AtlasLedger 足迹。首次打开时，App 从 Ledger 公开仓的固定版本匿名下载约 20 MB 地图资源，按安装包内的 SHA-256 清单逐项验证。完成后可离线打开。取消或失败时可重试。地图缓存随应用升级保留。系统返回先退出弹窗或全屏，再回首页。原来保存在浏览器里的本机记录和登录状态不会自动迁入。
+
+足迹按所有者隔离保存。未连接时可在本机记一站。连接年度私仓需要当前所有者的 AnnualReview-Data 权限，可从「GitHub → 分账本设置 → 足迹账本」指定独立 Token。App 只允许足迹读取仓库信息、年度数据和足迹文件，写入限于 atlas/visits.json。更改授权后请重新进入足迹。
+
+右侧圆钮控制外观和方向，首次使用默认随系统。单击依次切换到日间（亮色太阳）、夜间（深色满月）和随系统（齿轮）。齿轮颜色反映当前系统日夜状态。选择仅保存在本机，重启后沿用。五个主账本使用各自的日夜配色，足迹沿用地图配色。
 
 ## 屏幕方向
 
-首页「设置 GitHub 仓库所有者」右侧的圆锁控制首页和五个内嵌账本。默认锁定竖屏。点击闭锁允许自动旋转，再点开锁固定当前方向。重启后保留选择，不修改系统旋转设置，也不改变桌面快捷打卡窗口的方向。
+地球与右侧外观按钮的触控区均为 68 dp。双击右侧按钮切换屏幕方向锁。绿色圆环的直径在锁定和解锁时保持一致。锁定时，圆环上缠绕一圈链条，浅色模式下为灰绿色，深色模式下为暖白色。解锁后链条消失。默认锁定竖屏，解锁后再次双击会固定当前方向。重启后保留选择，仅作用于首页和六个内嵌账本，不影响系统设置、桌面快捷打卡或外部浏览器。
 
 ## 本机图标
 
-点首页方向锁正下方的图标，然后点「从手机选择」。首次使用只有 Ledger 默认图标。可从相册或文件选择图片，拖动定位、双指缩放后保存。点本机图标可以修改名称、设为桌面快捷方式或删除。删除不影响原图。
+点首页右侧圆钮正下方的图标，然后点「从手机选择」。首次使用只有 Ledger 默认图标。可从相册或文件选择图片，拖动定位、双指缩放后保存。点本机图标可以修改名称、设为桌面快捷方式或删除。删除不影响原图。
 
 - 「系统照片选择器」打开 Android 的选图界面。找不到目标相册时，点「使用其他相册应用」，从系统列出的应用中选择手机相册。可用应用因设备而异，也可以直接「从文件选择」。
 - Ledger 只打开你选中的图片，无需授予整个相册的读取权限。保存时从所选文件重新读取裁剪区域，若只有小图副本，请先在相册下载原图。
@@ -42,7 +46,7 @@
 
 点首页「GitHub · 所有者」，设置共享 Token，或进入「分账本设置」。只授权自己信任的仓库。设置后重新打开账本时可能自动同步。
 
-- **一键应用到全部账本**位于「共享 Token」内，默认不勾选。输入新 Token，或已有共享 Token 时留空，勾选并保存即可将当前所有者的五个账本全部切到共享。保存后展示分账本设置，每本都能单独改回。网页独立使用不受影响。
+- **一键应用到全部账本**位于「共享 Token」内，默认不勾选。输入新 Token，或已有共享 Token 时留空，勾选并保存即可将当前所有者的六个账本全部切到共享。保存后展示分账本设置，每本都能单独改回。网页独立使用不受影响。
 - **自动**为默认设置。优先使用账本网页原有令牌，未配置时才继承共享 Token。升级不会提取旧令牌或改动账本数据。
 - **使用共享 / 独立**指定本账本连接所用的 App Token。选择其他模式不会移除网页中保存的旧令牌。**仅网页**不使用 App 授权。网页内主动断开后，如需重新授权，可在首页重新选择连接方式。
 - 共享及独立 Token 按仓库所有者分开，在本机用 Android Keystore 密钥加密保存。网页仅拿到与授权版本绑定的标识，通过受限消息通道请求对应 GitHub 数据仓。学习只读模式与编辑授权隔离。手动填入网页的令牌仍由该网页管理。
@@ -53,14 +57,22 @@
 打开账本后直接显示网页。页头的刷新箭头支持短按刷新、长按查看版本。生活账本和每周简报在窄屏上将刷新箭头放在标题右侧空白区中央，宽屏时置于侧栏标题下方。浏览这两个账本的栏目或详情时，系统返回键直接回到 Ledger 首页。其他账本保留原有返回行为。财务和学习账本的导航随页面滚动保持可见。
 
 - 账本页头的环形箭头只更新当前账本。检查成功后即使版本相同也会重新加载，有编辑或同步活动时可稍后再加载。失败时显示原因并保留当前页面。
-- App 主页「刷新全部」共用一次公开主干文件清单请求，分别校验、保存五个账本。单本失败保留原版，其他账本可独立更新。刷新期间已经打开的页面保留原内容，重新进入后使用新版本。网页刷新不代替各账本的数据同步。
-- 优先复用缓存并下载变更文件。公开 API 限流或无法连接、首次需要批量下载、单个文件下载异常时，可改用同一所有者的 GitHub 主干 ZIP，一次刷新至多下载一次。只在内存处理，单本刷新不安装其他账本。已取得清单时仍须匹配原始 Git 文件标识。无清单时检查归档结构、提交标识格式、大小限制和网页兼容性，按归档内容生成清单。
+- App 主页「刷新全部」共用一次公开主干文件清单请求，分别校验、保存已启用的账本。首次使用足迹前只检查五个主账本。单本失败保留原版，其他账本可独立更新。刷新期间已经打开的页面保留原内容，重新进入后使用新版本。网页刷新不代替各账本的数据同步。
+- 优先复用缓存并下载变更文件。为避免提前下载地图，只有安装过足迹地图后才允许在限流、批量或单个文件下载异常时回退到同一所有者的 GitHub 主干 ZIP，一次刷新至多下载一次。只在内存处理，单本刷新不安装其他账本。已取得清单时仍须匹配原始 Git 文件标识。无清单时检查归档结构、提交标识格式、大小限制和网页兼容性，按归档内容生成清单。
 - 手动刷新时，只有所属 Ledger 仓库的 main 文件树请求使用共享 Token。失败时重试匿名清单，再按需使用主干 ZIP。单文件和 ZIP 下载始终匿名。不同所有者、不同账本的缓存分开。首次升级会把原有整包缓存拆成五份。长按单个账本的刷新箭头可查看当前网页版本或只恢复该账本内置网页，不清除已保存的账本数据。
 - 只使用自己控制和信任的网页源，网页脚本可访问对应账本的本地数据和已存令牌。缺失必要入口或财务同步接入点时拒绝更新。涉及原生功能、网页打包格式或新增资源类型的变化仍需升级 APK。
 
 ## 构建和检查
 
-准备 Python 3.9+、JDK 17、Android SDK Platform 35、Build Tools 35.0.0。将 JDK 工具加入 PATH，设置 ANDROID_HOME 或分别设置 ANDROID_JAR 和 BUILD_TOOLS。在 Ledger 根目录运行以下命令。
+在仓库根目录运行 `android/gradlew -p android -PledgerVariant=standalone :app:testReleaseUnitTest`（Windows 使用 `android\gradlew.bat`），通过 Robolectric 测试首页按钮的手势、无障碍操作、方向保留和足迹地址。首次运行会下载测试依赖，无需连接手机。
+
+仅含 Android 改动的特性分支可能早于足迹网页。检出后先运行 git fetch origin main 更新主干引用。若分支尚无足迹入口，构建和网页模拟测试会从同一份 origin/main 的 Git 对象读取全部内置网页，无需合并或改写网页文件。
+
+发布构建用 R8 移除未引用的库代码，保留应用类和成员的名称，关闭代码优化、混淆与资源裁剪。
+
+用 Android Studio 打开 `android/`。原生 Kotlin 源码位于 `app/src/main/kotlin/`，JVM 回归测试位于 `simulation/src/test/kotlin/`。`working/` 保留版本清单与资源。构建脚本按目标包名准备组件、快捷方式和内置网页，Gradle 负责 Kotlin 编译、资源处理与打包。不要编辑 `app/build/` 下的生成文件。
+
+准备 Python 3.9+、JDK 17、Android SDK Platform 35 和 Build Tools 36.0.0。将 JDK 工具加入 PATH，设置 JAVA_HOME、ANDROID_HOME。工程自带 Gradle Wrapper，首次运行需要联网下载已固定版本的构建工具。在 Ledger 根目录运行以下命令。
 
 ```sh
 node --test tests/valuation-separation.test.mjs time/core.test.mjs time/sync.test.mjs
@@ -69,8 +81,7 @@ python android/build.py init-test-signing
 python android/build.py standalone
 python android/working/tests/test_weekly.py
 node android/web/smoke.cjs
-javac -encoding UTF-8 -d android/local/test-classes android/working/src/cn/ledger/check7/WebAssets.java android/working/src/cn/ledger/check7/GitHubScope.java android/working/tests/WebTest.java
-java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
+python android/working/tests/web.py
 ```
 
 网页模拟测试需要 Node.js 22+、Playwright 和 Chrome，使用虚构数据并拦截网络请求。模拟测试无法替代真机核验。APK 输出在 `android/local/Ledger-local.apk`，本地测试包使用 LedgerDev/signing 下独立的 `public-test.p12`、`public-test.pass` 和 `public-test.sha256`。它与旧测试包分开安装，不会自动迁入数据。开发包 `working` 使用同一测试签名和 `cn.ledger.mobile.preview.dev`。已有测试身份时跳过初始化，缺失文件时从备份恢复。勿公开签名文件、令牌、设备日志和账本数据。
@@ -81,7 +92,7 @@ java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
 
 仅在独立派生仓库自行分发新应用时，先运行一次 `python android/build.py init-release-signing`，安全备份用户应用数据目录下 LedgerDev/signing 的 release.p12 和 release.pass。升级已有应用时沿用原签名，缺失时从备份恢复。请勿将签名材料提交到仓库或放入发布附件。仅在自己的派生仓库中独立核实新证书后，将 `android/signing.py` 的 `CERT` 设置为该证书的 SHA-256。自己构建的 APK 不能覆盖不同签名的官方安装包。
 
-运行 `python android/build.py release`，生成 `android/local/Ledger-release.apk`。设置环境变量 `LEDGER_TEST_APK` 为这个文件的路径后，重新运行上述网页模拟测试和 WebTest。
+运行 `python android/build.py release`，生成 `android/local/Ledger-release.apk`。设置环境变量 `LEDGER_TEST_APK` 为这个文件的路径后，重新运行上述网页模拟测试和 Kotlin 网页资源测试。
 
 本版源码及由此构建的 APK 采用 [MIT + No Capture License（MITNC-1.1）](../LICENSE)。符合许可条件的非排除主体可商用。APK 的 `assets/mobile/` 内含完整英文许可、中文参考译本及第三方说明，分发时须保留。历史发布包的许可见各版本随附文件。
 
@@ -89,13 +100,13 @@ java -ea -cp android/local/test-classes cn.ledger.check7.WebTest
 
 [Android web refresh](../.github/workflows/weekly-android.yml) 每周一北京时间 05:00 调度，也可以在 Actions 中选择该工作流，在 main 分支点 Run workflow。两种触发方式都执行相同的差异检查。推送、打标签和发布 Release 都不会触发此任务。
 
-- 对比最新正式 APK 的 `assets/mobile/blobs.txt` 和 main 上五个账本的 Git 对象。只更新 README、版本号或工作流时跳过。资源增删或重命名时停止，需审查 `android/assets.txt` 并手动发布新基线。
+- 对比最新正式 APK 的 `assets/mobile/blobs.txt` 和 main 上六个账本的 Git 对象。只更新 README、版本号或工作流时跳过。资源增删或重命名时停止，需审查 `android/assets.txt` 并手动发布新基线。
 - 网页内容有变化时，仅补丁号和 versionCode 各加 1。版本提交已成功而发布中断时，先检查同名草稿，再重新运行整个任务，复用待发布版本。
 - 只读任务按公开版配置编译、测试。独立运行器复核摘要、包名、权限和组件，仅签名步骤读取本仓库的 Actions Secrets `LEDGER_PUBLIC_KEYSTORE_B64` 与 `LEDGER_PUBLIC_STORE_PASSWORD`。正式签名必须与已发布的公开版一致。
 - 发布前按构建规则逐一核对签名包中的文件、证书与版本。任务只提交版本清单，发布 APK 和 SHA-256。若 main 或最新 Release 在构建时发生变化，停止发布。手动发布原生改动时请继续维护版本清单、签名和附件名称。
 
 ## 发布前检查
 
-- 核对 assets.txt 和 APK 实际内容。只打包所需网页和原生组件，不带用户仓库所有者、个人路径、账户数据、真实交易截图或测试签名私钥。构建检查只能识别一部分常见敏感信息。
+- 核对 assets.txt、blobs.txt 和 APK 实际内容。足迹底图、边界及地形分片只在 mobile/map.txt 中记录来源提交和 SHA-256。只打包所需网页和原生组件，不带用户仓库所有者、个人路径、账户数据、真实交易截图或测试签名私钥。构建检查只能识别一部分常见敏感信息。
 - 开启「记住令牌」会将令牌留在该账本的 WebView 本地存储。请只使用自己信任的网页源。
 - 本地版使用网络权限同步账本。内嵌网页不支持外链、文件选择和浏览器下载。发布前应复查各账本的权限、授权存储、备份恢复和真机兼容性，使用单独的发布签名。

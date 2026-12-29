@@ -1,4 +1,5 @@
 <resources>
+  <item type="id" name="toggle_rotation"/>
   <color name="ledger_background">#103F36</color>
   <string name="clock_in">上班打卡</string>
   <string name="clock_out">下班打卡</string>

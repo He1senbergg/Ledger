@@ -4,7 +4,7 @@
 
 [下载 Android APK](https://github.com/He1senbergg/Ledger/releases/latest) · [安装、隐私与构建说明](android/README.md)
 
-Android 10 及以上可在一个 App 里打开五个账本。首页可刷新全部网页，账本内的刷新箭头只更新当前网页。
+Android 10 及以上可在一个 App 里打开五个账本。点首页的小地球可打开足迹，首次使用时下载地图，之后可离线查看。首页可刷新全部已安装的网页，账本内的刷新箭头只更新当前网页。
 
 - [LifeLedger](https://he1senbergg.github.io/Ledger/life/)：日常复盘、想法和决定。
 - [TimeLedger](https://he1senbergg.github.io/Ledger/time/)：记上下班时间，算工时。
@@ -14,7 +14,7 @@ Android 10 及以上可在一个 App 里打开五个账本。首页可刷新全�
 - [AtlasLedger](https://he1senbergg.github.io/Ledger/atlas/)：在地球上回看足迹，在「记录 → 编辑行程」里调整路线或新建行程。
 - [年度回顾](https://he1senbergg.github.io/Ledger/annual/)：播放年度故事，查看年度档案。
 
-足迹和年度回顾使用网页入口。五本账的数据放在各自的私有仓。Life 和 Weekly 只读；Time、Finance、Learn 可以在网页里连 GitHub 同步。
+年度回顾使用网页入口。五本账的数据放在各自的私有仓。Life 和 Weekly 只读；Time、Finance、Learn 可以在网页里连 GitHub 同步。
 
 ## 许可
 

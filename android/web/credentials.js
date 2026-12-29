@@ -2,7 +2,7 @@
 ((site, revision, automatic) => {
   'use strict';
   const key = {finance:'financeledger-token', life:'lifeledger-token', time:'wl-token',
-    learn:'learnledger-token', weekly:'weeklyledger-token'}[site];
+    learn:'learnledger-token', weekly:'weeklyledger-token', atlas:'annual.readonly.token.v1'}[site];
   if (!key || (site === 'learn' && new URLSearchParams(location.search).get('readonly') === '1')) return;
   const proto = Storage.prototype;
   const {getItem:get, setItem:set, removeItem:remove} = proto;

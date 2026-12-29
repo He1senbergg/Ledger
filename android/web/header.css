@@ -53,3 +53,31 @@ header.top.ledger-life { grid-template-columns:max-content minmax(44px,1fr) max-
 .ledger-old-study > header, .ledger-old-study #study nav { position:sticky; z-index:3; background:#f6f8fb }
 .ledger-old-study > header { top:0; padding:12px 0 6px }
 .ledger-old-study #study nav { top:var(--study-heading); margin-top:0 }
+@media (prefers-color-scheme:dark) {
+  .ledger-old-study > header, .ledger-old-study #study nav { background:#151c27 }
+}
+/* Keep the native refresh target between the Atlas title and its actions. */
+.ledger-atlas { gap:4px }
+.ledger-atlas .ledger-slot { margin-right:auto }
+@media(max-width:410px) {
+  .ledger-atlas .brand img { display:none }
+  .ledger-atlas .brand { font-size:17px }
+}
+@media(max-width:350px) {
+  .ledger-atlas .actions { gap:4px }
+  .ledger-atlas #library svg { display:none }
+}
+/* Two button diameters from the window bottom; keep the page's landscape placement. */
+@media (orientation:portrait) {
+  .globe-map-panel.immersive > #screenPlay {
+    top:auto;
+    bottom:max(8px, calc(2 * 46px - var(--ledger-bottom-gap, 0px)));
+    left:0;
+    right:0;
+    margin:0 auto;
+  }
+}
+.globe-map-panel.immersive > #screenPlay[aria-label="暂停足迹"] {
+  opacity:.18;
+  filter:blur(.6px);
+}
