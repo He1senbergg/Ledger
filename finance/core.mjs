@@ -5,8 +5,23 @@ import {isInvestment,isValuation,assetOf,accountOfAsset,kindLabel} from './finan
 export const KINDS=['支出','收入','其它','-','投资支出','投资余额','国债支出','国债余额','历史净额','未分类'];
 export const ACCOUNTS=['微信','支付宝','中行','招行','建行','微众','现金','校园卡','莫奈卡','日元现金','ICOCA','理财余额','国债余额','历史未记录','公积金','补充公积金'];
 const currencies=['CNY','USD','JPY','GBP','HKD','EUR'];
-export const accountName=name=>name.replace(/\s*\(\$\)/g,'').trim();
+export const accountName=name=>{const normalized=name.replace(/\s*\(\$\)/g,'').trim();return normalized==='莫奈卡英'?'莫奈卡':normalized;};
 export const accountKey=(name,currency)=>JSON.stringify([accountName(name),currency]);
+export const canonicalAccountName=name=>accountName(name)==='莫奈卡'?'莫奈卡':name;
+export function normalizeAccountRecord(record){
+ const name=canonicalAccountName(record.account);
+ return record.account!==name?{...record,account:name}:record;
+}
+export function normalizeAccountAliases(ledger){
+ const records=ledger.records.map(normalizeAccountRecord),snapshotList=ledger.snapshots;
+ const snapshots=snapshotList?.map(s=>{
+  const balances=s.balances.map(normalizeAccountRecord);
+  return balances.some((b,i)=>b!==s.balances[i])?{...s,balances}:s;
+ });
+ const recordsChanged=records.some((r,i)=>r!==ledger.records[i]),snapshotsChanged=snapshots?.some((s,i)=>s!==snapshotList[i]);
+ if(!recordsChanged&&!snapshotsChanged)return ledger;
+ return {...ledger,...(recordsChanged?{records}:{}),...(snapshotsChanged?{snapshots}:{})};
+}
 export const compareAccountRecord=(a,b)=>a.date.localeCompare(b.date)||(a.source?.row??1e9)-(b.source?.row??1e9)||(a.orderAt||a.updatedAt||'').localeCompare(b.orderAt||b.updatedAt||'')||a.id.localeCompare(b.id);
 export function validateRecord(r){
  if(!r || typeof r.id!=='string'||!r.id||typeof r.version!=='string')throw Error('记录缺少编号或版本');
@@ -67,11 +82,11 @@ export function newInvalidRelations(before,after){
  const prior=invalidRelations(before);return [...invalidRelations(after)].filter(key=>!prior.has(key)).map(key=>JSON.parse(key));
 }
 export function mergePending(remote,pending){
- validateLedger(remote); const records=new Map(remote.records.map(r=>[r.id,r])); const conflicts=[]; const applied=[];
+ validateLedger(remote); const normalized=normalizeAccountAliases(remote),records=new Map(normalized.records.map(r=>[r.id,r])); const conflicts=[]; const applied=[];
  for(const op of pending){validateRecord(op.record);const current=records.get(op.record.id);
   if(current?.version===op.record.version){applied.push(op.record.id);continue;}
   if((current?.version??null)!==op.baseVersion){conflicts.push({id:op.record.id,local:op.record,remote:current??null,baseVersion:op.baseVersion});continue;}
-  records.set(op.record.id,op.record);applied.push(op.record.id);
+  records.set(op.record.id,normalizeAccountRecord(op.record));applied.push(op.record.id);
  }
  const next=[...records.values()];
  if(!conflicts.length&&applied.length){
@@ -82,11 +97,11 @@ export function mergePending(remote,pending){
    return {ledger:remote,applied:[],conflicts:pending.map(op=>({id:op.record.id,local:op.record,remote:byId.get(op.record.id)??null,baseVersion:op.baseVersion,reason})),relationshipConflicts:broken};
   }
  }
- return {ledger:{...remote,records:next},conflicts,applied};
+ return {ledger:{...normalized,records:next},conflicts,applied};
 }
-export function visibleRecords(ledger,pending){const m=new Map(ledger.records.map(r=>[r.id,r]));for(const p of pending)m.set(p.record.id,p.record);return [...m.values()].filter(r=>!r.deleted);}
+export function visibleRecords(ledger,pending){const m=new Map(ledger.records.map(r=>[r.id,r]));for(const p of pending)m.set(p.record.id,p.record);return [...m.values()].filter(r=>!r.deleted).map(normalizeAccountRecord);}
 export function queueRecord(state,record,old){
- record={...record,orderAt:old?.orderAt||old?.updatedAt||record.orderAt||record.updatedAt};
+ record=normalizeAccountRecord({...record,orderAt:old?.orderAt||old?.updatedAt||record.orderAt||record.updatedAt});
  const first=state.pending.find(p=>p.record.id===record.id);
  if(first&&first.record.version!==old?.version)throw Error('这笔记录已在另一个窗口修改，请重新打开后编辑。');
  const baseVersion=first?first.baseVersion:old?.version??null;
@@ -139,9 +154,9 @@ export function currencyBalances(balances){
 }
 export function csv(records){
  const safe=v=>{let s=String(v??'');if(/^[=+@\t\r]/.test(s)||(/^\-/.test(s)&&Number.isNaN(Number(s))))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
- const rows=[['日期','类型','类1','类2 / 备注','账户','币种','原始金额（支出正、入账负）','来源文件','来源月份','来源行','标签','投资资产','投资动作','卖出后估值'],...records.filter(r=>!r.deleted).map(r=>[r.date,kindLabel(r.kind),r.category,r.description,r.account,r.currency,r.amount,r.source?.file,r.source?.sheet,r.source?.row,(r.tags||[]).join('，'),r.investment?.asset,r.investment?.action,r.investment?.remainingValue])];
+ const rows=[['日期','类型','类1','类2 / 备注','账户','币种','原始金额（支出正、入账负）','来源文件','来源月份','来源行','标签','投资资产','投资动作','卖出后估值'],...records.filter(r=>!r.deleted).map(r=>[r.date,kindLabel(r.kind),r.category,r.description,normalizeAccountRecord(r).account,r.currency,r.amount,r.source?.file,r.source?.sheet,r.source?.row,(r.tags||[]).join('，'),r.investment?.asset,r.investment?.action,r.investment?.remainingValue])];
  return '\ufeff'+rows.map(r=>r.map(safe).join(',')).join('\r\n');
 }
 
 // Validate the entire batch before returning a new state; preserve original sync bases.
-export function queueRecordBatch(state,changes){const current=new Map(state.ledger.records.map(r=>[r.id,r])),pending=new Map(state.pending.map(p=>[p.record.id,p]));for(const p of pending.values())current.set(p.record.id,p.record);for(const {record,old} of changes){if(current.get(old.id)?.version!==old.version)throw Error('选中的流水已发生变化，请重新选择后再试。');validateLedger({schema:1,records:[record]});}for(const {record,old}of changes)pending.set(record.id,{baseVersion:pending.has(record.id)?pending.get(record.id).baseVersion:old.version,record:{...record,orderAt:old.orderAt||old.updatedAt}});const next={...state,pending:[...pending.values()]};if(newInvalidRelations(visibleRecords(state.ledger,state.pending),visibleRecords(next.ledger,next.pending)).length)throw Error('批量修改会使退款或购汇关联失效，请先调整关联。');return next;}
+export function queueRecordBatch(state,changes){const current=new Map(state.ledger.records.map(r=>[r.id,r])),pending=new Map(state.pending.map(p=>[p.record.id,p]));for(const p of pending.values())current.set(p.record.id,p.record);for(const {record,old} of changes){if(current.get(old.id)?.version!==old.version)throw Error('选中的流水已发生变化，请重新选择后再试。');validateLedger({schema:1,records:[record]});}for(const {record,old}of changes)pending.set(record.id,{baseVersion:pending.has(record.id)?pending.get(record.id).baseVersion:old.version,record:normalizeAccountRecord({...record,orderAt:old.orderAt||old.updatedAt})});const next={...state,pending:[...pending.values()]};if(newInvalidRelations(visibleRecords(state.ledger,state.pending),visibleRecords(next.ledger,next.pending)).length)throw Error('批量修改会使退款或购汇关联失效，请先调整关联。');return next;}
