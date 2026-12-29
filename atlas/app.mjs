@@ -1,5 +1,5 @@
-import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=6';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=7';
+import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=8';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=8';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -22,8 +22,8 @@ function update(s){
  const p=s.f.stops[s.index];
  if(!p)return;
  const leg=currentLeg(s);
- const label=leg?leg.from.name+' → '+p.name:s.showAll?'全部足迹':p.name;
- const meta=leg?[transportName(leg.mode),when(p)].filter(Boolean).join(' · '):s.showAll?(shown.length-Number(!!shown[0]?.carry))+' 条记录':when(p);
+ const label=leg?(p.legLabel||leg.from.name+' → '+p.name):s.showAll?'全部足迹':p.name;
+ const meta=leg?[p.localHop?'':transportName(leg.mode),p.localHop?p.date:when(p)].filter(Boolean).join(' · '):s.showAll?(shown.length-Number(!!shown[0]?.carry))+' 条记录':when(p);
  $('current').querySelector('b').textContent=label;
  $('current').querySelector('small').textContent=meta;
  $('current').setAttribute('aria-label',label+'，'+meta+'，点击查看记录');
@@ -75,7 +75,7 @@ function render(){
  $('storage').classList.toggle('warn',!!data.warning);
  range.max=Math.max(0,shown.length-1);
  range.disabled=shown.length<=1;
- showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,n=>{if(lighting)displayCount(n,'座城市');},lighting&&!!latest);
+ showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,n=>{if(lighting)displayCount(n,'座城市');},lighting&&!!latest,!trip.value);
 }
 async function refresh(uid,first=false){
  loading=true;
@@ -298,7 +298,7 @@ function library(){
  const search=()=>{
   const q=$('query').value.toLowerCase().trim();
   $('results').innerHTML=shown.map((v,i)=>
-   [v.name,v.tripTitle,v.country,v.title].some(t=>t?.toLowerCase().includes(q))?
+   [v.name,v.overviewName,v.tripTitle,v.country,v.title].some(t=>t?.toLowerCase().includes(q))?
    '<button class="row" data-visit="'+i+'"><span>'+esc(v.name)+'</span><small>'+esc(when(v))+'</small></button>':'').reverse().join('')||'<p>没有匹配的记录</p>';
  };
  $('query').oninput=search;
@@ -336,6 +336,10 @@ $('detailBody').onclick=async e=>{
  if(d.locate){
   await dismiss();
   if(!shown.includes(v)){year.value='';trip.value='';render();}
+  if(!trip.value&&v.tripId&&v.overviewName){
+   trip.value=v.tripId;
+   render();
+  }
   seek(shown.indexOf(v));
  }else edit(v,!!d.again);
 };
@@ -348,6 +352,7 @@ $('storage').onclick=()=>panel('足迹数据',
 $('about').onclick=()=>panel('关于足迹',
  '<p>拖动旋转，双指或滚轮缩放。点标记查看这个地方的历次记录。地球按钮可恢复全览。</p>'+
  '<p>全屏后用系统返回手势、返回键或 Esc 退出。右侧按钮或空格键可播放和暂停。</p>'+
+ '<p>「全部行程」按城市或区域回放，市内接驳会加快。选中单趟行程，可以逐站看原名和交通方式。编辑站点时可在「行程与交通」里设置总览地名。</p>'+
  '<p>「点亮」只切换地图图层。到访国家铺底色，城市亮青色，往年足迹淡蓝。部分地区按当地行政区显示，缺少边界时保留地点标记。点标记可查看记录。</p>'+
  '<p>圆点代表地点，三角代表山峰，菱形代表中转。下车或下飞机换乘也会点亮。只经过、没下车的站选「途经」，不点亮。虚线表示路线未经确认。连线只示意方向，不代表实际轨迹。</p>'+
  '<p>地图采用 Natural Earth，东亚、东南亚、西欧及北美局部采用 NASA Blue Marble 2004 年地形图。地图仅供回忆，无法精确定位到街道。</p>'+
@@ -367,7 +372,7 @@ function edit(v={},again=false){
  const titles=unique(data.visits.filter(v=>v.manual&&v.tripTitle).map(v=>v.tripTitle));
  $('known').replaceChildren(...names.map(name=>new Option(name,name)));
  $('trips').replaceChildren(...titles.map(t=>new Option(t,t)));
- for(const key of ['name','lat','lon','country','kind'])if(v[key]!=null)fields[key].value=v[key];
+ for(const key of ['name','lat','lon','country','kind','overviewName'])if(v[key]!=null)fields[key].value=v[key];
  if(editUid){
   for(const key of ['date','evidence','tripTitle','transportFromPrevious'])fields[key].value=v[key]||'';
  }
@@ -375,7 +380,7 @@ function edit(v={},again=false){
  fields.tripTitle.parentElement.hidden=inRoute;
  $('more').querySelector('small').hidden=inRoute;
  fields.transportFromPrevious.parentElement.hidden=inRoute&&editingIndex===0;
- $('more').hidden=inRoute&&editingIndex===0;
+ $('more').querySelector('summary').textContent=inRoute&&editingIndex===0?'总览地名':'行程与交通';
  $('more').open=inRoute||!!v.tripTitle;
  form.querySelector('button[type=submit]').textContent=inRoute?'完成此站':'保存';
  if(inRoute){
@@ -394,7 +399,7 @@ fields.name.onchange=()=>{
  if(fields.lat.value||fields.lon.value)return;
  const matches=data.visits.filter(x=>x.name===fields.name.value);
  if(unique(matches.map(v=>v.id)).length===1){
-  for(const key of ['lat','lon','country','kind'])fields[key].value=matches[0][key];
+  for(const key of ['lat','lon','country','kind','overviewName'])fields[key].value=matches[0][key]??'';
  }
 };
 

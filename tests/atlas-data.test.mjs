@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {overviewStops} from '../atlas/overview.mjs';
 import assert from 'node:assert/strict';
 import {loadAtlas,saveVisit,removeVisit,saveRoute} from '../atlas/data.mjs';
 import {ANNUAL_TOKEN_KEY} from '../annual/credentials.mjs';
@@ -155,10 +156,11 @@ test('private editions are optional, read-only and bounded',async()=>{
 test('manual routes preserve order, dates and transport, even offline',async()=>{
  const api=fixture({connected:false});
  await loadAtlas();
- const draft={title:'Test trip',stops:[{...point,name:'Start',date:'2020'},{...point,name:'Middle',date:'',transportFromPrevious:'walk'},{...point,name:'End',date:'2020-05',transportFromPrevious:'emu'}]};
+ const draft={title:'Test trip',stops:[{...point,name:'Start',date:'2020'},{...point,name:'Middle',overviewName:'Area',date:'',transportFromPrevious:'walk'},{...point,name:'End',date:'2020-05',transportFromPrevious:'emu'}]};
  const id=await saveRoute(draft);
  const {visits}=await loadAtlas();
  assert.deepEqual(visits.map(v=>v.name),['Start','Middle','End']);
+ assert.equal(visits[1].overviewName,'Area');
  assert.deepEqual(visits.map(v=>v.transportFromPrevious),['','walk','emu']);
  await saveRoute({...draft,id},true);
  assert.equal((await loadAtlas()).visits.length,0);
@@ -179,4 +181,30 @@ test('a concurrent itinerary edit is preserved and an explicit restore only remo
  await saveRoute(draft,true);
  assert.deepEqual((await loadAtlas()).visits,visits);
  assert.ok(api.writes.every(k=>k===route));
+});
+
+test('overview groups local hops and airport labels while retaining true visits',()=>{
+ const source=[
+  ['City','city',0,'',''],['Hill','city',.31,'Area','train'],
+  ['Museum','place',.33,'Area','walk'],['Junction站','transit',.19,'','train'],
+  ['City机场','transit',.15,'City','metro'],['Next','transit',5,'','plane']
+ ].map(([name,kind,lon,overviewName,transportFromPrevious],i)=>Object.freeze({
+  name,kind,lon,overviewName,transportFromPrevious,lat:32,tripId:'one',id:i,connectFromPrevious:i>0
+ }));
+ const groups=new Map();
+ overviewStops([{...source[0],name:'Previous'}],groups);
+ const view=overviewStops(source,groups);
+ assert.equal(view.length,source.length);
+ assert.equal(view[2].localHop,true);
+ assert.equal(view[2].legLabel,'Area');
+ assert.deepEqual(view[3].connection,[2,4]);
+ assert.deepEqual(view[4].connection,[2,4]);
+ assert.equal(view[3].legLabel,'Area → City');
+ assert.equal(view[4].legLabel,'Area → City');
+ assert.equal(view[4].lon,view[0].lon);
+ assert.equal(view[4].original.lon,.15);
+ assert.equal(view[5].legLabel,'City → Next');
+ assert.deepEqual(view.map(v=>v.original),source);
+ assert.equal(overviewStops([{...source[1],lon:10}],groups)[0].anchor.lon,10);
+ assert.equal(overviewStops([source[1],{...source[2],tripId:'two'}])[1].localHop,undefined);
 });

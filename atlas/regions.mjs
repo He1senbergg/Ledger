@@ -63,7 +63,7 @@ export function regions(stops,past){
    requestGlobeFrame();
   }
  };
- worker.postMessage({seq:token,points:points.map(({id,lat,lon,country})=>({id,lat,lon,country}))});
+ worker.postMessage({seq:token,points:points.map(v=>{const {id,lat,lon,country}=v.original||v;return {id,lat,lon,country};})});
  // A fixed camera can reuse the projected coastlines between arrivals.
  const outlines=new Map();
  let frame;

@@ -29,7 +29,7 @@ function manualVisit(v,uid){
  if(!name||!kinds.includes(kind))throw Error('请填写地名并选择地点类型。');
  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error('纬度范围为 ±90°，经度范围为 ±180°。');
  if(!dateValid(date))throw Error('请检查到访日期，可只填年份、年月或留空。');
- return {uid,name,lat,lon,date,kind,country:text(v.country),title:text(v.title),evidence:text(v.evidence,1000),
+ return {uid,name,lat,lon,date,kind,overviewName:text(v.overviewName,32),country:text(v.country),title:text(v.title),evidence:text(v.evidence,1000),
   tripId,tripTitle:text(v.tripTitle),connectFromPrevious:!!tripId&&v.connectFromPrevious===true,
   transportFromPrevious:modes.includes(v.transportFromPrevious)?v.transportFromPrevious:''};
 }

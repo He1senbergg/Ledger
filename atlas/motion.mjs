@@ -59,7 +59,7 @@ export function plan(s,start){
    continue;
   }
   const long=d>26;
-  const ms=long?clamp(2550+d*10,3200,4350):clamp(920+Math.sqrt(d)*173,980,2030);
+  const ms=a[i].localHop&&shots[i-1]===target?370:long?clamp(2550+d*10,3200,4350):clamp(920+Math.sqrt(d)*173,980,2030);
   phases.push({kind:'fly',i,from:i-1,ms,long,drift:Math.min(.62,2/d),target:{...target,travelZoom:shots[i-1]===target?target.zoom:clamp(64/d,1.3,120)}});
  }
  const i=a.length-1;

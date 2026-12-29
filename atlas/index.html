@@ -98,6 +98,8 @@
     <option value="ferry">轮船</option><option value="metro">地铁</option><option value="shinkansen">新干线</option>
    </select></label>
    <small>只连接同一行程中有日期的相邻两站。</small>
+   <label>总览地名<input name="overviewName" maxlength="32" placeholder="选填，如机场所在的城市"></label>
+   <small>附近同名站点在总览里共用一个标签。机场可填已到访的城市名，让航线落在同一个城市点。单趟行程保留原名和坐标。</small>
   </details>
   <small id="saveMode"></small>
   <div id="formError" role="alert"></div>
@@ -109,6 +111,6 @@
 <script src="../annual/terrain-hires/index.js?v=bmng200407-v1"></script>
 <script src="terrain/index.js?v=1"></script>
 <script src="../annual/globe.js?v=atlas-5"></script>
-<script type="module" src="app.mjs?v=7"></script>
+<script type="module" src="app.mjs?v=8"></script>
 </body>
 </html>

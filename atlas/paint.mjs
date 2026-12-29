@@ -1,7 +1,7 @@
 /* global globePoint, globeCameraMix, globeAngle */
 import {drawVehicle} from './vehicles.mjs?v=6';
 
-import {regions} from './regions.mjs?v=6';
+import {regions} from './regions.mjs?v=8';
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));
@@ -44,13 +44,16 @@ function label(ctx,name,x,y,focus,boxes,s){
 }
 export function createPainter(stops,past){
  const vectors=stops.map(globePoint),paths=[];
+ const routeKeys=stops.map((v,i)=>i&&JSON.stringify([v.id,stops[i-1].id].sort()));
  const history=new Map(past?.map(v=>[v.id,{point:globePoint(v),visit:v}]));
  const layer=stops.length?regions(stops,past):null;
  function paint(s,c,project,R){
   const lighting=s.client.lit&&layer;
   const end=s.showAll?stops.length-1:s.index;
   const arrived=end-(s.flightPoint||s.player&&['focus','relocate'].includes(s.cameraPhase)?1:0);
-  const seen=new Set(),boxes=[],marks=[];
+  const seen=new Set(),boxes=[],marks=[],labels=new Set();
+  const summary=s.client.summary;
+  const activeTrip=!s.showAll&&stops[end]?.tripId;
   if(lighting)lighting(s,c,project,R,arrived);
   s.markers=[];
   s.pastMarkers=[];
@@ -77,26 +80,37 @@ export function createPainter(stops,past){
   }
 
   let vehicle,local;
+  const routes=new Set();
   for(let i=1;i<=end;i++){
    const b=stops[i],a=stops[i-1];
    if(a.id===b.id||!b.connectFromPrevious||a.tripId!==b.tripId)continue;
    const live=i===end&&!s.showAll;
    if(live&&i>arrived&&!s.flightPoint)continue;
+   const quiet=summary&&(b.localHop||(!s.showAll&&b.tripId!==activeTrip));
+   if(quiet&&!live){
+    const key=routeKeys[i];
+    if(routes.has(key))continue;
+    routes.add(key);
+   }
    const points=paths[i]??=track(vectors[i-1],vectors[i]);
    const head=live&&s.flightPoint?{progress:s.routeProgress,p:project(s.flightPoint)}:null;
    path(c,project,points,head);
    c.setLineDash(b.confirmed&&b.transportFromPrevious!=='unknown'?[]:[4,5]);
-   if(live){
+   if(live&&!b.localHop){
     c.strokeStyle='#00ddff40';c.lineWidth=10;c.stroke();
     c.strokeStyle='#00e8ff99';c.lineWidth=5;c.stroke();
    }
-   if(!live&&lighting){
+   if(!live&&lighting&&!quiet){
     c.strokeStyle='#03234191';c.lineWidth=3;c.stroke();
    }
-   c.strokeStyle=live?'#ecffff':lighting?'#8beeffd9':s.showAll?'#5cf5ffe0':'#58ebff91';
-   c.lineWidth=live?2.3:1.55;c.stroke();
+   c.strokeStyle=quiet?(live?'#d3fffe':'#8beeff72'):live?'#ecffff':lighting?'#8beeffd9':s.showAll?'#5cf5ffe0':'#58ebff91';
+   c.lineWidth=live?2.3:quiet?1.1:1.55;c.stroke();
    if(head&&head.p[2]>0){
     const [x,y]=head.p;
+    if(b.localHop){
+     c.beginPath();c.arc(x,y,3.5,0,Math.PI*2);c.fillStyle='#ffdf93';c.fill();
+     continue;
+    }
     const at=t=>project(globeCameraMix(vectors[i-1],vectors[i],t));
     const u=at(Math.max(0,head.progress-.002)),v=at(Math.min(1,head.progress+.002));
     const from=project(vectors[i-1]),to=project(vectors[i]);
@@ -108,7 +122,11 @@ export function createPainter(stops,past){
     // A short hop still needs its destination label when zoomed in.
     const nearby=globeAngle(vectors[i-1],vectors[i])<Math.PI/180&&
      [from,to].every(([x,y])=>x>=0&&x<=s.width&&y>=45&&y<=s.height-45);
-    if((length<115||nearby)&&from[2]>0&&to[2]>0)local={from,to,a,b};
+    if(b.connection){
+     const [l,r]=b.connection,u=project(vectors[l]),v=project(vectors[r]);
+     if([u,v].every(([x,y,z])=>z>0&&x>=0&&x<=s.width&&y>=45&&y<=s.height-45))
+      local={from:u,to:v,a:stops[l],b:stops[r]};
+    }else if((length<115||nearby)&&from[2]>0&&to[2]>0)local={from,to,a,b};
    }
   }
   c.setLineDash([]);
@@ -117,6 +135,11 @@ export function createPainter(stops,past){
    if(s.markers.some(q=>Math.abs(q.x-m.x)<9&&Math.abs(q.y-m.y)<9))continue;
    s.markers.push(m);
    const {x,y,index}=m,focus=index===arrived&&!s.showAll;
+   const point=stops[index],anchor=point.anchor;
+   if(point.interchange||anchor&&(anchor.lat!==point.lat||anchor.lon!==point.lon)){
+    c.beginPath();c.arc(x,y,1.9,0,Math.PI*2);c.fillStyle='#c7f8ffd9';c.fill();
+    continue;
+   }
    if(lighting){
     c.beginPath();c.arc(x,y,focus?4:2.6,0,Math.PI*2);
     c.fillStyle='#f3ffff';c.fill();
@@ -125,10 +148,21 @@ export function createPainter(stops,past){
   }
   // Keep the names on opposite sides of a short hop. Reserve both
   // endpoints throughout the leg so labels never chase the vehicle.
+  function labelOnce(v,x,y,focus){
+   if(v.interchange||labels.has(v.anchor||v))return;
+   const anchor=v.anchor;
+   if(anchor&&anchor.id!==v.id){
+    const [ax,ay,z]=project(globePoint(anchor));
+    if(z>0&&ax>0&&ax<s.width&&ay>0&&ay<s.height){x=ax;y=ay;}
+   }
+   labels.add(anchor||v);
+   label(c,v.name,x,y,focus,boxes,s);
+  }
   if(local){
    const {from,to,a,b}=local;
    const side=from[1]<=to[1]?-1:1;
    for(const [[x,y],v,sign] of [[from,a,side],[to,b,-side]]){
+    labels.add(v.anchor||v);
     c.font='600 13px system-ui,sans-serif';
     const w=c.measureText(v.name).width;
     const px=Math.max(5,Math.min(s.width-w-5,x-w/2)),py=y+sign*33+5;
@@ -140,11 +174,11 @@ export function createPainter(stops,past){
   }
   for(const {x,y,index} of s.markers){
    if(local&&(stops[index].id===local.a.id||stops[index].id===local.b.id))continue;
-   label(c,stops[index].name,x,y,index===arrived&&!s.showAll,boxes,s);
+   labelOnce(stops[index],x,y,index===arrived&&!s.showAll);
   }
   if(lighting&&s.zoom>3)for(const {x,y,visit} of s.pastMarkers){
    c.globalAlpha=.73;
-   label(c,visit.name,x,y,false,boxes,s);
+   labelOnce(visit,x,y,false);
    c.globalAlpha=1;
   }
   if(vehicle)drawVehicle(c,...vehicle);
