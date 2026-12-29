@@ -1,6 +1,6 @@
 // Resolve coordinates locally. Fetch the same three layers for every itinerary.
 async function read(name){
- const response=await fetch('./'+name+'.bin?v='+(name==='places-us'?4:7),{cache:'force-cache'});
+ const response=await fetch('./'+name+'.bin?v='+(name==='places-us'?4:8),{cache:'force-cache'});
  if(!response.ok)throw Error(name);
  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
 }
@@ -44,11 +44,12 @@ function locate(v,world,areas){
  }
  if(!iso||iso==='KAI'||iso==='KAP')return {};
  let city=null,name=null,code=null;
- best=300;
+ // A missing district on land must not light the opposite shore of the estuary.
+ best=iso==='CHN'?0:300;
  for(const [i,row] of (areas[iso]||[]).entries()){
   if(x<row[1]-best||x>row[3]+best||y<row[2]-best||y>row[4]+best)continue;
   const g=row.slice(1),d=distance(g,x,y,best);
-  if(d<best){
+  if(d===0||d<best){
    city=g;name=row[0];code=iso+i;best=d;
    if(!d)break;
   }

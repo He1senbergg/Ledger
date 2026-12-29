@@ -226,6 +226,48 @@ async function run(browser,width,height){
   await p.waitForFunction(()=>footprintState.lighting?.cities.size===1);
  }finally{resume()}
  await p.waitForFunction(()=>footprintState.lighting?.ready);
+ async function visitOnly(points){
+  await p.evaluate(coords=>{
+   const visits=coords.map(([lon,lat],i)=>({uid:'local:sample'+i,name:'Sample '+i,kind:'city',
+    country:'中国',date:'2025-01-0'+(i+1),lon,lat}));
+   localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits}));
+  },points);
+  await p.reload();
+  await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
+  return p.evaluate(()=>footprintState.lighting.cities.size);
+ }
+ assert.equal(await visitOnly([[121.4737,31.23],[121.5654,25.033],[119.566,23.565],[119.949,26.16]]),4);
+ assert.equal(await visitOnly([[113.53056,22.09985]]),1);
+ const detail=await p.evaluate(()=>{
+  const s=footprintState,layer=document.createElement('canvas');
+  layer.width=390;layer.height=844;
+  const c=layer.getContext('2d',{willReadFrequently:true});
+  const project=(lon,lat,R)=>v=>{
+   const L=rad(lon),B=rad(lat),[x,y,z]=v,h=x*Math.cos(L)+z*Math.sin(L);
+   return [195+R*(z*Math.cos(L)-x*Math.sin(L)),419-R*(y*Math.cos(B)-h*Math.sin(B)),h*Math.cos(B)+y*Math.sin(B)];
+  };
+  const view={...s,width:390,height:844,lat:22.17,lon:113.55,zoom:125};
+  const R=390*.414*view.zoom,proj=project(view.lon,view.lat,R);
+  // The place label covers the Hengqin probe at this zoom.
+  c.fillText=c.strokeText=()=>{};
+  s.client.paint(view,c,proj,R);
+  function green(lon,lat){
+   const [x,y]=proj(v3(lat,lon));
+   return c.getImageData(x,y,1,1).data[1];
+  }
+  const colors=[green(113.53,22.135),green(113.5439,22.1987)];
+  const labels=[];
+  c.fillText=text=>labels.push(text);
+  for(const zoom of [8,12,20]){
+   const radius=390*.414*zoom;
+   drawGeography({...view,lat:34,lon:75,zoom},c,project(75,34,radius),radius);
+  }
+  return {colors,labels};
+ });
+ assert.ok(detail.colors[0]>150&&detail.colors[1]<120);
+ for(const name of ['克什米尔','印巴停火线','（巴基斯坦实际控制区）','（印度实际控制区）']){
+  assert.equal(detail.labels.filter(t=>t===name).length,3);
+ }
  assert.deepEqual(errors,[]);
  await ctx.close();
  console.log(width,height,'Atlas browser PASS');

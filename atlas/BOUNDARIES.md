@@ -8,8 +8,10 @@
 
 ## 数据来源和许可
 
-- 中国轮廓、省界、南海诸岛及南海和东海的断续线取自 [China-GeoData](https://github.com/Supeset/China-GeoData/tree/5822c4c0a0bdfd73327f9454976c8661bfd6ad9f)（© 2025 圈集，[MIT 许可](../annual/china-geodata-license.txt)）。按省合并 china_province_city_full.geojson 中的行政区，保留港澳轮廓，补齐佳木斯市东段。提取 china_province_full.geojson 中十条带状符号的中心线并补充岛礁线。礁滩以线表示，未将断续线内海域作为陆地填色。
-- 其余国家及补充岛屿采用公共领域 [Natural Earth 1:10m](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) 的 admin_0_countries_chn 和 admin_0_disputed_areas。补充钓鱼岛及附属岛屿、台澎金马及南海部分岛屿轮廓。底图来源见 [TERRAIN-SOURCES](../annual/TERRAIN-SOURCES.md)。
+- 中国轮廓、省界、港澳轮廓及南海岛礁采用 [GMT 中文社区 CN-border](https://github.com/gmt-china/china-geospatial-data/tree/0214b4239c266f93e3a1273d7f2fad9a858012a5) 的 CN-border-La.gmt，南海断续线与东海有关线段取自 ten-dash-line.gmt。刘珠妹整理。引自全国地理信息资源目录服务系统 www.webmap.cn。[来源说明](https://docs.gmt-china.org/latest/dataset/CN-border/)标注仅供科研用途。礁滩以线表示，未将断续线内海域作为陆地填色。
+- 台湾地区的 22 个县市采用[县市界线](https://data.gov.tw/dataset/7442)的[经纬度转换版](https://geo.maderaojen.me/datasets/tw-counties/releases/v1/2026-08-07.1/data.geojson)。內政部國土測繪中心 2025 直轄市、縣（市）界線（1140318）。此開放資料依[政府資料開放授權條款第1版](https://data.gov.tw/license)進行公眾釋出。地名转为简体，县市按共边重新构面，沿国别层海岸裁切，保留台北市、嘉义市等独立市界。
+- 珠海市、佳木斯市和东沙岛补充轮廓取自 [China-GeoData](https://github.com/Supeset/China-GeoData/tree/5822c4c0a0bdfd73327f9454976c8661bfd6ad9f)（© 2025 圈集，[MIT 许可](../annual/china-geodata-license.txt)）。珠海按广东省范围裁切。中国城市匹配要求坐标落在行政区内，未覆盖的点保留国家底色。
+- 其余国家及补充岛屿采用公共领域 [Natural Earth 1:10m](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) 的 admin_0_countries、admin_0_countries_chn 和 admin_0_disputed_areas。中国周边接边以外采用通用分区，科索沃、索马里兰和北塞浦路斯可分别点亮。补充钓鱼岛及附属岛屿、台澎金马及南海部分岛屿轮廓。底图来源见 [TERRAIN-SOURCES](../annual/TERRAIN-SOURCES.md)。
 - 中国地级区域来自 [Revolutionary GIS 的 1∶400 万地州界数据](https://github.com/justinelliotmeyers/-1_400-)。原始数据由国家基础地理信息系统提供，[开放数据说明](https://revolutionarygis.wordpress.com/2017/04/11/china-shapefile-data/)。由北京 1954 兰伯特投影转为经纬度。港澳改用同一套省区面，邻接地市沿国界和港澳轮廓裁切。
 - 美国采用 [U.S. Census Bureau 2024 Cartographic Boundary Files, Places, 1:500,000](https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_place_500k.zip)，包含建制市和普查指定地区。
 - 英格兰、苏格兰和威尔士采用 [UK-GeoJSON 地方行政区](https://github.com/martinjc/UK-GeoJSON)，伦敦各区合并。Contains Ordnance Survey, Office of National Statistics, National Records Scotland and LPS Intellectual Property data © Crown copyright and database right [2016]. [Open Government Licence v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) and OS OpenData Licence.

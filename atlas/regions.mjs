@@ -1,6 +1,6 @@
 /* global v3, drawOffshore, requestGlobeFrame, footprintState */
 // Load public boundaries while the ledger connection is being established.
-const worker=new Worker(new URL('./boundary-worker.mjs?v=7',import.meta.url),{type:'module'});
+const worker=new Worker(new URL('./boundary-worker.mjs?v=10',import.meta.url),{type:'module'});
 let seq=0;
 const vectors=new Map();
 

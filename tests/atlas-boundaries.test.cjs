@@ -96,7 +96,8 @@ test('the unlit base contains ten maritime segments, islands and unfilled banks'
  const covers=(key,x,y)=>layer(key).some(([[w,s,e,n]])=>x>=w&&x<=e&&y>=s&&y<=n);
  assert.ok(covers('REEF',112.28,3.97));
  assert.ok(covers('REEF',116.82,20.7));
- assert.ok(covers('REEF',113.23,6.31));
+ assert.ok(covers('REEF',113.232,6.321));
+ assert.ok(covers('ISLAND',113.23,6.328));
  assert.ok(covers('ISLAND',124.567,25.896));
 });
 

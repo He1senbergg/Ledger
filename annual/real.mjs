@@ -156,7 +156,7 @@ let mapScripts;
 function mountPreview(){
  const root=$('mapPreview');
  if(!root)return;
- mapScripts??=Promise.all(['land.js?v=borders-1','terrain-hires/index.js?v=bmng200407-v1','globe.js?v=borders-1','flat.js?v=annual-perf-1'].map(src=>new Promise((resolve,reject)=>{
+ mapScripts??=Promise.all(['land.js?v=borders-2','terrain-hires/index.js?v=bmng200407-v1','globe.js?v=borders-2','flat.js?v=annual-perf-1'].map(src=>new Promise((resolve,reject)=>{
   const script=document.createElement('script');
   script.async=false;script.src=src;script.onload=resolve;script.onerror=reject;document.head.append(script);
  })));
