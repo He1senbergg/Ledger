@@ -40,7 +40,9 @@ async function run(browser,width,height){
  if(width<800)await p.touchscreen.tap(hit.x,hit.y);else await p.mouse.click(hit.x,hit.y);
  await p.locator('[data-again]').waitFor();assert.equal(await p.locator('.entry').count(),2);await click('#close');
  await click('#lights');
- assert.equal(await p.locator('#yearFilter').inputValue(),'2026');
+ assert.equal(await p.locator('#yearFilter').inputValue(),'');
+ assert.equal(await p.evaluate(()=>footprintState.f.stops.length),5);
+ await p.selectOption('#yearFilter','2026');
  assert.equal(await p.locator('#lights').getAttribute('aria-pressed'),'true');
  await p.waitForFunction(()=>footprintState.lighting?.ready);
  const lights=await p.evaluate(()=>{
@@ -56,6 +58,13 @@ async function run(browser,width,height){
  for(const selector of ['#camera','#dock','main>header','footer','.summary'])assert.equal(await p.locator(selector).isVisible(),false);
  const screen=await p.locator('#globeCanvas').boundingBox();
  assert.equal(screen.height,height);
+ assert.equal(screen.width,width);
+ if(touch)assert.equal(await p.evaluate(()=>!!document.fullscreenElement),false);
+ await click('#screenPlay');
+ assert.equal(await p.evaluate(()=>footprintState.play),true);
+ await click('#screenPlay');
+ assert.equal(await p.evaluate(()=>footprintState.play),false);
+
  if(touch)await p.touchscreen.tap(22,28);else await p.mouse.click(22,28);
  assert.equal(await p.locator('#camera').isVisible(),false,'tap leaves playback immersive');
  await p.goBack();
@@ -85,8 +94,25 @@ async function run(browser,width,height){
  });
  assert.deepEqual(sequence,[['fly','fly','fly','fly'],1]);
  await click('#globePlay');await p.waitForFunction(()=>footprintState.index===1,null,{timeout:30000});
+ await click('#lights');assert.equal(await p.evaluate(()=>footprintState.play),true);
  await click('#globePlay');assert.equal(await p.evaluate(()=>footprintState.play),false);
+ const camera=()=>p.evaluate(()=>{const {lat,lon,index,zoom,play,routeProgress}=footprintState;return [lat,lon,index,zoom,play,routeProgress]});
+ const paused=await camera();
+ await click('#lights');assert.deepEqual(await camera(),paused);
+ await click('#lights');assert.deepEqual(await camera(),paused);
+ await click('#lights');
  await click('#world');assert.equal(await p.evaluate(()=>footprintState.showAll),true);
+ await click('#library');await fill('#query','Demo B');await click('[data-visit]');
+ await click('#panelBack');await p.locator('#query').waitFor();
+ assert.equal(await p.locator('#query').inputValue(),'Demo B');
+ await click('[data-visit]');await p.goBack();await p.locator('#query').waitFor();
+ await click('[data-routes]');await click('[data-route]:not([data-route=""])');await click('[data-stop]');
+ await click('#mapPick');await p.goBack();await p.locator('#editor').waitFor();
+ await p.goBack();await p.locator('[data-save-route]').waitFor();
+ await p.goBack();await p.locator('[data-route]').first().waitFor();
+ await p.goBack();await p.locator('#query').waitFor();
+ await p.goBack();await p.locator('#detail').waitFor({state:'hidden'});
+ assert.equal(new URL(p.url()).pathname,'/atlas/');
  await click('#library');await fill('#query','Demo B');await click('[data-visit]');await click('[data-locate]');assert.equal(await p.evaluate(()=>footprintState.index),1);
  await click('#world');
  if(width<800){

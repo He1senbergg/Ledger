@@ -80,7 +80,7 @@ function hiresTile(key){
  const chunk=TERRAIN_HIRES_INDEX[key];if(!chunk)return null;
  if(!TERRAIN_HIRES[key]&&!hiChunks.has(chunk)){
   const script=document.createElement('script');hiChunks.set(chunk,'pending');
-  script.src=new URL('terrain-hires/'+chunk+'.js?v=bmng200407-v1',terrainAssetBase);
+  script.src=new URL((chunk.startsWith('r')?'../atlas/terrain/':'terrain-hires/')+chunk+'.js?v=bmng200407-v1',terrainAssetBase);
   const broken=()=>{hiChunks.set(chunk,'error');script.remove();terrainIssue();terrainChanged();};
   const timer=setTimeout(broken,TERRAIN_WAIT_MS);
   script.onload=()=>{clearTimeout(timer);hiChunks.set(chunk,'ready');script.remove();terrainChanged();};
@@ -90,7 +90,7 @@ function hiresTile(key){
  return mapTile(hiresTiles,TERRAIN_HIRES,key);
 }
 function hiresKeys(s,R,W,H,rect){
- if(rect||s.zoom<20||typeof TERRAIN_HIRES_INDEX==='undefined')return [];
+ if(rect||s.zoom<(footprintState?.client?14:20)||typeof TERRAIN_HIRES_INDEX==='undefined')return [];
  const radius=deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,.99)))+.25;
  const lat=clamp(s.lat,-89.9,89.9),lon=((s.lon+540)%360+360)%360-180;
  const span=Math.min(180,radius/Math.max(.05,Math.cos(rad(Math.min(89.9,Math.abs(lat)+radius)))));
@@ -99,7 +99,7 @@ function hiresKeys(s,R,W,H,rect){
  }
  return [...new Set(cells.sort((a,b)=>a.d-b.d).map(c=>c.key))].slice(0,16);
 }
-function hiresAmount(s,R,W,H,rect){return rect?0:clamp((s.zoom-24)/12,0,1)}
+function hiresAmount(s,R,W,H,rect){return rect?0:s.client?clamp((s.zoom-15)/9,0,1):clamp((s.zoom-24)/12,0,1)}
 
 function tilePixels(tile,gray=false){
  if(!tile||typeof tile==='number')return tile;
@@ -323,7 +323,7 @@ function drawEarth(s,R,cx,cy,rect=null,direct=false){
  const a=earthSurface,{canvas:c}=a,W=s.width,H=s.height,dpr=Math.min(2,window.devicePixelRatio||1);
  // Bound the moving terrain raster independently of the full-resolution
  // route layer. Keep a single size for a whole playback to avoid GPU churn.
- const atlas=!!s.client,moving=atlas&&(s.play||s.anim),limit=a.g?(moving?1200:1800):(moving?360:680);
+ const atlas=!!s.client,moving=atlas&&(s.play||s.anim),limit=a.g?(atlas?2048:1800):(moving?460:680);
  const hiMix=hiresAmount(s,R,W,H,rect),sourceScale=rect?1:clamp(1.8*5215*(hiMix>0?8:1)/R/Math.max(.5,Math.cos(rad(s.lat))),.65,1);
  const scale=Math.min(a.g?dpr:sourceScale,limit/Math.max(W,H)),w=Math.max(1,Math.round(W*scale)),h=Math.max(1,Math.round(H*scale));
  if(c.width!==w)c.width=w;if(c.height!==h)c.height=h;
@@ -427,7 +427,7 @@ function globeSetMode(s,mode){
  for(let v of document.querySelectorAll('[data-globe-mode]'))v.setAttribute('aria-pressed',String(v.dataset.globeMode===mode));
  el('globeHint').textContent=mode==='flat'?'全球一次展示 · 点击城市查看记录':'拖动旋转 · 点击城市 · 播放年度足迹';
 }
-const TRANSPORT_LABELS=Object.freeze({highspeed:'高铁',ferry:'轮船',plane:'飞机',metro:'地铁',shinkansen:'新干线',train:'火车',car:'汽车',walk:'步行'});
+const TRANSPORT_LABELS=Object.freeze({highspeed:'高铁',bus:'巴士',unknown:'交通待确认',ferry:'轮船',plane:'飞机',metro:'地铁',shinkansen:'新干线',train:'火车',car:'汽车',walk:'步行'});
 function transportName(mode){return Object.hasOwn(TRANSPORT_LABELS,mode)?TRANSPORT_LABELS[mode]:'';}
 function currentLeg(s){const p=s.player?.phases[s.player.step];return p?.kind==='fly'?{from:s.f.stops[p.from],to:s.f.stops[p.i],mode:s.f.stops[p.i].transportFromPrevious}:null;}
 function globeStatus(s,phase){

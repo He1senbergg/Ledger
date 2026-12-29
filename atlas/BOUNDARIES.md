@@ -5,7 +5,7 @@
 ## 数据来源和许可
 
 - 国家和地区来自 [Natural Earth 1:50m Admin 0 Countries](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/)，公共领域。底图来源见 [TERRAIN-SOURCES](../annual/TERRAIN-SOURCES.md)。
-- 中国地级区域来自 [Revolutionary GIS 的 1∶400 万地州界数据](https://github.com/justinelliotmeyers/-1_400-)。原始数据由国家基础地理信息系统提供，[开放数据说明](https://revolutionarygis.wordpress.com/2017/04/11/china-shapefile-data/)。由北京 1954 兰伯特投影转为经纬度。港澳采用 Natural Earth 区域轮廓。
+- 中国地级区域来自 [Revolutionary GIS 的 1∶400 万地州界数据](https://github.com/justinelliotmeyers/-1_400-)。原始数据由国家基础地理信息系统提供，[开放数据说明](https://revolutionarygis.wordpress.com/2017/04/11/china-shapefile-data/)。由北京 1954 兰伯特投影转为经纬度。港澳轮廓和珠江口沿岸采用 [Natural Earth 1:10m Admin 0 Countries](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/)，邻接地市已沿海岸裁切。
 - 美国采用 [U.S. Census Bureau 2024 Cartographic Boundary Files, Places, 1:500,000](https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_place_500k.zip)，包含建制市和普查指定地区。
 - 英格兰、苏格兰和威尔士采用 [UK-GeoJSON 地方行政区](https://github.com/martinjc/UK-GeoJSON)，伦敦各区合并。Contains Ordnance Survey, Office of National Statistics, National Records Scotland and LPS Intellectual Property data © Crown copyright and database right [2016]. [Open Government Licence v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) and OS OpenData Licence.
 
@@ -26,3 +26,10 @@
 三个文件均为 gzip 压缩的 UTF-8 JSON，包含简化后的独立图层。坐标单位为万分之一度。几何记录依次为西、南、东、北边界值和轮廓数组，每条轮廓以经纬度交替排列。国家文件 countries.bin 按三字母代码索引。districts.bin 按国家代码保存行政区列表，places-us.bin 保存美国地方列表。地方记录在几何记录之前另有名称字段。布城图层可通过 districts.bin 中的 MYS 列表第一项取得。
 
 浏览器在本地匹配坐标，无需向外部地图服务提交地点。
+
+## 高清地形补充
+
+东南亚和西欧的地形来自 [NASA Earth Observatory Blue Marble, July 2004](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/)。将带地形和海深的原始经纬栅格分割为 2.5° 图块，保留每度 240 个采样点与一像素边沿，调色后按区域加载。地貌和海岸为历史影像，不能用于导航。沿用[地球底图的资料和版权说明](../annual/TERRAIN-SOURCES.md)。
+
+- [B1](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/july/world.topo.bathy.200407.3x21600x21600.B1.jpg) 和 [C1](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/july/world.topo.bathy.200407.3x21600x21600.C1.jpg) 覆盖西欧部分地区。
+- [D1](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/july/world.topo.bathy.200407.3x21600x21600.D1.jpg) 和 [D2](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/july/world.topo.bathy.200407.3x21600x21600.D2.jpg) 覆盖东南亚部分地区。

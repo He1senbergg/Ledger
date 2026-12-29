@@ -179,7 +179,7 @@ main:has(#pick:not([hidden])) #camera{top:50%;bottom:auto;transform:translateY(-
 #filters{gap:7px}
 #filters label:nth-child(2){flex-shrink:2}
 main:has(#pick:not([hidden])) #fullscreen{display:none}
-main.immersive>:not(.globe-stage),main.immersive::after{display:none!important}
+main.immersive>:not(.globe-stage,#screenPlay),main.immersive::after{display:none!important}
 main.immersive .globe-stage{inset:0}
 main.immersive canvas:focus{outline:none}
 main.immersive canvas{cursor:none}
@@ -191,4 +191,16 @@ main.immersive canvas{cursor:none}
  .globe-stage{bottom:78px}
  #target{top:calc(50% - 42px)}
  #lights{min-height:32px;padding-block:4px}
+}
+
+#screenPlay{display:none;position:absolute;z-index:3;right:var(--edge);top:calc(50% - 23px);width:46px;height:46px;padding:0;border-radius:50%;background:#041626a6;color:#fff;border:1px solid #e6f5ff55}
+main.immersive #screenPlay{display:inline-flex}
+#screenPlay:focus:not(:focus-visible){outline:none}
+#panelBack svg{transform:none}
+#detailTitle{flex:1}
+
+@media(max-width:540px) and (orientation:portrait){
+ #current{display:grid;justify-content:stretch;gap:0;line-height:1.26;text-align:left}
+ #current b{font-size:15px}
+ #current small{max-width:100%;font-size:12px}
 }

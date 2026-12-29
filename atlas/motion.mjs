@@ -19,6 +19,11 @@ export function plan(s,start){
     const near=Math.min(i>group.start?distance(i,i-1):180,i<group.end?distance(i,i+1):180);
     frame.zoom=clamp(34/Math.max(near,1),4.5,23);
    }else frame.zoom=Math.min(120,frame.zoom*.89);
+   // Limit automatic close-ups to the raster resolution at this location.
+   const key=Math.floor((frame.lon+180)/2.5)+','+Math.floor((90-frame.lat)/2.5);
+   const native=typeof TERRAIN_HIRES_INDEX!=='undefined'&&TERRAIN_HIRES_INDEX[key];
+   const radius=Math.min(s.width*.414,s.height*.43);
+   frame.zoom=Math.min(frame.zoom,native?Math.max(46,19500/radius):19);
    for(let k=i;k<=j;k++)shots[k]=frame;
    i=j+1;
   }

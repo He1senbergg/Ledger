@@ -1,7 +1,7 @@
 /* global globePoint, globeCameraMix, globeAngle */
-import {drawVehicle} from './vehicles.mjs';
+import {drawVehicle} from './vehicles.mjs?v=4';
 
-import {regions} from './regions.mjs';
+import {regions} from './regions.mjs?v=4';
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));
@@ -60,7 +60,11 @@ export function createPainter(stops,past){
    seen.add(v.id);
    const p=project(vectors[i]),[x,y,z]=p;
    if(z<=0||x<0||x>s.width||y<0||y>s.height)continue;
-   marks.push({x,y,index:i});
+   if(lighting&&s.lighting.currentYear&&v.date.slice(0,4)<s.lighting.currentYear){
+    c.beginPath();c.arc(x,y,2.1,0,Math.PI*2);
+    c.fillStyle='#b9daefb0';c.fill();
+    s.pastMarkers.push({x,y,visit:v});
+   }else marks.push({x,y,index:i});
   }
   for(const [id,{point,visit}] of history){
    if(seen.has(id))continue;
@@ -71,7 +75,7 @@ export function createPainter(stops,past){
    s.pastMarkers.push({x,y,visit});
   }
 
-  let vehicle;
+  let vehicle,local;
   for(let i=1;i<=end;i++){
    const b=stops[i],a=stops[i-1];
    if(a.id===b.id||!b.connectFromPrevious||a.tripId!==b.tripId)continue;
@@ -91,8 +95,13 @@ export function createPainter(stops,past){
     const [x,y]=head.p;
     const at=t=>project(globeCameraMix(vectors[i-1],vectors[i],t));
     const u=at(Math.max(0,head.progress-.002)),v=at(Math.min(1,head.progress+.002));
-    vehicle=[b.transportFromPrevious,x,y,Math.atan2(v[1]-u[1],v[0]-u[0])];
-    boxes.push({l:x-24,r:x+24,t:y-24,d:y+24});
+    const from=project(vectors[i-1]),to=project(vectors[i]);
+    const length=Math.hypot(to[0]-from[0],to[1]-from[1]);
+    const scale=b.transportFromPrevious==='unknown'?1:Math.min(1,Math.max(.49,length/70));
+    vehicle=[b.transportFromPrevious,x,y,Math.atan2(v[1]-u[1],v[0]-u[0]),scale];
+    const pad=24*scale;
+    boxes.push({l:x-pad,r:x+pad,t:y-pad,d:y+pad});
+    if(length<115&&from[2]>0&&to[2]>0)local={from,to,a,b};
    }
   }
   c.setLineDash([]);
@@ -107,7 +116,25 @@ export function createPainter(stops,past){
    }else marker(c,x,y,stops[index].kind,focus);
    boxes.push({l:x-5,t:y-5,r:x+5,d:y+5});
   }
-  for(const {x,y,index} of s.markers)label(c,stops[index].name,x,y,index===arrived&&!s.showAll,boxes,s);
+  // Keep the names on opposite sides of a short hop. Reserve both
+  // endpoints throughout the leg so labels never chase the vehicle.
+  if(local){
+   const {from,to,a,b}=local;
+   const side=from[1]<=to[1]?-1:1;
+   for(const [[x,y],v,sign] of [[from,a,side],[to,b,-side]]){
+    c.font='600 13px system-ui,sans-serif';
+    const w=c.measureText(v.name).width;
+    const px=Math.max(5,Math.min(s.width-w-5,x-w/2)),py=y+sign*33+5;
+    c.lineWidth=1;c.strokeStyle='#c9f8ff99';c.beginPath();c.moveTo(x,y+sign*6);c.lineTo(x,y+sign*22);c.stroke();
+    c.lineWidth=3.5;c.strokeStyle='#071832e6';c.strokeText(v.name,px,py);
+    c.fillStyle='#f3ffff';c.fillText(v.name,px,py);
+    boxes.push({l:px-5,t:py-18,r:px+w+5,d:py+5});
+   }
+  }
+  for(const {x,y,index} of s.markers){
+   if(local&&(stops[index].id===local.a.id||stops[index].id===local.b.id))continue;
+   label(c,stops[index].name,x,y,index===arrived&&!s.showAll,boxes,s);
+  }
   if(lighting&&s.zoom>3)for(const {x,y,visit} of s.pastMarkers){
    c.globalAlpha=.73;
    label(c,visit.name,x,y,false,boxes,s);

@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>AtlasLedger · 足迹</title>
 <link rel="icon" href="atlas.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -26,6 +26,7 @@
 </svg>
 <main class="globe-map-panel">
  <div class="globe-stage"><canvas id="globeCanvas" tabindex="0" aria-label="足迹地球仪。拖动或按方向键旋转，双指或加减键缩放，选择标记查看历次记录。"></canvas></div>
+ <button id="screenPlay" aria-label="播放足迹" hidden><svg><use href="#play"/></svg></button>
  <div id="target" hidden></div>
  <header>
   <a class="brand" href="../" aria-label="返回 Ledger 首页"><svg><use href="#back"/></svg><img src="atlas.svg" width="38" height="38" alt="">AtlasLedger</a>
@@ -69,7 +70,7 @@
  <span id="globeHint" hidden></span>
 </main>
 <dialog id="detail" aria-labelledby="detailTitle">
- <header><h2 id="detailTitle"></h2><button id="close" aria-label="关闭"><svg><use href="#plus"/></svg></button></header>
+ <header><button id="panelBack" aria-label="返回上一级" hidden><svg><use href="#back"/></svg></button><h2 id="detailTitle"></h2><button id="close" aria-label="关闭"><svg><use href="#plus"/></svg></button></header>
  <div id="detailBody"></div>
 </dialog>
 <dialog id="editor" aria-labelledby="formTitle">
@@ -93,7 +94,7 @@
    <datalist id="trips"></datalist>
    <label>上一站到这里<select name="transportFromPrevious">
     <option value="">不连线</option><option value="unknown">连线，交通方式未知</option>
-    <option value="car">汽车</option><option value="walk">步行</option><option value="plane">飞机</option><option value="highspeed">高铁</option><option value="train">火车</option>
+    <option value="car">汽车</option><option value="bus">巴士</option><option value="walk">步行</option><option value="plane">飞机</option><option value="highspeed">高铁</option><option value="train">火车</option>
     <option value="ferry">轮船</option><option value="metro">地铁</option><option value="shinkansen">新干线</option>
    </select></label>
    <small>只连接同一行程中有日期的相邻两站。</small>
@@ -106,7 +107,8 @@
 <script src="../annual/real-bridge.js"></script>
 <script src="../annual/land.js?v=transport-relief-2"></script>
 <script src="../annual/terrain-hires/index.js?v=bmng200407-v1"></script>
-<script src="../annual/globe.js?v=atlas-3"></script>
-<script type="module" src="app.mjs?v=3"></script>
+<script src="terrain/index.js?v=1"></script>
+<script src="../annual/globe.js?v=atlas-4"></script>
+<script type="module" src="app.mjs?v=4"></script>
 </body>
 </html>

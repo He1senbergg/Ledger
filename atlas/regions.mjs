@@ -51,14 +51,14 @@ export function regions(stops,past){
  const points=[...new Map([...past,...stops].filter(v=>v.kind!=='pass').map(v=>[v.id,v])).values()];
  const token=++seq;
  let matches={},shapes={},ready=false;
- worker??=new Worker(new URL('./boundary-worker.mjs',import.meta.url),{type:'module'});
+ worker??=new Worker(new URL('./boundary-worker.mjs?v=4',import.meta.url),{type:'module'});
  worker.onmessage=({data})=>{
   if(data.seq!==token)return;
   if(data.failed){document.getElementById('lights').title='部分边界无法读取，请刷新重试';return;}
   matches=data.matches;
   shapes=data.shapes;
   ready=data.ready;
-  if(ready&&footprintState?.f.stops===stops){
+  if(ready&&footprintState?.client?.lit&&footprintState.f.stops===stops){
    const selected=stops.filter(v=>!v.carry&&v.kind!=='pass');
    const count=new Set(selected.map(v=>cityFor(v,matches[v.id],shapes)).filter(Boolean)).size;
    if(count)footprintState.client.cityCount(count);
@@ -76,8 +76,9 @@ export function regions(stops,past){
    if(code)cities.set(code,active);
   }
   for(const v of past)add(v,false);
-  for(let i=0;i<=arrived;i++)add(stops[i],true);
-  s.lighting={ready,countries,cities,matches};
+  const currentYear=stops[Math.max(0,arrived)]?.date?.slice(0,4);
+  for(let i=0;i<=arrived;i++)add(stops[i],!currentYear||stops[i].date.slice(0,4)===currentYear);
+  s.lighting={ready,countries,cities,matches,currentYear};
   c.save();
   c.fillStyle='#06132d48';c.fillRect(0,0,s.width,s.height);
   function paint(entries,city){

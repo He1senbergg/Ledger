@@ -1,6 +1,6 @@
 // Resolve coordinates locally. Fetch the same three layers for every itinerary.
 async function read(name){
- const response=await fetch('./'+name+'.bin');
+ const response=await fetch('./'+name+'.bin?v=4');
  if(!response.ok)throw Error(name);
  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
 }

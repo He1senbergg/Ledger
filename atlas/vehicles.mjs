@@ -74,6 +74,12 @@ function paint(ctx,mode){
    rect(-2,-2,8,4,.8,'#7896a7');
    for(let i=0;i<3;i++)rect(i*2,-1.7,.8,3.4,.2,ice);
   }
+ }else if(mode==='bus'){
+  rect(-21,-9,42,18,4,ink);rect(-20,-8,40,16,3,metal(8));
+  rect(-18,-7,34,14,2,'#1479aa');
+  rect(-15,-5,25,10,1,pearl);rect(-13,-3,9,6,1,ice);
+  rect(13,-6,5,12,2,glass);
+  sides(()=>{rect(17,-10,2,4,1,ink);rect(-20,-6,3,3,1,red);});
  }else if(mode==='car'){
   sides(()=>{
    rect(-14,-9,7,4,1.7,ink);rect(7,-9,7,4,1.7,ink);
@@ -94,8 +100,7 @@ function paint(ctx,mode){
    path('M-5 -3V3Q-11 5 -11 0T-5 -3Z',gold,ink);ctx.restore();
   }
  }else{
-  path('M-12 -10L15 0L-12 10L-6 0Z',pearl,ink,1.4);
-  path('M-6 0H10L-10 8Z',gold);
+  rect(-7,-7,14,14,7,ink);rect(-5,-5,10,10,5,gold);rect(-2,-2,4,4,2,pearl);
  }
 }
 
@@ -116,11 +121,12 @@ function sprite(mode){
  return image;
 }
 
-export function drawVehicle(ctx,mode,x,y,angle){
+export function drawVehicle(ctx,mode,x,y,angle,factor=1){
  if(!sprites.has(mode))sprites.set(mode,sprite(mode));
  ctx.save();
  ctx.translate(x,y);
  ctx.rotate(angle);
+ ctx.scale(factor,factor);
  ctx.drawImage(sprites.get(mode),-size/2,-size/2,size,size);
  ctx.restore();
 }

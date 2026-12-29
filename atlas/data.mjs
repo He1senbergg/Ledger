@@ -3,7 +3,7 @@ import {curatedFootprint} from '../annual/narrative.mjs';
 import {FIRST_REVIEW_YEAR, localDay} from '../annual/prompt-state.mjs';
 
 const LOCAL_KEY='atlasledger.visits.v1';
-const modes=['highspeed','ferry','plane','metro','shinkansen','train','car','walk','unknown'];
+const modes=['highspeed','ferry','plane','metro','shinkansen','train','car','bus','walk','unknown'];
 const kinds=['city','mountain','transit','pass','base','place'];
 const readOnly=()=>new URLSearchParams(globalThis.location?.search).get('readonly')==='1';
 const cloud=()=>createCloudClient(cloudTokens(),{signal:AbortSignal.timeout(25000)});

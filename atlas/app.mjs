@@ -1,5 +1,5 @@
-import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=2';
-import {showWorld,overview,seek,center,position,zoomBy} from './camera.mjs?v=3';
+import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=4';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=4';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -10,7 +10,7 @@ const when=v=>v.dateLabel||v.date||'日期不详';
 const period=v=>v.date.slice(0,4)||'?';
 const unique=items=>[...new Set(items)];
 const url=new URL(location.href);
-let lighting=false;
+let lighting=false,resetCount=()=>{};
 let data={visits:[],storageMode:'unavailable'},shown=[],editUid,picking=false,loading=true;
 const writable=()=>!loading&&['cloud','local'].includes(data.storageMode);
 const selectOptions=(el,items,value)=>{
@@ -27,8 +27,10 @@ function update(s){
  $('current').querySelector('b').textContent=label;
  $('current').querySelector('small').textContent=meta;
  $('current').setAttribute('aria-label',label+'，'+meta+'，点击查看记录');
- $('globePlay').querySelector('use').setAttribute('href',s.play?'#pause':'#play');
- $('globePlay').setAttribute('aria-label',s.play?'暂停足迹':'播放足迹');
+ for(const button of [$('globePlay'),$('screenPlay')]){
+  button.querySelector('use').setAttribute('href',s.play?'#pause':'#play');
+  button.setAttribute('aria-label',s.play?'暂停足迹':'播放足迹');
+ }
  range.value=s.index;
  range.setAttribute('aria-valuetext',p.name+' '+when(p));
 }
@@ -40,9 +42,9 @@ function syncPosition(){
 function render(){
  const latest=[...year.options].find(o=>/^\d{4}$/.test(o.value));
  $('lights').hidden=!latest;
- if(!latest||!year.value||year.value==='?')lighting=false;
+ if(!latest)lighting=false;
  $('lights').setAttribute('aria-pressed',lighting);
- const past=lighting?data.visits.filter(v=>v.date&&period(v)<year.value&&v.kind!=='pass'):null;
+ const past=year.value&&year.value!=='?'?data.visits.filter(v=>v.date&&period(v)<year.value&&v.kind!=='pass'):[];
  const within=data.visits.filter(v=>!year.value||period(v)===year.value);
  const trips=new Map(within.filter(v=>v.tripId).map(v=>[v.tripId,v.tripTitle||v.tripId]));
  selectOptions(trip,[['','全部行程'],...trips],trip.value);
@@ -57,7 +59,9 @@ function render(){
  const visits=shown.filter(v=>!v.carry&&v.kind!=='pass');
  const places=unique(visits.map(v=>v.id)).length,countries=unique(visits.map(v=>v.country).filter(Boolean)).length;
  const displayCount=(n,unit)=>$('summary').innerHTML=shown.length?'<b>'+n+'</b> '+unit+(countries?'　<b>'+countries+'</b> 个国家和地区':''):'我的足迹';
- displayCount(places,'个地点');
+ resetCount=()=>displayCount(places,'个地点');
+ resetCount();
+ $('screenPlay').hidden=!shown.length;
  $('filters').hidden=!data.visits.length;
  $('empty').hidden=!!shown.length;
  $('player').hidden=!shown.length;
@@ -72,7 +76,7 @@ function render(){
  $('storage').classList.toggle('warn',!!data.warning);
  range.max=Math.max(0,shown.length-1);
  range.disabled=shown.length<=1;
- showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,n=>displayCount(n,'座城市'));
+ showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,n=>{if(lighting)displayCount(n,'座城市');},lighting);
 }
 async function refresh(uid,first=false){
  loading=true;
@@ -91,7 +95,7 @@ async function refresh(uid,first=false){
  }
  const match=shown.find(v=>uid?v.uid===uid:first&&v.id===url.searchParams.get('place'));
  if(match)place(match);
- if(uid&&!match)modal('请刷新核对','<p>已提交足迹，暂未重新读到这条记录。</p>');
+ if(uid&&!match)panel('请刷新核对','<p>已提交足迹，暂未重新读到这条记录。</p>');
 }
 year.onchange=()=>{
  trip.value='';
@@ -103,10 +107,9 @@ year.onchange=()=>{
 trip.onchange=render;
 $('lights').onclick=()=>{
  lighting=!lighting;
- if(lighting&&(!year.value||year.value==='?')){
-  year.value=[...year.options].find(o=>/^\d{4}$/.test(o.value)).value;
-  year.onchange();
- }else render();
+ $('lights').setAttribute('aria-pressed',lighting);
+ if(!lighting)resetCount();
+ setLighting(lighting);
 };
 const main=document.querySelector('main');
 const isImmersive=()=>main.classList.contains('immersive');
@@ -124,10 +127,10 @@ $('fullscreen').onclick=()=>{
  history.pushState({atlasScreen:true},'',location.href);
  main.classList.add('immersive');
  $('globeCanvas').focus({preventScroll:true});
- // Android WebViews often treat a fullscreen request as landscape video.
- // Keep their current viewport and let system Back consume our history entry.
- const embedded=/; wv\)|Version\/4\.0.*Chrome.*Mobile/i.test(navigator.userAgent);
- if(!embedded)document.documentElement.requestFullscreen?.({navigationUI:'hide'}).catch(()=>{});
+ // Mobile browsers may turn the fullscreen API into a rotating video player.
+ // Use the entire visual viewport without invoking that player or its controls.
+ const mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0||/Android|iPhone|iPad/i.test(navigator.userAgent);
+ if(!mobile)document.documentElement.requestFullscreen?.({navigationUI:'hide'}).catch(()=>{});
 };
 window.addEventListener('popstate',e=>{
  if(isImmersive()&&!e.state?.atlasScreen)exitView();
@@ -144,12 +147,76 @@ document.addEventListener('keydown',e=>{
 $('world').onclick=()=>{overview();syncPosition();};
 $('zoomIn').onclick=()=>zoomBy(1.6);
 $('zoomOut').onclick=()=>zoomBy(1/1.6);
-$('globePlay').onclick=()=>footprintState.play?pausePlayback():startPlayback();
+$('screenPlay').onclick=$('globePlay').onclick=()=>footprintState.play?pausePlayback():startPlayback();
 range.oninput=()=>seek(+range.value);
 $('current').onclick=()=>footprintState.showAll?library():place(shown[+range.value]);
 
-function panel(title,body){
+// Keep only the depth in browser history. The actual views (including
+// the search input, list position and unsaved editor) stay in memory.
+const layers=[];
+let navigation;
+function enterLayer(kind){
+ const top=layers.at(-1);
+ if(top?.kind==='detail'){
+  top.title=$('detailTitle').textContent;
+  top.nodes=[...$('detailBody').childNodes];
+  top.scroll=$('detail').scrollTop;
+ }else if(top?.kind==='editor')top.scroll=$('editor').scrollTop;
+ layers.push({kind});
+ history.pushState({atlasDepth:layers.length},'',location.href);
+ $('panelBack').hidden=layers.length<2;
+}
+function returnTo(depth){
+ if(navigation)return navigation.done;
+ if(layers.length<=depth)return Promise.resolve();
+ let finish;
+ const done=new Promise(resolve=>{finish=resolve;});
+ navigation={done,finish};
+ history.go(depth-layers.length);
+ return done;
+}
+function backOne(){return returnTo(Math.max(0,layers.length-1));}
+function dismiss(){return returnTo(0);}
+window.addEventListener('popstate',event=>{
+ const depth=event.state?.atlasDepth||0;
+ if(depth>=layers.length)return;
+ if(!navigation&&($('editor').inert||$('detail').inert)){
+  history.pushState({atlasDepth:layers.length},'',location.href);
+  return;
+ }
+ layers.length=depth;
+ const top=layers.at(-1);
+ if(picking)pick(false);
+ if(top?.kind!=='editor'){
+  $('editor').close();
+  editingIndex=null;
+ }
+ if(top?.kind==='detail'){
+  $('detailTitle').textContent=top.title;
+  $('detailBody').replaceChildren(...top.nodes);
+  $('panelBack').hidden=depth<2;
+  if(!$('detail').open)$('detail').showModal();
+  $('detail').scrollTop=top.scroll;
+ }else $('detail').close();
+ if(top?.kind==='editor')$('editor').scrollTop=top.scroll;
+ if(!depth)draft=null;
+ navigation?.finish();
+ navigation=null;
+});
+$('panelBack').onclick=backOne;
+$('close').addEventListener('click',e=>{
+ e.stopImmediatePropagation();
+ dismiss();
+},true);
+for(const id of ['editor','detail']){
+ $(id).addEventListener('cancel',e=>{
+  e.preventDefault();
+  if(!$(id).inert)backOne();
+ });
+}
+function panel(title,body,replace=false){
  pausePlayback();
+ if(!replace)enterLayer('detail');
  modal(title,body);
  $('detail').scrollTop=0;
 }
@@ -183,7 +250,7 @@ function routePanel(focusIndex){
   '<ol class="route-list">'+rows.join('')+'</ol><button class="wide" data-new-stop>＋ 添加一站</button>'+
   '<small>'+(local?'只存本机':'保存到年度私仓')+(imported?' · 保留原始年报':'')+'</small>'+
   '<p class="danger" role="alert" id="routeError"></p><button class="wide primary" data-save-route>保存行程</button>'+
-  (id&&!imported?'<button class="wide danger" data-restore>删除整趟行程</button>':data.visits.some(v=>v.tripId===id&&v.edited)?'<button class="wide" data-restore>恢复年报原路线</button>':''));
+  (id&&!imported?'<button class="wide danger" data-restore>删除整趟行程</button>':data.visits.some(v=>v.tripId===id&&v.edited)?'<button class="wide" data-restore>恢复年报原路线</button>':''),focusIndex!=null);
  $('routeTitle').oninput=e=>{draft.title=e.target.value;};
  if(focusIndex!=null)$('detail').querySelector('[data-stop="'+focusIndex+'"]')?.scrollIntoView({block:'center',behavior:'instant'});
 }
@@ -196,7 +263,7 @@ async function commitRoute(reset){
  try{
   const id=await saveRoute(draft,reset);
   draft=null;
-  dialog.close();
+  await dismiss();
   year.value=trip.value='';
   await refresh();
   if(deleting)return;
@@ -212,7 +279,6 @@ function routeAction(d){
  if(d.saveRoute!==undefined||d.restore!==undefined)return commitRoute(d.restore!==undefined);
  if(d.stop!==undefined||d.newStop!==undefined){
   editingIndex=d.stop!==undefined?Number(d.stop):draft.stops.length;
-  $('detail').close();
   edit(draft.stops[editingIndex]||{});
   return;
  }
@@ -256,19 +322,19 @@ $('detailBody').onclick=async e=>{
  const d=b.dataset;
  if(['routes','route','saveRoute','restore','up','down','drop','stop','newStop'].some(k=>d[k]!==undefined))return routeAction(d);
  if(d.visit!==undefined)return place(shown[+d.visit]);
- if(d.refresh!==undefined){$('detail').close();return refresh();}
+ if(d.refresh!==undefined){await dismiss();return refresh();}
  if(d.library!==undefined)return library();
  const v=data.visits.find(x=>x.uid===(d.edit||d.again||d.locate||d.remove));
  if(!v)return;
  if(d.remove){
   if(!confirm('删除这条足迹？\n'+v.name+' · '+when(v)))return;
   b.disabled=true;
-  try{await removeVisit(v.uid);$('detail').close();await refresh();}
+  try{await removeVisit(v.uid);await dismiss();await refresh();}
   catch(err){panel('删除失败','<p>'+esc(err.message)+'</p>');}
   return;
  }
- $('detail').close();
  if(d.locate){
+  await dismiss();
   if(!shown.includes(v)){year.value='';trip.value='';render();}
   seek(shown.indexOf(v));
  }else edit(v,!!d.again);
@@ -281,10 +347,10 @@ $('storage').onclick=()=>panel('足迹数据',
  '<button class="wide" data-refresh>重新读取</button>');
 $('about').onclick=()=>panel('关于足迹',
  '<p>拖动旋转，双指或滚轮缩放。点标记查看这个地方的历次记录。地球按钮可恢复全览。</p>'+
- '<p>全屏后用系统返回手势、返回键或 Esc 退出。播放中也可以全屏，空格键暂停或继续。</p>'+
- '<p>「点亮」默认展示所选年份，未选年份时取最近一年。到访国家铺底色，城市亮青色，往年足迹淡蓝。部分地区按当地行政区显示，缺少边界时保留地点标记。点标记可查看记录。</p>'+
+ '<p>全屏后用系统返回手势、返回键或 Esc 退出。右侧按钮或空格键可播放和暂停。</p>'+
+ '<p>「点亮」只切换地图图层。到访国家铺底色，城市亮青色，往年足迹淡蓝。部分地区按当地行政区显示，缺少边界时保留地点标记。点标记可查看记录。</p>'+
  '<p>圆点代表地点，三角代表山峰，菱形代表中转。下车或下飞机换乘也会点亮。只经过、没下车的站选「途经」，不点亮。虚线表示路线未经确认。连线只示意方向，不代表实际轨迹。</p>'+
- '<p>地图采用 Natural Earth，东亚及北美局部采用 NASA Blue Marble 2004 年地形图。地图仅供回忆，无法精确定位到街道。</p>'+
+ '<p>地图采用 Natural Earth，东亚、东南亚、西欧及北美局部采用 NASA Blue Marble 2004 年地形图。地图仅供回忆，无法精确定位到街道。</p>'+
  '<p class="globe-attrib">争议九段线示意改绘自 <a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c">mapmakersami</a>，按 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 授权，不用于界定主权。</p>'+
  '<a href="../annual/TERRAIN-SOURCES.md">底图来源及许可</a>　<a href="./BOUNDARIES.md">行政区数据来源</a>');
 
@@ -317,15 +383,13 @@ function edit(v={},again=false){
   $('saveMode').textContent='返回行程后，点「保存行程」生效。';
   fields.transportFromPrevious.value=v.transportFromPrevious||'';
  }
+ enterLayer('editor');
+ $('detail').close();
  $('editor').showModal();
  $('editor').scrollTop=0;
 }
 $('add').onclick=()=>edit();
-$('cancel').onclick=()=>{
- $('editor').close();
- if(editingIndex!==null)routePanel(editingIndex);
-};
-$('editor').addEventListener('cancel',e=>{if(editingIndex!==null){e.preventDefault();$('cancel').click();}});
+$('cancel').onclick=backOne;
 fields.name.onchange=()=>{
  if(fields.lat.value||fields.lon.value)return;
  const matches=data.visits.filter(x=>x.name===fields.name.value);
@@ -346,14 +410,14 @@ function pick(active){
   syncPosition();
  }else $('editor').showModal();
 }
-$('mapPick').onclick=()=>pick(true);
-$('exitPick').onclick=()=>pick(false);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&picking)pick(false);});
+$('mapPick').onclick=()=>{enterLayer('pick');pick(true);};
+$('exitPick').onclick=backOne;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&picking)backOne();});
 $('accept').onclick=()=>{
  const {lat,lon}=position();
  fields.lat.value=lat;
  fields.lon.value=lon;
- pick(false);
+ backOne();
 };
 form.onsubmit=async e=>{
  e.preventDefault();
@@ -366,8 +430,9 @@ form.onsubmit=async e=>{
   const changed=prev&&(prev.lat!==record.lat||prev.lon!==record.lon||prev.name!==record.name);
   draft.stops[editingIndex]={...prev,...record,uid:prev?.uid,
    title:changed?'':prev?.title,dateLabel:prev?.date===record.date?prev.dateLabel:record.date,confirmed:changed||prev?.confirmed!==false};
-  $('editor').close();
-  routePanel(editingIndex);
+  const focus=editingIndex;
+  await backOne();
+  routePanel(focus);
   return;
  }
  record.tripTitle=record.tripTitle.trim();
@@ -385,7 +450,7 @@ form.onsubmit=async e=>{
  button.textContent='保存中…';
  try{
   const uid=await saveVisit(record);
-  $('editor').close();
+  await dismiss();
   await refresh(uid);
  }catch(err){$('formError').textContent=err.message;}
  finally{
