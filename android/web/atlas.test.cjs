@@ -9,6 +9,7 @@ module.exports = async function checkAtlas(browser, dir) {
   p.on('pageerror', e => errors.push(e.message));
   p.setDefaultTimeout(12000);
   let connected = false;
+  const dataModules = new Set();
   await p.route('**/*', route => {
     const u = new URL(route.request().url()), file = assets + u.pathname;
     if (u.origin !== base || !fs.existsSync(file)) {
@@ -16,6 +17,7 @@ module.exports = async function checkAtlas(browser, dir) {
       return route.abort();
     }
     loaded.add(u.pathname);
+    if (u.pathname === '/atlas/data.mjs') dataModules.add(u.href);
     if (u.pathname === '/atlas/index.html') {
       let html = fs.readFileSync(file, 'utf8');
       if (connected) {
@@ -30,7 +32,11 @@ module.exports = async function checkAtlas(browser, dir) {
     return route.fulfill({path:file,contentType:/\.m?js$/.test(file)?'text/javascript':undefined});
   });
   const point = {name:'Test point',lat:32,lon:118,date:'2025'};
-  const save = () => p.evaluate(async v => (await import('./data.mjs?v=8')).saveVisit(v),point);
+  const save = () => {
+    // The query string is part of the module identity and its storage connection.
+    assert.equal(dataModules.size, 1, 'Expected one active Atlas data module');
+    return p.evaluate(async ([url, v]) => (await import(url)).saveVisit(v), [[...dataModules][0], point]);
+  };
   const ready = () => p.waitForSelector('#storage:enabled');
   const connectHeader = () => p.evaluate(() => {
     const ch = new MessageChannel();
