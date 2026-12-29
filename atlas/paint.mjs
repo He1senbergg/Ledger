@@ -1,7 +1,8 @@
 /* global globePoint, globeCameraMix, globeAngle */
 import {drawVehicle} from './vehicles.mjs?v=6';
+import {beforeLongFlight} from './motion.mjs?v=12';
 
-import {regions} from './regions.mjs?v=11';
+import {regions} from './regions.mjs?v=12';
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));
@@ -44,6 +45,9 @@ function label(ctx,name,x,y,focus,boxes,s){
 }
 export function createPainter(stops,past){
  const vectors=stops.map(globePoint),paths=[];
+ // Show the departure city while arriving there, before a long flight
+ // pulls the camera away. Only the label is anticipatory, never the fill.
+ const departures=stops.map((_,i)=>beforeLongFlight(stops,i));
  const routeKeys=stops.map((v,i)=>i&&JSON.stringify([v.id,stops[i-1].id].sort()));
  const history=new Map(past?.map(v=>[v.id,{point:globePoint(v),visit:v}]));
  const layer=stops.length?regions(stops,past):null;
@@ -51,7 +55,7 @@ export function createPainter(stops,past){
   const lighting=s.client.lit&&layer;
   const end=s.showAll?stops.length-1:s.index;
   const arrived=end-(s.flightPoint||s.player&&['focus','relocate'].includes(s.cameraPhase)?1:0);
-  const seen=new Set(),boxes=[],marks=[],labels=new Set();
+  const seen=new Set(),obstacles=s.controls||[],boxes=obstacles.slice(),marks=[],labels=new Set();
   const summary=s.client.summary;
   const activeTrip=!s.showAll&&stops[end]?.tripId;
   if(lighting)lighting(s,c,project,R,arrived);
@@ -120,13 +124,18 @@ export function createPainter(stops,past){
     const pad=24*scale;
     boxes.push({l:x-pad,r:x+pad,t:y-pad,d:y+pad});
     // A short hop still needs its destination label when zoomed in.
-    const nearby=globeAngle(vectors[i-1],vectors[i])<Math.PI/180&&
-     [from,to].every(([x,y])=>x>=0&&x<=s.width&&y>=45&&y<=s.height-45);
+    const inFrame=([x,y,z])=>z>0&&x>=0&&x<=s.width&&y>=45&&y<=s.height-45;
+    const nearby=globeAngle(vectors[i-1],vectors[i])<Math.PI/180;
     if(b.connection){
      const [l,r]=b.connection,u=project(vectors[l]),v=project(vectors[r]);
-     if([u,v].every(([x,y,z])=>z>0&&x>=0&&x<=s.width&&y>=45&&y<=s.height-45))
+     if([u,v].every(inFrame))
       local={from:u,to:v,a:stops[l],b:stops[r]};
-    }else if((length<115||nearby)&&from[2]>0&&to[2]>0)local={from,to,a,b};
+    }else if(a.kind!=='pass'&&b.kind!=='pass'&&[from,to].every(inFrame)&&(length<115||nearby||departures[i])){
+     local={from,to,a,b};
+    }else if(departures[i-1]&&i>1&&inFrame(from)&&a.connectFromPrevious&&stops[i-2].kind!=='pass'){
+     // Keep the same callout through the hand-off from rail to air.
+     local={from:project(vectors[i-2]),to:from,a:stops[i-2],b:a,departing:true};
+    }
    }
   }
   c.setLineDash([]);
@@ -162,10 +171,12 @@ export function createPainter(stops,past){
    const {from,to,a,b}=local;
    const side=from[1]<=to[1]?-1:1;
    for(const [[x,y],v,sign] of [[from,a,side],[to,b,-side]]){
-    labels.add(v.anchor||v);
+    if(local.departing&&v!==b)continue;
     c.font='600 13px system-ui,sans-serif';
     const w=c.measureText(v.name).width;
     const px=Math.max(5,Math.min(s.width-w-5,x-w/2)),py=y+sign*33+5;
+    if(obstacles.some(q=>q.l<px+w+4&&q.r>px-4&&q.t<py+5&&q.d>py-18))continue;
+    labels.add(v.anchor||v);
     c.lineWidth=1;c.strokeStyle='#c9f8ff99';c.beginPath();c.moveTo(x,y+sign*6);c.lineTo(x,y+sign*22);c.stroke();
     c.lineWidth=3.5;c.strokeStyle='#071832e6';c.strokeText(v.name,px,py);
     c.fillStyle='#f3ffff';c.fillText(v.name,px,py);
@@ -173,7 +184,6 @@ export function createPainter(stops,past){
    }
   }
   for(const {x,y,index} of s.markers){
-   if(local&&(stops[index].id===local.a.id||stops[index].id===local.b.id))continue;
    labelOnce(stops[index],x,y,index===arrived&&!s.showAll);
   }
   if(lighting&&s.zoom>3)for(const {x,y,visit} of s.pastMarkers){

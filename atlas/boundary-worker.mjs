@@ -1,6 +1,6 @@
 // Resolve coordinates locally. Fetch the same three layers for every itinerary.
 async function read(name){
- const response=await fetch('./'+name+'.bin?v='+(name==='places-us'?4:9),{cache:'force-cache'});
+ const response=await fetch('./'+name+'.bin?v='+(name==='places-us'?4:name==='districts'?10:9),{cache:'force-cache'});
  if(!response.ok)throw Error(name);
  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
 }
@@ -49,8 +49,10 @@ function locate(v,world,areas){
  let city=null,name=null,code=null;
  // A missing district on land must not light the opposite shore of the estuary.
  const offshore=best>0&&best<=20;
- best=iso==='CHN'?(offshore?best+1:0):300;
- for(const [i,row] of (areas[districtSource[iso]||iso]||[]).entries()){
+ // Census places are not a continuous partition. Gaps can be real.
+ const source=districtSource[iso]||iso;
+ best=source==='USA'?0:iso==='CHN'?(offshore?best+1:0):300;
+ for(const [i,row] of (areas[source]||[]).entries()){
   if(x<row[1]-best||x>row[3]+best||y<row[2]-best||y>row[4]+best)continue;
   const g=row.slice(1),d=distance(g,x,y,best);
   if(d===0||d<best){

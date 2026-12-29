@@ -1,9 +1,49 @@
-/* global globePoint, globeAngle, globeLatLon, globeCameraMix, globeFrame, v3, deg, clamp */
+/* global globePoint, globeAngle, globeLatLon, globeCameraMix, globeFrame, v3, rad, deg, clamp */
+
+// Measure in canvas coordinates once per plan. The controls move between
+// edges in compact, landscape and immersive layouts.
+export function controls(canvas){
+ const rect=canvas.getBoundingClientRect(),boxes=[];
+ for(const el of document.querySelectorAll('main>header,.summary,#camera,#player,#screenPlay,main>footer')){
+  const r=el.getBoundingClientRect();
+  if(!r.width||!r.height)continue;
+  boxes.push({l:r.left-rect.left,r:r.right-rect.left,t:r.top-rect.top,d:r.bottom-rect.top});
+ }
+ return boxes;
+}
+function clearances(s){
+ const x=s.width/2,y=s.height/2-3;
+ const room=[x,x,y,s.height-y];
+ for(const r of controls(s.canvas)){
+  const gaps=[x-r.r,r.l-x,y-r.d,r.t-y];
+  const gap=Math.max(...gaps),side=gaps.indexOf(gap);
+  if(gap>0)room[side]=Math.min(room[side],gap);
+ }
+ return room.map(d=>Math.max(24,d-44));
+}
+
+export function beforeLongFlight(stops,i){
+ const v=stops[i],next=stops[i+1];
+ return v.kind==='city'&&next?.connectFromPrevious&&next.tripId===v.tripId&&
+  next.transportFromPrevious==='plane'&&deg(globeAngle(globePoint(v),globePoint(next)))>26;
+}
+
+// Use one zoom for the entire local shot, including its most distant
+// station. Never move the camera in response to a passing vehicle.
+function fitShot(frame,points,radius,[left,right,top,bottom]){
+ const L=rad(frame.lon),B=rad(frame.lat);
+ for(const [x,y,z] of points){
+  const dx=radius*(z*Math.cos(L)-x*Math.sin(L));
+  const dy=radius*((x*Math.cos(L)+z*Math.sin(L))*Math.sin(B)-y*Math.cos(B));
+  frame.zoom=Math.min(frame.zoom,(dx<0?left:right)/Math.abs(dx),(dy<0?top:bottom)/Math.abs(dy));
+ }
+}
 
 // A single camera for adjacent local stops. Never reframe in the middle of
 // an out-and-back sequence. A longer leg joins two such shots.
-export function plan(s,start){
- const a=s.f.stops,points=a.map(globePoint),shots=[],phases=[];
+function frameRoute(s){
+ const a=s.f.stops,points=a.map(globePoint),shots=[];
+ const room=clearances(s);
  const distance=(i,j)=>deg(globeAngle(points[i],points[j]));
  // Adjacent trips often restart at the exact same station. Share a frame
  // across that seam when the entire cluster fits, without linking the trips.
@@ -43,8 +83,34 @@ export function plan(s,start){
    const native=typeof TERRAIN_HIRES_INDEX!=='undefined'&&TERRAIN_HIRES_INDEX[key];
    const radius=Math.min(s.width*.414,s.height*.43);
    frame.zoom=Math.min(frame.zoom,native?Math.max(46,19500/radius):19);
+   fitShot(frame,points.slice(i,j+1),radius,room);
    for(let k=i;k<=j;k++)shots[k]=frame;
  }
+ return {shots,distance};
+}
+
+export function reframe(s){
+ const player=s.player;
+ if(!player?.phases.some(p=>p.kind==='fly'&&p.target))return;
+ // The globe's resize observer may not have updated the canvas size yet.
+ const {shots}=frameRoute({...s,width:s.canvas.clientWidth,height:s.canvas.clientHeight});
+ for(const p of player.phases){
+  if(!p.target)continue;
+  p.target.zoom=shots[p.i].zoom;
+  if(p.kind==='fly'&&shots[p.from]===shots[p.i])p.target.travelZoom=p.target.zoom;
+ }
+ const current=player.phases[player.step];
+ if(current?.kind==='fly'){
+  player.from={...shots[current.from]};
+  // A paused player won't redraw its new zoom until resume.
+  const q=clamp((player.clock-player.started)/current.ms,0,1);
+  s.zoom=travel(player.from,current.target,q).zoom;
+ }
+}
+
+export function plan(s,start){
+ const a=s.f.stops,phases=[];
+ const {shots,distance}=frameRoute(s);
  const transition=(a,b,base)=>Math.max(base,Math.min(1650,Math.abs(Math.log(b.zoom/a.zoom))*570));
  const first=shots[start];
  if(globeAngle(v3(s.lat,s.lon),v3(first.lat,first.lon))>.0005||Math.abs(s.zoom-first.zoom)>.01){
@@ -59,7 +125,9 @@ export function plan(s,start){
    continue;
   }
   const long=d>26;
-  const ms=a[i].localHop&&shots[i-1]===target?370:long?clamp(2550+d*10,3200,4350):clamp(920+Math.sqrt(d)*173,980,2030);
+  let ms=a[i].localHop&&shots[i-1]===target?370:long?clamp(2550+d*10,3200,4350):clamp(920+Math.sqrt(d)*173,980,2030);
+  // Let the city register on approach, without adding a stop between legs.
+  if(!a[i].localHop&&beforeLongFlight(a,i))ms=Math.max(ms,1900);
   phases.push({kind:'fly',i,from:i-1,ms,long,drift:Math.min(.62,2/d),target:{...target,travelZoom:shots[i-1]===target?target.zoom:clamp(64/d,1.3,120)}});
  }
  const i=a.length-1;

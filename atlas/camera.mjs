@@ -1,12 +1,22 @@
 /* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {createPainter} from './paint.mjs?v=11';
-import {overviewStops} from './overview.mjs?v=8';
-import {plan,travel} from './motion.mjs?v=8';
+import {createPainter} from './paint.mjs?v=12';
+import {overviewStops} from './overview.mjs?v=12';
+import {plan,travel,controls,reframe} from './motion.mjs?v=12';
 const canvas=document.getElementById('globeCanvas');
 const pointers=new Map();
 let state, onPlace, onPosition, onTap, origin, pendingTap;
 const norm=lon=>((lon+180)%360+360)%360-180;
+
+// A turn of the phone or a fullscreen change can move the controls during
+// a trip. Refresh the shots without restarting playback or changing its clock.
+const layout=new ResizeObserver(entries=>{
+ if(!state)return;
+ state.controls=controls(canvas);
+ if(entries.some(e=>e.target===canvas||e.target.id==='screenPlay'))reframe(state);
+ requestGlobeFrame();
+});
+for(const el of document.querySelectorAll('#globeCanvas,.summary,#camera,#player,#screenPlay'))layout.observe(el);
 
 export function showWorld(stops,update,select,position,past,tap,regionCount,lighting,summary){
  disposeGlobe();
@@ -14,15 +24,14 @@ export function showWorld(stops,update,select,position,past,tap,regionCount,ligh
  onPlace=select;
  onPosition=position;
  onTap=tap;
- if(summary){
-  const groups=new Map();
-  past=overviewStops(past,groups);
-  stops=overviewStops(stops,groups);
- }
+ const groups=new Map();
+ if(summary)past=overviewStops(past,groups);
+ stops=overviewStops(stops,groups,summary);
  window.setAnnualRealFootprint(0,{year:0,real:true,stops,canceled:[]});
  const first=stops.find(p=>p.kind!=='pass')||stops[0];
  const initial={lat:first?.lat??26,lon:first?.lon??108,zoom:1.04,showAll:true};
  state=initGlobe(0,{initial,update,shade,plan,travel,regionCount,past,summary,lit:lighting,paint:createPainter(stops,past)});
+ state.controls=controls(canvas);
 }
 
 export function setLighting(enabled){

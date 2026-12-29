@@ -1,5 +1,5 @@
 import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=8';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=11';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=12';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -22,8 +22,8 @@ function update(s){
  const p=s.f.stops[s.index];
  if(!p)return;
  const leg=currentLeg(s);
- const label=leg?(p.legLabel||leg.from.name+' → '+p.name):s.showAll?'全部足迹':p.name;
- const meta=leg?[p.localHop?'':transportName(leg.mode),p.localHop?p.date:when(p)].filter(Boolean).join(' · '):s.showAll?(shown.length-Number(!!shown[0]?.carry))+' 条记录':when(p);
+ const label=leg?(p.legLabel||leg.from.name+' → '+p.name):s.showAll?'全部足迹':p.kind==='pass'?'途经 '+p.name:p.name;
+ const meta=leg?[p.localHop?'':transportName(leg.mode),p.via&&'途经'+p.via,p.localHop?p.date:when(p)].filter(Boolean).join(' · '):s.showAll?(shown.length-Number(!!shown[0]?.carry))+' 条记录':when(p);
  $('current').querySelector('b').textContent=label;
  $('current').querySelector('small').textContent=meta;
  $('current').setAttribute('aria-label',label+'，'+meta+'，点击查看记录');
@@ -32,7 +32,7 @@ function update(s){
   button.setAttribute('aria-label',s.play?'暂停足迹':'播放足迹');
  }
  range.value=s.index;
- range.setAttribute('aria-valuetext',p.name+' '+when(p));
+ range.setAttribute('aria-valuetext',(p.kind==='pass'?'途经 ':'')+p.name+' '+when(p));
 }
 function syncPosition(){
  if(!picking)return;

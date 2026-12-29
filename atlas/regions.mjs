@@ -1,6 +1,6 @@
 /* global v3, drawOffshore, requestGlobeFrame, footprintState */
 // Load public boundaries while the ledger connection is being established.
-const worker=new Worker(new URL('./boundary-worker.mjs?v=11',import.meta.url),{type:'module'});
+const worker=new Worker(new URL('./boundary-worker.mjs?v=12',import.meta.url),{type:'module'});
 let seq=0;
 const vectors=new Map();
 
@@ -115,7 +115,8 @@ export function regions(stops,past){
    if(code)cities.set(code,active);
   }
   for(const v of past)add(v,false);
-  const currentYear=stops[Math.max(0,arrived)]?.date?.slice(0,4);
+  // A selected trip is a single highlight even when it spans New Year.
+  const currentYear=s.client.summary?stops[Math.max(0,arrived)]?.date?.slice(0,4):null;
   for(let i=0;i<=arrived;i++)add(stops[i],!currentYear||stops[i].date.slice(0,4)===currentYear);
   s.lighting={ready,countries,cities,matches,currentYear};
   c.save();

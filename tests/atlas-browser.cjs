@@ -202,6 +202,18 @@ async function run(browser,width,height){
  const paused=await camera();
  await click('#lights');assert.deepEqual(await camera(),paused);
  await click('#lights');assert.deepEqual(await camera(),paused);
+ if(touch){
+  await p.setViewportSize({width:height,height:width});
+  await p.waitForFunction(w=>footprintState.width===w,height);
+  const afterTurn=await p.evaluate(()=>{
+   const s=footprintState,t=s.player,phase=t.phases[t.step];
+   const q=(t.clock-t.started)/phase.ms;
+   return [s.index,s.play,s.routeProgress,s.zoom===s.client.travel(t.from,t.to,q).zoom];
+  });
+  assert.deepEqual(afterTurn,[paused[2],false,paused[5],true]);
+  await p.setViewportSize({width,height});
+  await p.waitForFunction(w=>footprintState.width===w,width);
+ }
  await click('#lights');
  await click('#world');assert.equal(await p.evaluate(()=>footprintState.showAll),true);
  await click('#library');await fill('#query','Demo B');await click('[data-visit]');
@@ -272,9 +284,10 @@ async function run(browser,width,height){
   }));
   localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits}));
  });
- await p.reload();
+ await p.goto('https://atlas.test/atlas/');
  await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
  const active=()=>p.evaluate(()=>[...footprintState.lighting.cities.values()].filter(Boolean).length);
+ assert.equal(await p.inputValue('#yearFilter'),'');
  assert.equal(await active(),1);
  await p.selectOption('#tripFilter','manual:Winter');
  await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
