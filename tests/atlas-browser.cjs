@@ -278,7 +278,7 @@ async function run(browser,width,height){
  await click('#lights');
  assert.equal(await p.locator('#coverage').isVisible(),true);
  await p.evaluate(()=>{
-  const visits=[[121.47,31.23,'2025-12-31'],[116.4,39.9,'2026-01-01']].map(([lon,lat,date],i)=>({
+  const visits=[[121.47,31.23,'2025-12-31'],[116.4,39.9,'2026-01-01'],[113.26,23.13,'2026-01-02']].map(([lon,lat,date],i)=>({
    uid:'local:cross'+i,tripId:'manual:Winter',tripTitle:'Winter',kind:'city',name:'City '+i,
    country:'中国',date,lon,lat,connectFromPrevious:i>0
   }));
@@ -288,10 +288,21 @@ async function run(browser,width,height){
  await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
  const active=()=>p.evaluate(()=>[...footprintState.lighting.cities.values()].filter(Boolean).length);
  assert.equal(await p.inputValue('#yearFilter'),'');
- assert.equal(await active(),1);
+ assert.equal(await p.inputValue('#tripFilter'),'');
+ assert.equal(await active(),2);
+ // During playback the two arrivals belong to the same trip. The third is still in flight.
+ const winter=await p.evaluate(()=>{
+  const s=footprintState,stops=s.f.stops,c=document.createElement('canvas').getContext('2d');
+  const view={...s,index:2,showAll:false,routeProgress:.5,
+   flightPoint:globeCameraMix(globePoint(stops[1]),globePoint(stops[2]),.5)};
+  s.client.paint(view,c,([x,y,z])=>[180+100*z,300+100*y,1],100);
+  const {cities,matches}=view.lighting;
+  return [stops.map(v=>cities.get(matches[v.id].code)??null),view.pastMarkers.length];
+ });
+ assert.deepEqual(winter,[[true,true,null],0]);
  await p.selectOption('#tripFilter','manual:Winter');
  await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
- assert.equal(await active(),2);
+ assert.equal(await active(),3);
  assert.equal(await visitOnly([[113.53056,22.09985]]),1);
  const detail=await p.evaluate(()=>{
   const s=footprintState,layer=document.createElement('canvas');
