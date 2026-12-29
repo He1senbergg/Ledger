@@ -1,7 +1,7 @@
 /* global globePoint, globeCameraMix, globeAngle */
-import {drawVehicle} from './vehicles.mjs?v=4';
+import {drawVehicle} from './vehicles.mjs?v=6';
 
-import {regions} from './regions.mjs?v=4';
+import {regions} from './regions.mjs?v=6';
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));
@@ -45,8 +45,9 @@ function label(ctx,name,x,y,focus,boxes,s){
 export function createPainter(stops,past){
  const vectors=stops.map(globePoint),paths=[];
  const history=new Map(past?.map(v=>[v.id,{point:globePoint(v),visit:v}]));
- const lighting=past&&regions(stops,past);
- return function paint(s,c,project,R){
+ const layer=stops.length?regions(stops,past):null;
+ function paint(s,c,project,R){
+  const lighting=s.client.lit&&layer;
   const end=s.showAll?stops.length-1:s.index;
   const arrived=end-(s.flightPoint||s.player&&['focus','relocate'].includes(s.cameraPhase)?1:0);
   const seen=new Set(),boxes=[],marks=[];
@@ -66,7 +67,7 @@ export function createPainter(stops,past){
     s.pastMarkers.push({x,y,visit:v});
    }else marks.push({x,y,index:i});
   }
-  for(const [id,{point,visit}] of history){
+  if(lighting)for(const [id,{point,visit}] of history){
    if(seen.has(id))continue;
    const p=project(point),[x,y,z]=p;
    if(z<=0||x<0||x>s.width||y<0||y>s.height)continue;
@@ -80,7 +81,7 @@ export function createPainter(stops,past){
    const b=stops[i],a=stops[i-1];
    if(a.id===b.id||!b.connectFromPrevious||a.tripId!==b.tripId)continue;
    const live=i===end&&!s.showAll;
-   if(lighting&&!live)continue;
+   if(live&&i>arrived&&!s.flightPoint)continue;
    const points=paths[i]??=track(vectors[i-1],vectors[i]);
    const head=live&&s.flightPoint?{progress:s.routeProgress,p:project(s.flightPoint)}:null;
    path(c,project,points,head);
@@ -89,7 +90,10 @@ export function createPainter(stops,past){
     c.strokeStyle='#00ddff40';c.lineWidth=10;c.stroke();
     c.strokeStyle='#00e8ff99';c.lineWidth=5;c.stroke();
    }
-   c.strokeStyle=live?'#ecffff':s.showAll?'#5cf5ffe0':'#58ebff91';
+   if(!live&&lighting){
+    c.strokeStyle='#03234191';c.lineWidth=3;c.stroke();
+   }
+   c.strokeStyle=live?'#ecffff':lighting?'#8beeffd9':s.showAll?'#5cf5ffe0':'#58ebff91';
    c.lineWidth=live?2.3:1.55;c.stroke();
    if(head&&head.p[2]>0){
     const [x,y]=head.p;
@@ -141,5 +145,7 @@ export function createPainter(stops,past){
    c.globalAlpha=1;
   }
   if(vehicle)drawVehicle(c,...vehicle);
- };
+ }
+ paint.refreshCount=()=>layer?.refreshCount();
+ return paint;
 }

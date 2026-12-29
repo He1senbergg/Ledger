@@ -39,7 +39,23 @@ async function run(browser,width,height){
  const hit=await p.evaluate(()=>footprintState.markers[0]);
  if(width<800)await p.touchscreen.tap(hit.x,hit.y);else await p.mouse.click(hit.x,hit.y);
  await p.locator('[data-again]').waitFor();assert.equal(await p.locator('.entry').count(),2);await click('#close');
- await click('#lights');
+ assert.equal(await p.locator('#lights').getAttribute('aria-pressed'),'true');
+ await p.waitForFunction(()=>footprintState.lighting?.ready);
+ assert.equal(await p.evaluate(()=>footprintState.play),false);
+ // Check actual path strokes at rest and in flight, with lighting enabled.
+ const painted=await p.evaluate(()=>{
+  const s=footprintState,c=document.createElement('canvas').getContext('2d');
+  const results=[];
+  for(const overview of [true,false]){
+   let lines=0;
+   c.stroke=()=>{if(Math.abs(c.lineWidth-1.55)<.001)lines++};
+   s.client.paint({...s,showAll:overview,index:2,routeProgress:.5,
+    flightPoint:overview?null:globePoint(s.f.stops[1])},c,()=>[25,25,1],90);
+   results.push(lines);
+  }
+  return results;
+ });
+ assert.deepEqual(painted,[3,1]);
  assert.equal(await p.locator('#yearFilter').inputValue(),'');
  assert.equal(await p.evaluate(()=>footprintState.f.stops.length),5);
  await p.selectOption('#yearFilter','2026');
@@ -94,6 +110,18 @@ async function run(browser,width,height){
   return [shots.slice(1,5).map(x=>x.kind),new Set(shots.filter(x=>x.kind==='fly').map(x=>x.target.lon)).size];
  });
  assert.deepEqual(sequence,[['fly','fly','fly','fly'],1]);
+ const drift=await p.evaluate(()=>{
+  const s=footprintState;
+  const points=[0,1,0,0,1.1,2.9,0].map((id,i)=>({...s.f.stops[0],lat:30+id*.6,lon:120+id*1.35,id,tripId:i<3?'a':'b',connectFromPrevious:i!==3&&i!==0}));
+  const route={...s,f:{stops:points},chapters:[{start:0,end:2},{start:3,end:6}]};
+  const shots=globePlaybackPlan(route,0);
+  const frames=shots.filter(x=>x.kind==='fly').flatMap(x=>[0,.25,.5,.75,1].map(t=>{
+   const {loc,zoom}=s.client.travel(shots[0].target,x.target,t);
+   return [loc.lat,loc.lon,zoom].map(x=>x.toFixed(7)).join(',');
+  }));
+  return [frames.length,new Set(frames).size,shots.some(x=>x.kind==='relocate')];
+ });
+ assert.deepEqual(drift,[25,1,false]);
  await click('#globePlay');await p.waitForFunction(()=>footprintState.index===1,null,{timeout:30000});
  await click('#lights');assert.equal(await p.evaluate(()=>footprintState.play),true);
  await click('#globePlay');assert.equal(await p.evaluate(()=>footprintState.play),false);
@@ -129,6 +157,22 @@ async function run(browser,width,height){
  await click('#library');
  await click('[data-visit]');
  assert.equal(await p.locator('[data-edit],[data-remove],[data-again]').count(),0);
+ // A slow layer on a cold launch must not gate unrelated regions.
+ let resume;
+ const delayed=new Promise(resolve=>{resume=resolve;});
+ await ctx.route('**/places-us.bin*',async r=>{await delayed;await r.fallback()});
+ await p.evaluate(()=>localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits:[
+  {uid:'local:landmark',name:'A',kind:'place',country:'英国',lat:51.38,lon:-1.99,date:'2026'},
+  {uid:'local:passing',name:'B',kind:'pass',country:'英国',lat:52.1,lon:-1.35,date:'2026'}
+ ]})));
+ try{
+  await p.reload();
+  await p.waitForFunction(()=>footprintState?.lighting?.cities.size===1);
+  assert.deepEqual(await p.evaluate(()=>[footprintState.lighting.ready,footprintState.play,footprintState.showAll]),[false,false,true]);
+  await click('#lights');await click('#lights');
+  await p.waitForFunction(()=>footprintState.lighting?.cities.size===1);
+ }finally{resume()}
+ await p.waitForFunction(()=>footprintState.lighting?.ready);
  assert.deepEqual(errors,[]);
  await ctx.close();
  console.log(width,height,'Atlas browser PASS');

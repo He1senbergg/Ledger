@@ -1,10 +1,10 @@
 # 足迹地图的边界数据
 
-地球上的底色表示到访过的国家或地区。城市采用当地可用的市界、地方行政区或统计区域。苏格兰高地等面积很大的地区，单独游览景点时只标出地点。各地原始数据的年份不同，边界经过简化，仅供个人回忆使用。
+地球上的底色表示到访过的国家或地区。城市采用当地可用的市界、地方行政区或统计区域。实际到访的景点也会点亮所属行政区，途经点不点亮。各地原始数据的年份不同，边界经过简化，仅供个人回忆使用。
 
 ## 数据来源和许可
 
-- 国家和地区来自 [Natural Earth 1:50m Admin 0 Countries](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/)，公共领域。底图来源见 [TERRAIN-SOURCES](../annual/TERRAIN-SOURCES.md)。
+- 国家和地区来自 [Natural Earth 1:50m Admin 0 Countries](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/)，公共领域。美国本土相连的 48 州采用 [Natural Earth 1:10m](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) 的陆地轮廓，近岸海湾保留水面。底图来源见 [TERRAIN-SOURCES](../annual/TERRAIN-SOURCES.md)。
 - 中国地级区域来自 [Revolutionary GIS 的 1∶400 万地州界数据](https://github.com/justinelliotmeyers/-1_400-)。原始数据由国家基础地理信息系统提供，[开放数据说明](https://revolutionarygis.wordpress.com/2017/04/11/china-shapefile-data/)。由北京 1954 兰伯特投影转为经纬度。港澳轮廓和珠江口沿岸采用 [Natural Earth 1:10m Admin 0 Countries](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/)，邻接地市已沿海岸裁切。
 - 美国采用 [U.S. Census Bureau 2024 Cartographic Boundary Files, Places, 1:500,000](https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_place_500k.zip)，包含建制市和普查指定地区。
 - 英格兰、苏格兰和威尔士采用 [UK-GeoJSON 地方行政区](https://github.com/martinjc/UK-GeoJSON)，伦敦各区合并。Contains Ordnance Survey, Office of National Statistics, National Records Scotland and LPS Intellectual Property data © Crown copyright and database right [2016]. [Open Government Licence v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) and OS OpenData Licence.

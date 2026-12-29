@@ -155,11 +155,11 @@ test('private editions are optional, read-only and bounded',async()=>{
 test('manual routes preserve order, dates and transport, even offline',async()=>{
  const api=fixture({connected:false});
  await loadAtlas();
- const draft={title:'Test trip',stops:[{...point,name:'Start',date:'2020'},{...point,name:'Middle',date:'',transportFromPrevious:'walk'},{...point,name:'End',date:'2020-05',transportFromPrevious:'car'}]};
+ const draft={title:'Test trip',stops:[{...point,name:'Start',date:'2020'},{...point,name:'Middle',date:'',transportFromPrevious:'walk'},{...point,name:'End',date:'2020-05',transportFromPrevious:'emu'}]};
  const id=await saveRoute(draft);
  const {visits}=await loadAtlas();
  assert.deepEqual(visits.map(v=>v.name),['Start','Middle','End']);
- assert.deepEqual(visits.map(v=>v.transportFromPrevious),['','walk','car']);
+ assert.deepEqual(visits.map(v=>v.transportFromPrevious),['','walk','emu']);
  await saveRoute({...draft,id},true);
  assert.equal((await loadAtlas()).visits.length,0);
  assert.deepEqual(api.writes,[]);

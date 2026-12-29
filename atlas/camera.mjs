@@ -1,7 +1,7 @@
 /* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {createPainter} from './paint.mjs?v=4';
-import {plan,travel} from './motion.mjs?v=4';
+import {createPainter} from './paint.mjs?v=6';
+import {plan,travel} from './motion.mjs?v=6';
 const canvas=document.getElementById('globeCanvas');
 const pointers=new Map();
 let state, onPlace, onPosition, onTap, origin, pendingTap;
@@ -16,14 +16,14 @@ export function showWorld(stops,update,select,position,past,tap,cityCount,lighti
  window.setAnnualRealFootprint(0,{year:0,real:true,stops,canceled:[]});
  const first=stops.find(p=>p.kind!=='pass')||stops[0];
  const initial={lat:first?.lat??26,lon:first?.lon??108,zoom:1.04,showAll:true};
- state=initGlobe(0,{initial,update,shade,plan,travel,cityCount,past,lit:lighting,paint:createPainter(stops,lighting?past:null)});
+ state=initGlobe(0,{initial,update,shade,plan,travel,cityCount,past,lit:lighting,paint:createPainter(stops,past)});
 }
 
 export function setLighting(enabled){
  if(!state)return;
  const client=state.client;
  client.lit=enabled;
- client.paint=createPainter(state.f.stops,enabled?client.past:null);
+ if(enabled)client.paint.refreshCount();
  state.lighting=null;
  state.forceFrame=true;
  requestGlobeFrame();

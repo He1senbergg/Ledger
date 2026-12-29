@@ -1,5 +1,7 @@
 /* global v3, requestGlobeFrame, footprintState */
-let worker,seq=0;
+// Load public boundaries while the ledger connection is being established.
+const worker=new Worker(new URL('./boundary-worker.mjs?v=6',import.meta.url),{type:'module'});
+let seq=0;
 const vectors=new Map();
 
 function geometry(key,area){
@@ -39,40 +41,41 @@ function outline(s,project,R,shape){
  return path;
 }
 
-function cityFor(v,match,shapes){
- if(!match?.code)return null;
- const [west,south,east,north]=shapes[match.code];
- // A single landmark does not represent a large rural council area.
- if(v.kind==='place'&&match.iso==='GBR'&&Math.max(east-west,north-south)>5000)return null;
- return match.code;
-}
-
 export function regions(stops,past){
  const points=[...new Map([...past,...stops].filter(v=>v.kind!=='pass').map(v=>[v.id,v])).values()];
  const token=++seq;
  let matches={},shapes={},ready=false;
- worker??=new Worker(new URL('./boundary-worker.mjs?v=4',import.meta.url),{type:'module'});
+ function refreshCount(){
+  if(!ready||!footprintState?.client?.lit||footprintState.f.stops!==stops)return;
+  const selected=stops.filter(v=>!v.carry&&v.kind!=='pass');
+  const count=new Set(selected.map(v=>matches[v.id]?.code).filter(Boolean)).size;
+  if(count)footprintState.client.cityCount(count);
+ }
  worker.onmessage=({data})=>{
   if(data.seq!==token)return;
-  if(data.failed){document.getElementById('lights').title='部分边界无法读取，请刷新重试';return;}
+  if(data.failed)document.getElementById('lights').title='部分边界无法读取，请刷新重试';
   matches=data.matches;
   shapes=data.shapes;
   ready=data.ready;
-  if(ready&&footprintState?.client?.lit&&footprintState.f.stops===stops){
-   const selected=stops.filter(v=>!v.carry&&v.kind!=='pass');
-   const count=new Set(selected.map(v=>cityFor(v,matches[v.id],shapes)).filter(Boolean)).size;
-   if(count)footprintState.client.cityCount(count);
+  refreshCount();
+  if(footprintState?.client?.lit&&footprintState.f.stops===stops){
+   footprintState.forceFrame=true;
+   requestGlobeFrame();
   }
-  if(footprintState){footprintState.forceFrame=true;requestGlobeFrame();}
  };
  worker.postMessage({seq:token,points:points.map(({id,lat,lon,country})=>({id,lat,lon,country}))});
- return (s,c,project,R,arrived)=>{
+ // A fixed camera can reuse the projected coastlines between arrivals.
+ const outlines=new Map();
+ let frame;
+ function draw(s,c,project,R,arrived){
+  const view=[s.width,s.height,s.lat,s.lon,R].join(',');
+  if(view!==frame){frame=view;outlines.clear();}
   const countries=new Map(),cities=new Map();
   function add(v,active){
    const match=matches[v.id];
    if(!match||v.kind==='pass'||v.carry)return;
    if(match.iso)countries.set(match.iso,active);
-   const code=cityFor(v,match,shapes);
+   const code=match.code;
    if(code)cities.set(code,active);
   }
   for(const v of past)add(v,false);
@@ -83,7 +86,8 @@ export function regions(stops,past){
   c.fillStyle='#06132d48';c.fillRect(0,0,s.width,s.height);
   function paint(entries,city){
    for(const [key,active] of entries){
-    const path=outline(s,project,R,geometry(key,shapes[key]));
+    if(!outlines.has(key))outlines.set(key,outline(s,project,R,geometry(key,shapes[key])));
+    const path=outlines.get(key);
     if(!path)continue;
     if(city){
      c.fillStyle=active?'#09cae4b8':'#609cc174';
@@ -100,5 +104,7 @@ export function regions(stops,past){
   paint(countries,false);
   paint(cities,true);
   c.restore();
- };
+ }
+ draw.refreshCount=refreshCount;
+ return draw;
 }

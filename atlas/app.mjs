@@ -1,5 +1,5 @@
-import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=4';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=4';
+import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=6';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=6';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -10,7 +10,7 @@ const when=v=>v.dateLabel||v.date||'日期不详';
 const period=v=>v.date.slice(0,4)||'?';
 const unique=items=>[...new Set(items)];
 const url=new URL(location.href);
-let lighting=false,resetCount=()=>{};
+let lighting=true,resetCount=()=>{};
 let data={visits:[],storageMode:'unavailable'},shown=[],editUid,picking=false,loading=true;
 const writable=()=>!loading&&['cloud','local'].includes(data.storageMode);
 const selectOptions=(el,items,value)=>{
@@ -42,7 +42,6 @@ function syncPosition(){
 function render(){
  const latest=[...year.options].find(o=>/^\d{4}$/.test(o.value));
  $('lights').hidden=!latest;
- if(!latest)lighting=false;
  $('lights').setAttribute('aria-pressed',lighting);
  const past=year.value&&year.value!=='?'?data.visits.filter(v=>v.date&&period(v)<year.value&&v.kind!=='pass'):[];
  const within=data.visits.filter(v=>!year.value||period(v)===year.value);
@@ -76,7 +75,7 @@ function render(){
  $('storage').classList.toggle('warn',!!data.warning);
  range.max=Math.max(0,shown.length-1);
  range.disabled=shown.length<=1;
- showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,n=>{if(lighting)displayCount(n,'座城市');},lighting);
+ showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,n=>{if(lighting)displayCount(n,'座城市');},lighting&&!!latest);
 }
 async function refresh(uid,first=false){
  loading=true;

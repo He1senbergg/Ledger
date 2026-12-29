@@ -427,7 +427,7 @@ function globeSetMode(s,mode){
  for(let v of document.querySelectorAll('[data-globe-mode]'))v.setAttribute('aria-pressed',String(v.dataset.globeMode===mode));
  el('globeHint').textContent=mode==='flat'?'全球一次展示 · 点击城市查看记录':'拖动旋转 · 点击城市 · 播放年度足迹';
 }
-const TRANSPORT_LABELS=Object.freeze({highspeed:'高铁',bus:'巴士',unknown:'交通待确认',ferry:'轮船',plane:'飞机',metro:'地铁',shinkansen:'新干线',train:'火车',car:'汽车',walk:'步行'});
+const TRANSPORT_LABELS=Object.freeze({highspeed:'高铁',emu:'动车',bus:'巴士',unknown:'交通待确认',ferry:'轮船',plane:'飞机',metro:'地铁',shinkansen:'新干线',train:'火车',car:'汽车',walk:'步行'});
 function transportName(mode){return Object.hasOwn(TRANSPORT_LABELS,mode)?TRANSPORT_LABELS[mode]:'';}
 function currentLeg(s){const p=s.player?.phases[s.player.step];return p?.kind==='fly'?{from:s.f.stops[p.from],to:s.f.stops[p.i],mode:s.f.stops[p.i].transportFromPrevious}:null;}
 function globeStatus(s,phase){

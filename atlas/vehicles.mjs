@@ -51,9 +51,9 @@ function paint(ctx,mode){
   rect(-8,-2,2,4,1,ink);
   rect(0,-3.5,2,7,.6,pearl);
   sides(()=>rect(-16,-9,16,1.7,.7,gold));
- }else if(['highspeed','shinkansen','metro','train'].includes(mode)){
-  const fast=mode==='highspeed'||mode==='shinkansen';
-  const stripe={highspeed:red,shinkansen:'#137abd',train:'#188777',metro:gold}[mode];
+ }else if(['highspeed','emu','shinkansen','metro','train'].includes(mode)){
+  const fast=mode==='highspeed'||mode==='emu'||mode==='shinkansen';
+  const stripe={highspeed:red,emu:'#3865bb',shinkansen:'#137abd',train:'#188777',metro:gold}[mode];
   const nose=mode==='shinkansen'?24:fast?22:20;
   rect(-18,-5,22,10,2,ink);
   rect(-22,-7,14,14,2.4,ink);

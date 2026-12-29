@@ -40,7 +40,7 @@
   <div id="filters" hidden>
    <label><select id="yearFilter" aria-label="按年份筛选"></select><svg><use href="#down"/></svg></label>
    <label><select id="tripFilter" aria-label="按行程筛选"></select><svg><use href="#down"/></svg></label>
-   <button id="lights" aria-pressed="false" title="按年份点亮到访地">点亮</button>
+   <button id="lights" aria-pressed="true" title="按年份点亮到访地">点亮</button>
   </div>
  </section>
  <div id="camera">
@@ -94,7 +94,7 @@
    <datalist id="trips"></datalist>
    <label>上一站到这里<select name="transportFromPrevious">
     <option value="">不连线</option><option value="unknown">连线，交通方式未知</option>
-    <option value="car">汽车</option><option value="bus">巴士</option><option value="walk">步行</option><option value="plane">飞机</option><option value="highspeed">高铁</option><option value="train">火车</option>
+    <option value="car">汽车</option><option value="bus">巴士</option><option value="walk">步行</option><option value="plane">飞机</option><option value="highspeed">高铁</option><option value="emu">动车</option><option value="train">火车</option>
     <option value="ferry">轮船</option><option value="metro">地铁</option><option value="shinkansen">新干线</option>
    </select></label>
    <small>只连接同一行程中有日期的相邻两站。</small>
@@ -108,7 +108,7 @@
 <script src="../annual/land.js?v=transport-relief-2"></script>
 <script src="../annual/terrain-hires/index.js?v=bmng200407-v1"></script>
 <script src="terrain/index.js?v=1"></script>
-<script src="../annual/globe.js?v=atlas-4"></script>
-<script type="module" src="app.mjs?v=5"></script>
+<script src="../annual/globe.js?v=atlas-5"></script>
+<script type="module" src="app.mjs?v=6"></script>
 </body>
 </html>
