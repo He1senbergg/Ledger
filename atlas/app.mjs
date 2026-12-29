@@ -1,5 +1,5 @@
 import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=6';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=6';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=7';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;

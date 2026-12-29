@@ -15,7 +15,13 @@ export function plan(s,start){
  for(const {start:first,end:last} of s.chapters){
   for(let i=first;i<=last;){
    let j=i;
-   while(j<last&&fits(i,j+1,4))j++;
+   while(j<last&&fits(i,j+1,4)){
+    // Keep a compact sightseeing loop centred until the intercity leg
+    // starts. Including the distant station shrinks all earlier hops.
+    if(j-i>=2&&distance(j,j+1)>2&&fits(i,j,1)&&
+       new Set(a.slice(i,j+1).map(v=>v.id)).size>=3)break;
+    j++;
+   }
    // Keep a regional return journey in view for both directions.
    if(i===first&&last-i<=2&&fits(i,last,8))j=last;
    const prev=clusters.at(-1);

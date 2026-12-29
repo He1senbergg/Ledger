@@ -1,7 +1,7 @@
 /* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {createPainter} from './paint.mjs?v=6';
-import {plan,travel} from './motion.mjs?v=6';
+import {createPainter} from './paint.mjs?v=7';
+import {plan,travel} from './motion.mjs?v=7';
 const canvas=document.getElementById('globeCanvas');
 const pointers=new Map();
 let state, onPlace, onPosition, onTap, origin, pendingTap;

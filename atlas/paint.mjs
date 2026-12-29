@@ -105,7 +105,10 @@ export function createPainter(stops,past){
     vehicle=[b.transportFromPrevious,x,y,Math.atan2(v[1]-u[1],v[0]-u[0]),scale];
     const pad=24*scale;
     boxes.push({l:x-pad,r:x+pad,t:y-pad,d:y+pad});
-    if(length<115&&from[2]>0&&to[2]>0)local={from,to,a,b};
+    // A short hop still needs its destination label when zoomed in.
+    const nearby=globeAngle(vectors[i-1],vectors[i])<Math.PI/180&&
+     [from,to].every(([x,y])=>x>=0&&x<=s.width&&y>=45&&y<=s.height-45);
+    if((length<115||nearby)&&from[2]>0&&to[2]>0)local={from,to,a,b};
    }
   }
   c.setLineDash([]);

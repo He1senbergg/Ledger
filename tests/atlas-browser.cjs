@@ -122,6 +122,19 @@ async function run(browser,width,height){
   return [frames.length,new Set(frames).size,shots.some(x=>x.kind==='relocate')];
  });
  assert.deepEqual(drift,[25,1,false]);
+ // A compact loop followed by a distant stop must frame the loop alone.
+ const focus=await p.evaluate(()=>{
+  const s=footprintState;
+  const points=[0,.3,0,-.3,0,.4,0,.4,0,3.2].map((id,i)=>({
+   ...s.f.stops[0],lat:30+Math.abs(id)*.3,lon:120+id,id,name:'Test '+id,connectFromPrevious:i>0
+  }));
+  const route={...s,f:{stops:points},chapters:[{start:0,end:points.length-1}]};
+  const shots=globePlaybackPlan(route,0).filter(x=>x.kind==='fly');
+  const loop=shots.slice(0,-1).map(x=>x.target);
+  return [loop.length,new Set(loop.map(t=>[t.lat,t.lon,t.zoom].join(','))).size,
+   Math.abs(loop[0].lon-120)<.2,loop[0].zoom>40,shots.at(-1).target.lon>123];
+ });
+ assert.deepEqual(focus,[8,1,true,true,true]);
  await click('#globePlay');await p.waitForFunction(()=>footprintState.index===1,null,{timeout:30000});
  await click('#lights');assert.equal(await p.evaluate(()=>footprintState.play),true);
  await click('#globePlay');assert.equal(await p.evaluate(()=>footprintState.play),false);
