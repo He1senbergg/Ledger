@@ -58,7 +58,7 @@ jobs:
         if: steps.plan.outputs.version || inputs.check_only
         run: |
           python android/working/tests/test_weekly.py
-          android/gradlew -p android -PledgerVariant=release :app:testReleaseUnitTest
+          bash android/working/tests/robolectric.sh release
           node --test tests/valuation-separation.test.mjs time/core.test.mjs time/sync.test.mjs
           python android/working/tests/web.py
           node android/web/smoke.cjs

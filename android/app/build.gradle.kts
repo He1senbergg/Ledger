@@ -70,3 +70,11 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
         includeAndroidResources = true
     }
 }
+
+// CI has already verified the SDK jars. Local runs retain Robolectric's normal resolver.
+providers.environmentVariable("LEDGER_ROBOLECTRIC_DIR").orNull?.let { sdkDir ->
+    tasks.withType<Test>().configureEach {
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.dependency.dir", sdkDir)
+    }
+}
