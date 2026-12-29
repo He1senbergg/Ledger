@@ -141,15 +141,17 @@ private constructor(
     }
 
     companion object {
-        // A single archive may include both tile sets, the base map and boundaries.
-        const val ARCHIVE_LIMIT = 32000000
+        // A repository ZIP also contains the other sites. Bound both transfer and expansion.
+        private const val ATLAS_LIMIT = 40_000_000
+        const val ARCHIVE_LIMIT = ATLAS_LIMIT + 8_000_000
+        private const val UNPACKED_LIMIT = ATLAS_LIMIT + 16_000_000
         private val atlasFile = Regex(
             "(?:atlas/(?:[a-zA-Z0-9-]+[.](?:m?js|html|css|svg)|(?:countries|districts|places-us)[.]bin|terrain/(?:index|r[0-9]+-[0-9]+)[.]js|BOUNDARIES[.]md)|annual/(?:(?:cloud|credentials|narrative|prompt-state)[.]mjs|(?:real-bridge|land|globe)[.]js|terrain-hires/(?:index|b[0-9]+-[0-9]+-[0-9]+)[.]js|TERRAIN-SOURCES[.]md))"
         )
 
         fun fileLimit(name: String) = when (name) {
-            "annual/land.js" -> 8000000
-            "atlas/places-us.bin" -> 5000000
+            "annual/land.js" -> 12_000_000
+            "atlas/countries.bin", "atlas/districts.bin", "atlas/places-us.bin" -> 5_000_000
             else -> 3000000
         }
 
@@ -344,7 +346,7 @@ private constructor(
                 var data = old?.files?.get(name)
                 if (data == null || !blob(data).equals(id)) data = fetch.read(name, id)
                 total += data.size
-                if (data.isEmpty() || data.size > fileLimit(name) || total > (if (key == "atlas") 30000000 else 5500000) || !blob(data).equals(id))
+                if (data.isEmpty() || data.size > fileLimit(name) || total > (if (key == "atlas") ATLAS_LIMIT else 5500000) || !blob(data).equals(id))
                     throw IOException("changed during refresh")
                 result.put(name, data)
             }
@@ -423,7 +425,7 @@ private constructor(
                     if (++count > 2500 || !e.name.startsWith(prefix))
                         throw IOException("unexpected tree")
                     val name = e.name.substring(prefix.length)
-                    val data = read(zip, Math.min(fileLimit(name), 40000000 - total))
+                    val data = read(zip, Math.min(fileLimit(name), UNPACKED_LIMIT - total))
                     total += data.size
                     if (!allowed(name)) continue
                     if (result.containsKey(name) || data.isEmpty())
