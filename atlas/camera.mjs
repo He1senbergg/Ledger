@@ -1,12 +1,13 @@
 /* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {createPainter} from './paint.mjs';
+import {createPainter} from './paint.mjs?v=3';
+import {plan,travel} from './motion.mjs';
 const canvas=document.getElementById('globeCanvas');
 const pointers=new Map();
 let state, onPlace, onPosition, onTap, origin, pendingTap;
 const norm=lon=>((lon+180)%360+360)%360-180;
 
-export function showWorld(stops,update,select,position,past,tap){
+export function showWorld(stops,update,select,position,past,tap,cityCount){
  disposeGlobe();
  pointers.clear();
  onPlace=select;
@@ -15,7 +16,7 @@ export function showWorld(stops,update,select,position,past,tap){
  window.setAnnualRealFootprint(0,{year:0,real:true,stops,canceled:[]});
  const first=stops.find(p=>p.kind!=='pass')||stops[0];
  const initial={lat:first?.lat??26,lon:first?.lon??108,zoom:1.04,showAll:true};
- state=initGlobe(0,{initial,update,shade,paint:createPainter(stops,past)});
+ state=initGlobe(0,{initial,update,shade,plan,travel,cityCount,paint:createPainter(stops,past)});
 }
 
 function shade(ctx,x,y,r){

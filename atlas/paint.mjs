@@ -1,41 +1,7 @@
 /* global globePoint, globeCameraMix, globeAngle */
 import {drawVehicle} from './vehicles.mjs';
 
-// The illuminated area is a local cluster of cells, independent of political boundaries.
-function lightStamp(old){
- const canvas=document.createElement('canvas');
- canvas.width=canvas.height=256;
- const c=canvas.getContext('2d');
- c.translate(128,128);
- const g=c.createRadialGradient(0,0,6,0,0,128);
- g.addColorStop(0,old?'#accbffbb':'#eaffff');
- g.addColorStop(.52,old?'#76a6ff55':'#22ffdb99');
- g.addColorStop(1,old?'#68a0ff00':'#00e7ff00');
- c.fillStyle=g;c.fillRect(-128,-128,256,256);
- for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
-  const d=Math.max(Math.abs(i),Math.abs(j),Math.abs(i+j));
-  if(d>2)continue;
-  const x=27*i,y=31.18*(j+i/2);
-  c.beginPath();
-  for(let k=0;k<6;k++){
-   const a=k*Math.PI/3;
-   c.lineTo(x+17.6*Math.cos(a),y+17.6*Math.sin(a));
-  }
-  c.closePath();
-  c.fillStyle=old?'#b4d7ff70':['#ffffffee','#b2ffebcc','#36ffdb8c'][d];
-  c.fill();
-  c.strokeStyle=old?'#c2e2ff88':'#cefff5be';c.lineWidth=1.2;c.stroke();
- }
- return canvas;
-}
-const stamps=[];
-function illuminate(ctx,p,r,old){
- const i=+old;
- stamps[i]??=lightStamp(old);
- ctx.globalAlpha=old ? .64 : 1;
- ctx.drawImage(stamps[i],p[0]-r,p[1]-r,2*r,2*r);
- ctx.globalAlpha=1;
-}
+import {regions} from './regions.mjs';
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));
@@ -79,12 +45,12 @@ function label(ctx,name,x,y,focus,boxes,s){
 export function createPainter(stops,past){
  const vectors=stops.map(globePoint),paths=[];
  const history=new Map(past?.map(v=>[v.id,{point:globePoint(v),visit:v}]));
- const lighting=!!past;
+ const lighting=past&&regions(stops,past);
  return function paint(s,c,project,R){
   const end=s.showAll?stops.length-1:s.index;
   const arrived=end-(s.flightPoint||s.player&&['focus','relocate'].includes(s.cameraPhase)?1:0);
   const seen=new Set(),boxes=[],marks=[];
-  const radius=Math.min(105,14+R*.005);
+  if(lighting)lighting(s,c,project,R,arrived);
   s.markers=[];
   s.pastMarkers=[];
   c.lineJoin=c.lineCap='round';
@@ -93,18 +59,18 @@ export function createPainter(stops,past){
    if(v.kind==='pass'||lighting&&v.carry||seen.has(v.id))continue;
    seen.add(v.id);
    const p=project(vectors[i]),[x,y,z]=p;
-   if(z<=0||x< -radius||x>s.width+radius||y< -radius||y>s.height+radius)continue;
-   if(x<0||x>s.width||y<0||y>s.height)continue;
+   if(z<=0||x<0||x>s.width||y<0||y>s.height)continue;
    marks.push({x,y,index:i});
   }
   for(const [id,{point,visit}] of history){
    if(seen.has(id))continue;
    const p=project(point),[x,y,z]=p;
-   if(z<=0||x< -radius||x>s.width+radius||y< -radius||y>s.height+radius)continue;
-   illuminate(c,p,radius,true);
+   if(z<=0||x<0||x>s.width||y<0||y>s.height)continue;
+   c.beginPath();c.arc(x,y,2.1,0,Math.PI*2);
+   c.fillStyle='#b9daefb0';c.fill();
    s.pastMarkers.push({x,y,visit});
   }
-  if(lighting)for(const m of marks)illuminate(c,[m.x,m.y],radius,false);
+
   let vehicle;
   for(let i=1;i<=end;i++){
    const b=stops[i],a=stops[i-1];
@@ -135,10 +101,18 @@ export function createPainter(stops,past){
    if(s.markers.some(q=>Math.abs(q.x-m.x)<9&&Math.abs(q.y-m.y)<9))continue;
    s.markers.push(m);
    const {x,y,index}=m,focus=index===arrived&&!s.showAll;
-   marker(c,x,y,stops[index].kind,focus);
+   if(lighting){
+    c.beginPath();c.arc(x,y,focus?4:2.6,0,Math.PI*2);
+    c.fillStyle='#f3ffff';c.fill();
+   }else marker(c,x,y,stops[index].kind,focus);
    boxes.push({l:x-5,t:y-5,r:x+5,d:y+5});
   }
   for(const {x,y,index} of s.markers)label(c,stops[index].name,x,y,index===arrived&&!s.showAll,boxes,s);
+  if(lighting&&s.zoom>3)for(const {x,y,visit} of s.pastMarkers){
+   c.globalAlpha=.73;
+   label(c,visit.name,x,y,false,boxes,s);
+   c.globalAlpha=1;
+  }
   if(vehicle)drawVehicle(c,...vehicle);
  };
 }

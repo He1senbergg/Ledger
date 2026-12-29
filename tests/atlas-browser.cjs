@@ -9,8 +9,8 @@ async function run(browser,width,height){
  const p=await ctx.newPage(),errors=[];
  p.setDefaultTimeout(10000);
  p.on('pageerror',err=>errors.push(err.message));
- const types={'.html':'text/html;charset=UTF-8','.mjs':'text/javascript','.js':'text/javascript','.svg':'image/svg+xml','.css':'text/css'};
- await p.route('**/*',async r=>{
+ const types={'.bin':'application/octet-stream','.html':'text/html;charset=UTF-8','.mjs':'text/javascript','.js':'text/javascript','.svg':'image/svg+xml','.css':'text/css'};
+ await ctx.route('**/*',async r=>{
   const u=new URL(r.request().url());
   if(u.host!=='atlas.test'||!/^\/(atlas|annual)\//.test(u.pathname))return r.abort();
   const file=path.join(__dirname,'..',u.pathname.endsWith('/')?u.pathname+'index.html':u.pathname);
@@ -18,7 +18,7 @@ async function run(browser,width,height){
  });
  await p.goto('https://atlas.test/atlas/');
  const seed=async()=>{
- const v=[['A',30,120,'2025-01-01'],['B',35,131,'2025-01-02'],['C',39,-122,'2025-01-03'],['A',30,120,'2026-03-04'],['E',22,114,'2026-03-05']];
+ const v=[['A',30,120,'2025-01-01'],['B',35.01,135.77,'2025-01-02'],['C',39,-122,'2025-01-03'],['A',30,120,'2026-03-04'],['E',22.54,114.06,'2026-03-05']];
  await p.evaluate(visits=>localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits})),v.map(([name,lat,lon,date],i)=>({uid:'local:mock'+i,name:'Demo '+name,lat,lon,date,country:lon<0?'B':'A',tripTitle:'Trip '+date.slice(0,4),tripId:'manual:Trip '+date.slice(0,4),evidence:'Memo '+i,kind:i===4?'transit':i===2?'pass':'city',connectFromPrevious:i>0&&i!==3,transportFromPrevious:'plane'})));
  await p.reload();
  await p.waitForFunction(()=>footprintState?.markers.length&&footprintState.showAll);
@@ -42,31 +42,48 @@ async function run(browser,width,height){
  await click('#lights');
  assert.equal(await p.locator('#yearFilter').inputValue(),'2026');
  assert.equal(await p.locator('#lights').getAttribute('aria-pressed'),'true');
- // The overlay is transparent outside the visited regions. A transit
- // reached this year is bright, an earlier visit is dim, a pass stays dark.
- const checkLights=async playing=>p.evaluate(playing=>{
-  const s=footprintState,layer=document.createElement('canvas');
-  layer.width=350;layer.height=240;
-  const c=layer.getContext('2d');
-  const project=v=>[60+({120:0,131:1,'-122':2,114:3}[Math.round(globeLatLon(v).lon)]??0)*75,125,1];
-  const flightPoint=playing?globePoint(s.f.stops[0]):null;
-  const sample={...s,index:1,flightPoint,showAll:!playing,routeProgress:0};
-  s.client.paint(sample,c,project,800);
-  return [60,135,210,285].map(x=>c.getImageData(x,130,1,1).data[3]);
- },playing);
- const [active,past,pass,transit]=await checkLights(false);
- assert.ok(active>past&&past>0&&pass===0&&transit>past);
- assert.equal((await checkLights(true))[3],0,'no early arrival');
+ await p.waitForFunction(()=>footprintState.lighting?.ready);
+ const lights=await p.evaluate(()=>{
+  const s=footprintState;
+  const {countries,cities}=s.lighting;
+  const layer=document.createElement('canvas'),sample={...s,index:1,flightPoint:globePoint(s.f.stops[0]),showAll:false,routeProgress:0};
+  s.client.paint(sample,layer.getContext('2d'),()=>[10,10,1],800);
+  return [countries.get('CHN'),countries.get('JPN'),countries.has('USA'),[...cities.values()].sort(),[...sample.lighting.cities.values()].sort()];
+ });
+ assert.deepEqual(lights,[true,false,false,[false,true,true],[false,true]]);
  await click('#fullscreen');
  await p.waitForFunction(()=>document.querySelector('main').classList.contains('immersive'));
  for(const selector of ['#camera','#dock','main>header','footer','.summary'])assert.equal(await p.locator(selector).isVisible(),false);
  const screen=await p.locator('#globeCanvas').boundingBox();
  assert.equal(screen.height,height);
  if(touch)await p.touchscreen.tap(22,28);else await p.mouse.click(22,28);
+ assert.equal(await p.locator('#camera').isVisible(),false,'tap leaves playback immersive');
+ await p.goBack();
  await p.locator('#camera').waitFor();
+ assert.equal(new URL(p.url()).pathname,'/atlas/');
+ if(touch){
+  await p.evaluate(()=>document.documentElement.requestFullscreen=undefined);
+  await click('#fullscreen');
+  await p.touchscreen.tap(155,350);
+  assert.equal(await p.locator('#camera').isVisible(),false);
+  await p.setViewportSize({width:height,height:width});
+  await p.waitForFunction(()=>footprintState.width>footprintState.height);
+  assert.equal(await p.locator('#camera').isVisible(),false);
+  await p.goBack();
+  await p.locator('#camera').waitFor();
+  await p.setViewportSize({width,height});
+ }
  await click('#lights');
  await p.selectOption('#yearFilter','2026');assert.equal(await p.evaluate(()=>footprintState.f.stops.length),2);
  await p.selectOption('#yearFilter','');await p.selectOption('#tripFilter',{label:'Trip 2025'});assert.equal(await p.evaluate(()=>footprintState.f.stops.length),3);
+ const sequence=await p.evaluate(()=>{
+  const s=footprintState;
+  const points=[0,1,0,1,0].map((id,i)=>({...s.f.stops[0],lat:30+id*.3,lon:120+id*.4,id,connectFromPrevious:i>0}));
+  const route={...s,f:{stops:points},chapters:[{start:0,end:4}]};
+  const shots=globePlaybackPlan(route,0);
+  return [shots.slice(1,5).map(x=>x.kind),new Set(shots.filter(x=>x.kind==='fly').map(x=>x.target.lon)).size];
+ });
+ assert.deepEqual(sequence,[['fly','fly','fly','fly'],1]);
  await click('#globePlay');await p.waitForFunction(()=>footprintState.index===1,null,{timeout:30000});
  await click('#globePlay');assert.equal(await p.evaluate(()=>footprintState.play),false);
  await click('#world');assert.equal(await p.evaluate(()=>footprintState.showAll),true);

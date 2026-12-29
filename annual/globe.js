@@ -402,6 +402,7 @@ function globeClose(s,i){
 }
 function globePlaybackPlan(s,start){
  const a=s.f.stops,phases=[],reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(s.client?.plan&&!reduced)return s.client.plan(s,start);
  const push=(kind,i,ms,detail={})=>phases.push({kind,i,ms:reduced?(kind==='hold'||kind==='overviewHold'?220:1):ms,...detail});
  const first=globeClose(s,start),alreadyFramed=globeAngle(v3(s.lat,s.lon),v3(first.lat,first.lon))<rad(.01)&&Math.abs(Math.log(s.zoom/first.zoom))<.005;
  if(!alreadyFramed)push('focus',start,500);push('hold',start,200);
@@ -436,6 +437,7 @@ function globeStatus(s,phase){
  else if(label)el('globeHint').textContent=label;
 }
 function globeTarget(s,p){
+ if(p.target)return p.target;
  if(p.kind==='overview'||p.kind==='overviewHold')return globeFrame(s,p.g);
  if(p.kind==='focus'||p.kind==='hold'||p.kind==='relocate')return globeClose(s,p.i);
  if(p.kind==='finalZoom')return {...globeLatLon(globePoint(s.f.stops[p.i])),zoom:1};
@@ -458,16 +460,11 @@ function stepGlobePlayer(s,t){
  const q=clamp((t-player.started)/p.ms,0,1),ease=smooth(q);const a=player.from,b=player.to;
  let loc,zoom;const prevFlight=s.flightPoint,prevProgress=s.routeProgress;
  if(p.kind==='fly'){
-  const av=globePoint(s.f.stops[p.from]),bv=globePoint(s.f.stops[p.i]),progress=p.long||s.client?ease:q,edge=p.long?.28:.20;
+  const av=globePoint(s.f.stops[p.from]),bv=globePoint(s.f.stops[p.i]),progress=p.drift!=null?ease+(q-ease)*p.drift:p.long?ease:q,edge=p.long?.28:.20;
   s.flightPoint=globeCameraMix(av,bv,progress);s.routeProgress=progress;loc=globeLatLon(s.flightPoint);zoom=b.travelZoom;
   // Frame the flight within one continuous leg, arriving exactly at the next close camera.
-  if(s.client){
-   // Track a fraction of the offset on short routes so the vehicle can
-   // move across the frame. Blend out of tight city shots gradually.
-   const swing=Math.sin(Math.PI*q)**2,track=p.long?1:.54;
-   const center=globeCameraMix(v3(a.lat,a.lon),v3(b.lat,b.lon),ease);
-   loc=globeLatLon(globeCameraMix(center,s.flightPoint,track*swing));
-   zoom=zoomMix(zoomMix(a.zoom,b.zoom,ease),b.travelZoom,swing);
+  if(p.target&&s.client?.travel){
+   ({loc,zoom}=s.client.travel(a,b,q));
   }else if(q<edge){const k=smooth(q/edge);loc=globeLatLon(globeCameraMix(v3(a.lat,a.lon),s.flightPoint,k));zoom=zoomMix(a.zoom,b.travelZoom,k);}
   else if(q>1-edge){const k=smooth((q-1+edge)/edge);loc=globeLatLon(globeCameraMix(s.flightPoint,v3(b.lat,b.lon),k));zoom=zoomMix(b.travelZoom,b.zoom,k);}
  }else{const hold=p.kind==='hold'||p.kind==='overviewHold';loc=hold?{lat:b.lat,lon:b.lon}:globeLatLon(globeCameraMix(v3(a.lat,a.lon),v3(b.lat,b.lon),ease));zoom=hold?b.zoom:zoomMix(a.zoom,b.zoom,ease);}
@@ -478,7 +475,17 @@ function stepGlobePlayer(s,t){
  s.terrainWaiting=false;
  s.lat=loc.lat;s.lon=loc.lon;s.zoom=zoom;
  if(p.kind==='fly'&&q<.95&&(!player.prefetchedAt||t-player.prefetchedAt>180)){player.prefetchedAt=t;const ahead=globeLatLon(globeCameraMix(globePoint(s.f.stops[p.from]),globePoint(s.f.stops[p.i]),Math.min(1,q+.24)));warmRegional(s,{...ahead,zoom:Math.min(b.zoom,b.travelZoom)});}
- if(q>=1){player.step++;return enterGlobePhase(s,t)}return true;
+ if(q>=1){
+  player.step++;
+  const next=player.phases[player.step];
+  if(s.client&&p.kind==='fly'&&next?.kind==='fly'&&p.ms>1){
+   const boundary=player.started+p.ms;
+   if(!enterGlobePhase(s,boundary))return false;
+   return stepGlobePlayer(s,t);
+  }
+  return enterGlobePhase(s,t);
+ }
+ return true;
 }
 function footprintMarkup(y){
  const f=makeFootprint(y);

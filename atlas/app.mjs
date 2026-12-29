@@ -1,5 +1,5 @@
 import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=2';
-import {showWorld,overview,seek,center,position,zoomBy} from './camera.mjs?v=2';
+import {showWorld,overview,seek,center,position,zoomBy} from './camera.mjs?v=3';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -56,7 +56,8 @@ function render(){
  }
  const visits=shown.filter(v=>!v.carry&&v.kind!=='pass');
  const places=unique(visits.map(v=>v.id)).length,countries=unique(visits.map(v=>v.country).filter(Boolean)).length;
- $('summary').innerHTML=shown.length?'<b>'+places+'</b> 个地点'+(countries?'　<b>'+countries+'</b> 个国家和地区':''):'我的足迹';
+ const displayCount=(n,unit)=>$('summary').innerHTML=shown.length?'<b>'+n+'</b> '+unit+(countries?'　<b>'+countries+'</b> 个国家和地区':''):'我的足迹';
+ displayCount(places,'个地点');
  $('filters').hidden=!data.visits.length;
  $('empty').hidden=!!shown.length;
  $('player').hidden=!shown.length;
@@ -71,7 +72,7 @@ function render(){
  $('storage').classList.toggle('warn',!!data.warning);
  range.max=Math.max(0,shown.length-1);
  range.disabled=shown.length<=1;
- showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,leaveScreen);
+ showWorld(shown,update,v=>{if(!picking)place(v);},syncPosition,past,isImmersive,n=>displayCount(n,'座城市'));
 }
 async function refresh(uid,first=false){
  loading=true;
@@ -108,20 +109,33 @@ $('lights').onclick=()=>{
  }else render();
 };
 const main=document.querySelector('main');
-function leaveScreen(){
- if(!main.classList.contains('immersive'))return false;
+const isImmersive=()=>main.classList.contains('immersive');
+function exitView(){
  main.classList.remove('immersive');
  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
- return true;
+}
+function backFromView(){
+ if(!isImmersive())return;
+ exitView();
+ if(history.state?.atlasScreen)history.back();
 }
 $('fullscreen').onclick=()=>{
+ if(isImmersive())return;
+ history.pushState({atlasScreen:true},'',location.href);
  main.classList.add('immersive');
  $('globeCanvas').focus({preventScroll:true});
- document.documentElement.requestFullscreen?.({navigationUI:'hide'}).catch(()=>{});
+ // Android WebViews often treat a fullscreen request as landscape video.
+ // Keep their current viewport and let system Back consume our history entry.
+ const embedded=/; wv\)|Version\/4\.0.*Chrome.*Mobile/i.test(navigator.userAgent);
+ if(!embedded)document.documentElement.requestFullscreen?.({navigationUI:'hide'}).catch(()=>{});
 };
-document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)leaveScreen();});
+window.addEventListener('popstate',e=>{
+ if(isImmersive()&&!e.state?.atlasScreen)exitView();
+ else if(e.state?.atlasScreen)main.classList.add('immersive');
+});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)backFromView();});
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape')leaveScreen();
+ if(e.key==='Escape')backFromView();
  if(e.code==='Space'&&main.classList.contains('immersive')){
   e.preventDefault();
   if(!e.repeat&&shown.length)$('globePlay').click();
@@ -267,12 +281,12 @@ $('storage').onclick=()=>panel('足迹数据',
  '<button class="wide" data-refresh>重新读取</button>');
 $('about').onclick=()=>panel('关于足迹',
  '<p>拖动旋转，双指或滚轮缩放。点标记查看这个地方的历次记录。地球按钮可恢复全览。</p>'+
- '<p>全屏后轻点地图退出。播放中也可以全屏，空格键暂停或继续。</p>'+
- '<p>「点亮」默认展示所选年份，未选年份时取最近一年。青色是当年已到访的地点，淡蓝色是往年足迹。点光斑可查看记录。光斑示意地点周边，不代表行政范围。</p>'+
+ '<p>全屏后用系统返回手势、返回键或 Esc 退出。播放中也可以全屏，空格键暂停或继续。</p>'+
+ '<p>「点亮」默认展示所选年份，未选年份时取最近一年。到访国家铺底色，城市亮青色，往年足迹淡蓝。部分地区按当地行政区显示，缺少边界时保留地点标记。点标记可查看记录。</p>'+
  '<p>圆点代表地点，三角代表山峰，菱形代表中转。下车或下飞机换乘也会点亮。只经过、没下车的站选「途经」，不点亮。虚线表示路线未经确认。连线只示意方向，不代表实际轨迹。</p>'+
  '<p>地图采用 Natural Earth，东亚及北美局部采用 NASA Blue Marble 2004 年地形图。地图仅供回忆，无法精确定位到街道。</p>'+
  '<p class="globe-attrib">争议九段线示意改绘自 <a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c">mapmakersami</a>，按 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 授权，不用于界定主权。</p>'+
- '<a href="../annual/TERRAIN-SOURCES.md">底图来源及许可</a>');
+ '<a href="../annual/TERRAIN-SOURCES.md">底图来源及许可</a>　<a href="./BOUNDARIES.md">行政区数据来源</a>');
 
 const fields=form.elements;
 function edit(v={},again=false){
