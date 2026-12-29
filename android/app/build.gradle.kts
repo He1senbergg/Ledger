@@ -54,3 +54,16 @@ android {
 // Signing is isolated in build.py and in the publish job. Never generate a debug keystore.
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("debug")) { it.enable = false }
 tasks.named("preBuild") { dependsOn(prepareLedger) }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+}
+
+// This app only builds a release variant. Keep host tests independent of a device or signing.
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
+        enable = true
+        includeAndroidResources = true
+    }
+}

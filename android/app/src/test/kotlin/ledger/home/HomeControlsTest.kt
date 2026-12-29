@@ -1,0 +1,171 @@
+package ledger.home
+
+import android.app.Activity
+import android.app.Application
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/** Exercise real View dispatch, including the Android double-tap timeout. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+class HomeControlsTest {
+    private val main = shadowOf(Looper.getMainLooper())
+    private val timeout = ViewConfiguration.getDoubleTapTimeout().toLong() + 80L
+
+    private fun home(owner: String = "example"): Activity {
+        val app = RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("environment", 0).edit().putBoolean("complete", true).commit()
+        val ledger = Class.forName(app.packageName + ".Ledger").asSubclass(Activity::class.java)
+        val controller = Robolectric.buildActivity(ledger)
+        val activity = controller.get()
+        activity.getPreferences(0).edit().putString("owner", owner).commit()
+        controller.setup().windowFocusChanged(true)
+        main.idle()
+        return activity
+    }
+
+    private fun find(view: View, name: String): View? {
+        if (view.javaClass.simpleName == name) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) find(view.getChildAt(i), name)?.let { return it }
+        }
+        return null
+    }
+
+    private fun Activity.button(name: String = "ThemeButton") =
+        requireNotNull(find(window.decorView, name)) { name }
+
+    private fun waitMs(ms: Long) = main.idleFor(Duration.ofMillis(ms))
+
+    private fun tap(button: View, cancel: Boolean = false) {
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                button.width / 2f, button.height / 2f, 0)
+            try { assertTrue(button.dispatchTouchEvent(event)) } finally { event.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN)
+        waitMs(48)
+        send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP)
+    }
+
+    @Test fun doubleTapOnlyChangesRotationAndSingleTapKeepsLock() {
+        val activity = home()
+        val key = activity.button()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+        tap(key)
+        waitMs(60)
+        tap(key)
+        waitMs(timeout)
+        assertSame(key, activity.button())
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, activity.requestedOrientation)
+        assertTrue(key.contentDescription.contains("自动旋转"))
+        assertTrue(key.contentDescription.contains("随系统"))
+        tap(key)
+        waitMs(60)
+        tap(key)
+        waitMs(timeout)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+        assertTrue(key.contentDescription.contains("方向已锁定"))
+        for (label in listOf("日间", "夜间", "随系统")) {
+            tap(activity.button())
+            waitMs(timeout)
+            assertTrue(activity.button().contentDescription.toString().startsWith("外观：" + label))
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+        }
+    }
+
+    @Test fun cancelAndLeavingHomeDiscardTheGesture() {
+        val activity = home()
+        val key = activity.button()
+        tap(key, cancel = true)
+        waitMs(timeout)
+        assertSame(key, activity.button())
+        tap(key)
+        (key.parent as ViewGroup).removeView(key)
+        waitMs(timeout)
+        assertFalse(activity.getSharedPreferences("appearance", 0).contains("mode"))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+    }
+
+    @Test fun gapAndCancelledSecondTapDoNothing() {
+        val activity = home()
+        val key = activity.button()
+        val globe = activity.button("AtlasButton")
+        val row = key.parent as ViewGroup
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                (key.left + globe.right) / 2f, row.height / 2f, 0)
+            try { assertFalse(row.dispatchTouchEvent(event)) } finally { event.recycle() }
+        }
+        tap(key)
+        waitMs(60)
+        tap(key, cancel = true)
+        waitMs(timeout)
+        assertSame(key, activity.button())
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+        assertFalse(activity.getSharedPreferences("appearance", 0).contains("mode"))
+    }
+
+    @Test fun lockingRespectsBothLandscapeDirections() {
+        val app = RuntimeEnvironment.getApplication()
+        val rotation = Class.forName(app.packageName + ".AppRotation")
+        val fixed = rotation.getMethod("fixedDirection", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+        val instance = rotation.getField("INSTANCE").get(null)
+        val landscape = android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            fixed.invoke(instance, landscape, android.view.Surface.ROTATION_90))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+            fixed.invoke(instance, landscape, android.view.Surface.ROTATION_270))
+    }
+
+    @Test fun accessibleRotationIsIndependentOfAppearance() {
+        val activity = home()
+        val key = activity.button()
+        val action = key.createAccessibilityNodeInfo().actionList.single { it.label == "允许自动旋转" }
+        assertTrue(key.performAccessibilityAction(action.id, null))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, activity.requestedOrientation)
+        assertTrue(key.contentDescription.contains("随系统"))
+        val reopened = home()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR, reopened.requestedOrientation)
+        assertTrue(reopened.button().contentDescription.contains("自动旋转"))
+    }
+
+    @Test fun globeOpensOnlyTheOwnersAtlasAndDoesNotChangePreferences() {
+        val activity = home()
+        val globe = activity.button("AtlasButton")
+        val key = activity.button()
+        assertSame(globe.parent, key.parent)
+        assertTrue(globe.width > 0 && globe.width == key.width && globe.right < key.left)
+        assertTrue(globe.performClick())
+        val intent = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://example.github.io/Ledger/atlas/", intent.dataString)
+        assertEquals(setOf("android.support.customtabs.extra.SESSION"), intent.extras!!.keySet())
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+        assertFalse(activity.getSharedPreferences("appearance", 0).contains("mode"))
+    }
+
+    @Test fun missingOwnerNeverOpensAnUnrelatedSite() {
+        val activity = home("")
+        activity.button("AtlasButton").performClick()
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+}

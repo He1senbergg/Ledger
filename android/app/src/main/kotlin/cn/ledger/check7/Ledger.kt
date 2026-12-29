@@ -91,6 +91,26 @@ open class Ledger : Activity() {
         if (::theme.isInitialized && theme.mode == AppTheme.Mode.SYSTEM) updateAppearance(AppTheme.resolve(this, config))
     }
 
+    private fun openAtlas() {
+        if (owner.isEmpty()) {
+            configure()
+            return
+        }
+        // Use the owner's Pages origin and browser storage. No native credential bridge.
+        val url = Uri.parse("https://$owner.github.io/Ledger/atlas/")
+        val intent = Intent(Intent.ACTION_VIEW, url)
+        intent.addCategory(Intent.CATEGORY_BROWSABLE)
+        // A null session opts into a Custom Tab with a regular browser fallback.
+        intent.putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            message("没有可用的浏览器，无法打开 AtlasLedger")
+        } catch (e: SecurityException) {
+            message("系统未允许打开 AtlasLedger，请检查浏览器设置")
+        }
+    }
+
     private fun switchAppearance() {
         updateAppearance(AppTheme.of(this))
     }
@@ -170,7 +190,7 @@ open class Ledger : Activity() {
         // Keep the lock and account footer aligned across editions without invisible touch targets.
         val settings = LinearLayout(this)
         settings.setGravity((Gravity.END or Gravity.CENTER_VERTICAL))
-        settings.addView(ThemeButton.controls(this, theme, ::switchAppearance))
+        settings.addView(ThemeButton.controls(this, theme, ::switchAppearance, ::openAtlas))
         list.addView(settings, LinearLayout.LayoutParams(-1, dp(96)))
         val configureOwner: TextView = action((if (owner.isEmpty()) "设置 GitHub 仓库所有者" else "GitHub · " + owner), theme.green, { v -> configure() })
         configureOwner.setBackground(null)

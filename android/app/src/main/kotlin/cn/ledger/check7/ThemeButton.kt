@@ -8,28 +8,44 @@ import android.view.*
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 
-/** Draw in the same 96-unit circle as RotationLockView. */
+/** Single tap for appearance, double tap for this app’s orientation. */
 class ThemeButton : View {
     private val pen: Paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gear: Path = Path()
     private val theme: AppTheme
 
+    private val gestures: GestureDetector
+    private var locked = false
+    private val toggleLabel get() = if (locked) "允许自动旋转" else "锁定当前方向"
+
     constructor(owner: Activity, theme: AppTheme, update: Runnable) : super(owner) {
         this.theme = theme
-        setFocusable(true)
-        var current: String = theme.mode.label
-        if (theme.mode == AppTheme.Mode.SYSTEM) current += (if (theme.night) "（夜间）" else "（日间）")
-        val label: String = "外观：" + current + "，点击切换到" + theme.mode.next().label
-        setContentDescription(label)
-        setTooltipText(label)
-        val mask = GradientDrawable()
-        mask.setShape(GradientDrawable.OVAL)
-        mask.setColor(Color.WHITE)
-        setBackground(RippleDrawable(ColorStateList.valueOf(theme.pick(0x20126457, 0x338adabd)), null, mask))
-        setOnClickListener({ v ->
+        isFocusable = true
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+        }
+        background = RippleDrawable(ColorStateList.valueOf(theme.pick(0x20126457, 0x338adabd)), null, mask)
+        setOnClickListener {
             AppTheme.cycle(owner)
             update.run()
+        }
+        // Wait for Android's single-tap confirmation. Changing theme earlier rebuilds
+        // the home screen and would deliver the second tap to a different View.
+        gestures = GestureDetector(owner, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!isAttachedToWindow || !hasWindowFocus()) return false
+                return performClick()
+            }
+
+            override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_UP && isPressed) toggleRotation()
+                return true
+            }
         })
+        syncLock()
         pen.setStrokeCap(Paint.Cap.ROUND)
         pen.setStrokeJoin(Paint.Join.ROUND)
         // Eight teeth with rounded shoulders and an open hub.
@@ -47,9 +63,72 @@ class ThemeButton : View {
         gear.addCircle(0f, 0f, 8f, Path.Direction.CW)
     }
 
+    private fun syncLock() {
+        locked = AppRotation.locked(context)
+        val state = if (locked) "方向已锁定" else "自动旋转"
+        val dayNight = if (theme.night) "夜间" else "日间"
+        val current = if (theme.mode == AppTheme.Mode.SYSTEM) "随系统（$dayNight）" else theme.mode.label
+        contentDescription = "外观：$current，$state"
+        tooltipText = "单击切换到${theme.mode.next().label}，双击$toggleLabel"
+        invalidate()
+    }
+
+    private fun toggleRotation() {
+        AppRotation.toggle(context as Activity)
+        syncLock()
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                drawableHotspotChanged(event.x, event.y)
+                isPressed = true
+            }
+            MotionEvent.ACTION_MOVE -> if (event.x !in 0f..width.toFloat() || event.y !in 0f..height.toFloat()) isPressed = false
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> isPressed = false
+        }
+        gestures.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP) isPressed = false
+        return true
+    }
+
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
-        info.setClassName(Button::class.java.getName())
+        info.className = Button::class.java.name
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "切换外观"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.toggle_rotation, toggleLabel))
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+        if (action != R.id.toggle_rotation || !isEnabled) return super.performAccessibilityAction(action, arguments)
+        toggleRotation()
+        return true
+    }
+
+    private fun drawChain(canvas: Canvas) {
+        // Broad links alternate with edge-on links. Leave a cutout where each
+        // connector crosses its neighbour so the chain reads at 68 dp.
+        val step = 360f / 12
+        canvas.save()
+        pen.strokeWidth = 2.6f
+        repeat(12) {
+            canvas.drawRoundRect(-8.3f, -46f, 8.3f, -38f, 4f, 4f, pen)
+            canvas.rotate(step)
+        }
+        canvas.rotate(step / 2)
+        repeat(12) {
+            pen.color = theme.surface
+            pen.strokeWidth = 5.7f
+            canvas.drawLine(-6f, -41.6f, 6f, -41.6f, pen)
+            pen.color = theme.green
+            pen.strokeWidth = 2.8f
+            canvas.drawLine(-6f, -41.6f, 6f, -41.6f, pen)
+            canvas.rotate(step)
+        }
+        canvas.restore()
     }
 
     protected override fun onDraw(canvas: Canvas) {
@@ -62,7 +141,7 @@ class ThemeButton : View {
         pen.setColor(theme.green)
         pen.setStyle(Paint.Style.STROKE)
         pen.setStrokeWidth(1.7f)
-        canvas.drawCircle(0f, 0f, 47f, pen)
+        if (locked) drawChain(canvas) else canvas.drawCircle(0f, 0f, 47f, pen)
         pen.setStrokeWidth(3.2f)
         if (theme.mode == AppTheme.Mode.SYSTEM) {
             canvas.drawPath(gear, pen)
@@ -94,15 +173,15 @@ class ThemeButton : View {
     }
 
     companion object {
-        fun controls(owner: Activity, theme: AppTheme, update: Runnable): View {
+        fun controls(owner: Activity, theme: AppTheme, update: Runnable, atlas: Runnable): View {
             val row = LinearLayout(owner)
             row.setGravity(Gravity.CENTER_VERTICAL)
             val density: Float = owner.getResources().getDisplayMetrics().density
             val size: Int = Math.round(68 * density)
-            row.addView(ThemeButton(owner, theme, update), size, size)
+            row.addView(AtlasButton(owner, theme, atlas), size, size)
             val lock = LinearLayout.LayoutParams(size, size)
             lock.setMarginStart(Math.round(8 * density))
-            row.addView(RotationLockView(owner), lock)
+            row.addView(ThemeButton(owner, theme, update), lock)
             return row
         }
     }
