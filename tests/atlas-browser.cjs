@@ -334,6 +334,30 @@ async function run(browser,width,height){
  for(const name of ['克什米尔','印巴停火线','（巴基斯坦实际控制区）','（印度实际控制区）']){
   assert.equal(detail.labels.filter(t=>t===name).length,3);
  }
+ // Preview a cancellation while the only visit is on another continent.
+ await p.route('**/atlas/data.mjs?*',r=>r.fulfill({contentType:'text/javascript',body:`
+  export * from './data.mjs';
+  import {loadAtlas as load} from './data.mjs';
+  export async function loadAtlas(){
+   return {...await load(),canceled:[{flight:'DEMO',transport:'plane',date:'2025-01-03',
+    from:{name:'A',lat:49,lon:2},to:{name:'B',lat:40,lon:-3},note:'Test only',reason:''}]};
+  }`}));
+ await p.reload();
+ await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
+ const position=()=>p.evaluate(()=>{
+  const s=footprintState;
+  return [s.lat,s.lon,s.zoom,s.index,s.f.stops.length,s.lighting.cities.size];
+ });
+ const original=await position();
+ await click('#library');await fill('#query','DEMO');
+ assert.equal(await p.locator('[data-visit]').count(),0);
+ await click('[data-plan]');
+ await p.waitForFunction(()=>footprintState.preview?.flight==='DEMO');
+ assert.match(await p.innerText('#detailBody'),/航班取消/);
+ assert.deepEqual((await position()).slice(3),original.slice(3));
+ await p.goBack();await p.locator('#query').waitFor();
+ assert.equal(await p.inputValue('#query'),'DEMO');
+ assert.deepEqual(await position(),original);
  assert.deepEqual(errors,[]);
  await ctx.close();
  console.log(width,height,'Atlas browser PASS');

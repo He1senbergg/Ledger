@@ -1,4 +1,4 @@
-/* global globePoint, globeCameraMix, globeAngle */
+/* global globePoint, globeCameraMix, globeAngle, clamp */
 import {drawVehicle} from './vehicles.mjs?v=6';
 import {beforeLongFlight} from './motion.mjs?v=12';
 
@@ -19,6 +19,29 @@ function path(ctx,project,points,head){
   visible=true;
  }
  if(visible&&head&&head.p[2]>0)ctx.lineTo(head.p[0],head.p[1]);
+}
+function canceledRoute(c,project,plan,s){
+ const a=globePoint(plan.from),b=globePoint(plan.to);
+ const [x,y]=project(a),[u,v]=project(b);
+ const orange='#e7ae76';
+ c.save();
+ c.fillStyle='#06132259';c.fillRect(0,0,s.width,s.height);
+ c.lineWidth=2.3;c.strokeStyle=orange;
+ c.save();
+ c.beginPath();c.rect(0,0,s.width,s.height);c.moveTo(u+6,v);c.arc(u,v,6,0,Math.PI*2);c.clip('evenodd');
+ c.setLineDash([6,6]);
+ path(c,project,track(a,b));
+ c.stroke();c.restore();
+ c.beginPath();c.arc(x,y,4,0,Math.PI*2);c.fillStyle='#fff4db';c.fill();
+ c.beginPath();c.arc(u,v,6,0,Math.PI*2);c.stroke();
+ c.textAlign='center';c.font='600 15px system-ui,sans-serif';
+ for(const [text,px,py] of [[plan.from.name,x,y+26],[plan.to.name,u,v+26],[plan.transport==='plane'?'航班取消':'未成行',u,v-17]]){
+  const w=Math.min(c.measureText(text).width,s.width-12);
+  const tx=clamp(px,w/2+6,s.width-w/2-6),ty=clamp(py,18,s.height-6);
+  c.strokeStyle='#071727';c.lineWidth=4;c.strokeText(text,tx,ty,w);
+  c.fillStyle=orange;c.fillText(text,tx,ty,w);
+ }
+ c.restore();
 }
 function marker(c,x,y,kind,focus){
  const r=focus?5:3.3;
@@ -59,6 +82,7 @@ export function createPainter(stops,past){
   const summary=s.client.summary;
   const activeTrip=!s.showAll&&stops[end]?.tripId;
   if(lighting)lighting(s,c,project,R,arrived);
+  if(s.preview)return canceledRoute(c,project,s.preview,s);
   s.markers=[];
   s.pastMarkers=[];
   c.lineJoin=c.lineCap='round';

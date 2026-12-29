@@ -1,5 +1,5 @@
 import {cloudTokens, createCloudClient} from '../annual/cloud.mjs?v=atlas-1';
-import {curatedFootprint} from '../annual/narrative.mjs';
+import {curatedFootprint} from '../annual/narrative.mjs?v=atlas-2';
 import {FIRST_REVIEW_YEAR, localDay} from '../annual/prompt-state.mjs';
 
 const LOCAL_KEY='atlasledger.visits.v1';
@@ -67,7 +67,7 @@ async function annualVisits(client,warnings){
   const last=Math.max(FIRST_REVIEW_YEAR,Number(localDay().slice(0,4)));
   years=Array.from({length:last-FIRST_REVIEW_YEAR+1},(_,i)=>FIRST_REVIEW_YEAR+i);
  }
- const result=[];
+ const result=[],canceled=[];
  for(const year of years){
   try{
    const narrative=await client.getNarrative(year);
@@ -75,6 +75,9 @@ async function annualVisits(client,warnings){
    if(!input)continue;
    const stops=input.stops.filter(s=>s?.status!=='canceled'&&s?.status!=='cancelled');
    const footprint=curatedFootprint({...input,stops},year);
+   for(const plan of footprint?.canceled||[]){
+    canceled.push({...plan,tripId:plan.tripId?year+':'+plan.tripId:''});
+   }
    const complete=footprint&&footprint.stops.length===stops.length;
    if(!complete)warnings.push(year+' 年有地点未能载入。');
    for(const [i,stop] of (footprint?.stops||[]).entries()){
@@ -85,12 +88,12 @@ async function annualVisits(client,warnings){
    }
   }catch{warnings.push(year+' 年足迹未能读取。');}
  }
- return result;
+ return {annual:result,canceled};
 }
 
 export async function loadAtlas(){
  const warnings=[];
- let local=[],remote=[],annual=[],routes=[],mode='unavailable';
+ let local=[],remote=[],annual=[],canceled=[],routes=[],mode='unavailable';
  try{local=localFile().visits;mode='local';}
  catch{warnings.push('本机足迹无法读取，请检查浏览器存储。');}
  try{
@@ -99,7 +102,7 @@ export async function loadAtlas(){
    const client=cloud();
    await client.verified();
    const [file,history]=await Promise.allSettled([client.getAtlas(),annualVisits(client,warnings)]);
-   if(history.status==='fulfilled')annual=history.value;
+   if(history.status==='fulfilled')({annual,canceled}=history.value);
    else warnings.push('历年足迹未能读取。');
    if(file.status==='rejected')throw file.reason;
    const remoteFile=file.value?checkedFile(file.value.value,'cloud'):empty();
@@ -141,7 +144,7 @@ export async function loadAtlas(){
   if(!linked)v.connectFromPrevious=false;
   delete v.previousUid;
  }
- return {visits,warning:warnings.join(' '),storageMode};
+ return {visits,canceled,warning:warnings.join(' '),storageMode};
 }
 
 async function change(uid,input){

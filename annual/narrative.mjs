@@ -23,7 +23,8 @@ export function curatedFootprint(input,year){
  });
  const canceled=(Array.isArray(input.canceled)?input.canceled:[]).slice(0,100).flatMap(x=>{
   const from=point(x?.from),to=point(x?.to);if(!from||!to||!day(x.date))return [];
-  return [{from,to,date:x.date,status:'canceled',transport:['highspeed','ferry','plane','metro','shinkansen','train'].includes(x.transport||x.transportFromPrevious)?(x.transport||x.transportFromPrevious):'',reason:txt(x.reason),source:txt(x.source),id:txt(x.id,80)}];
+  return [{from,to,date:x.date,status:'canceled',tripId:txt(x.tripId,80),flight:txt(x.flight,32),note:txt(x.note),
+   transport:['highspeed','ferry','plane','metro','shinkansen','train'].includes(x.transport||x.transportFromPrevious)?(x.transport||x.transportFromPrevious):'',reason:txt(x.reason),source:txt(x.source),id:txt(x.id,80)}];
  });
  const unlocatedCanceled=(Array.isArray(input.unlocatedCanceled)?input.unlocatedCanceled:[]).slice(0,100).filter(x=>day(x?.date)).map(x=>({date:x.date,reason:txt(x.reason),path:txt(x.path)}));
  const actual=stops.filter(x=>['city','mountain'].includes(x.kind));
