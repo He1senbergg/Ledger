@@ -1,6 +1,6 @@
 // Resolve coordinates locally. Fetch the same three layers for every itinerary.
 async function read(name){
- const response=await fetch('./'+name+'.bin?v='+(name==='countries'?6:4),{cache:'force-cache'});
+ const response=await fetch('./'+name+'.bin?v='+(name==='places-us'?4:7),{cache:'force-cache'});
  if(!response.ok)throw Error(name);
  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
 }
@@ -13,8 +13,7 @@ for(const name of ['countries','districts','places-us']){
   else areas.USA=rows;
  },()=>{failed=true;}).then(()=>{loaded++;resolvePoints();});
 }
-const aliases={'中国':'CHN','中国香港':'HKG','香港':'HKG','中国澳门':'MAC','澳门':'MAC','美国':'USA','英国':'GBR','爱尔兰':'IRL','日本':'JPN','韩国':'KOR','越南':'VNM','马来西亚':'MYS','新加坡':'SGP'};
-const group=key=>['MAC','HKG'].includes(key)?'CHN':key;
+const aliases={'中国':'CHN','中国香港':'CHN','香港':'CHN','中国澳门':'CHN','澳门':'CHN','台湾':'CHN','中国台湾':'CHN','美国':'USA','英国':'GBR','爱尔兰':'IRL','日本':'JPN','韩国':'KOR','越南':'VNM','马来西亚':'MYS','新加坡':'SGP'};
 
 // Even-odd ring containment with a small shoreline tolerance for coarse maps.
 function distance([left,bottom,right,top,rings],x,y,limit){
@@ -34,15 +33,16 @@ function distance([left,bottom,right,top,rings],x,y,limit){
 }
 function locate(v,world,areas){
  const x=v.lon*1e4,y=v.lat*1e4;
- let iso=aliases[v.country],best=450;
- if(!iso||world[iso]&&distance(world[iso],x,y,1200)>1200){
-  iso=null;
-  for(const [key,g] of Object.entries(world)){
-   const d=distance(g,x,y,best);
-   if(d<best){best=d;iso=key;if(!d)break;}
-  }
+ // An exact hit always wins over a nearby coast or a manually entered label.
+ const hint=aliases[v.country];
+ let iso=null,best=450;
+ for(const [key,g] of Object.entries(world)){
+  if(key.endsWith('_band'))continue;
+  const d=distance(g,x,y,best);
+  if(d<best||d===best&&key===hint){best=d;iso=key;}
+  if(!best)break;
  }
- if(!iso)return {};
+ if(!iso||iso==='KAI'||iso==='KAP')return {};
  let city=null,name=null,code=null;
  best=300;
  for(const [i,row] of (areas[iso]||[]).entries()){
@@ -53,7 +53,7 @@ function locate(v,world,areas){
    if(!d)break;
   }
  }
- return {iso:group(iso),city,name,code};
+ return {iso,city,name,code};
 }
 function resolvePoints(){
  if(!request||!loaded)return;
@@ -61,6 +61,7 @@ function resolvePoints(){
  for(const v of points){
   const {iso,city,name,code}=locate(v,world,areas);
   if(world[iso])shapes[iso]=world[iso];
+  if(world[iso+'_band'])shapes[iso+'_band']=world[iso+'_band'];
   if(city)shapes[code]=city;
   matches[v.id]={iso:world[iso]?iso:null,code,name};
  }

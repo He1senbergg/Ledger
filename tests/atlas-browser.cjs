@@ -56,6 +56,32 @@ async function run(browser,width,height){
  assert.equal(await p.locator('#lights').getAttribute('aria-pressed'),'true');
  await p.waitForFunction(()=>footprintState.lighting?.ready);
  assert.equal(await p.evaluate(()=>footprintState.play),false);
+ // Check the actual projected fill, then exercise the base layer on its own.
+ const geography=await p.evaluate(()=>{
+  const s=footprintState,layer=document.createElement('canvas');
+  layer.width=390;layer.height=844;
+  const c=layer.getContext('2d',{willReadFrequently:true});
+  function sample(lon,lat,lit){
+   const R=3600,B=rad(lat),L=rad(lon);
+   const project=([x,y,z])=>{
+    const h=x*Math.cos(L)+z*Math.sin(L);
+    return [195+R*(z*Math.cos(L)-x*Math.sin(L)),419-R*(y*Math.cos(B)-h*Math.sin(B)),h*Math.cos(B)+y*Math.sin(B)];
+   };
+   c.clearRect(0,0,390,844);
+   const view={...s,width:390,height:844,lat,lon,zoom:22,showAll:true};
+   if(lit)view.client.paint(view,c,project,R);
+   else drawGeography(view,c,project,R);
+   return c.getImageData(194,418,3,3).data;
+  }
+  const color=(x,y)=>sample(x,y,true)[17];
+  const [[x,y]]=TERRAIN_SEA_LINES.at(-1)[1];
+  const sea=sample(x,y,false).some((n,i)=>i%4===3&&n>0);
+  sample(75,34,false);
+  drawGeography(s,c,([x,y,z])=>[180+deg(Math.atan2(z,x)),90-deg(Math.asin(y)),1],1,true);
+  return [color(93.82,27.59),color(121,23.8),color(77.2,28.6),color(74.8,34.1),sea];
+ });
+ assert.ok(geography[0]>50&&geography[0]===geography[1]);
+ assert.ok(geography[2]<25&&geography[3]<25&&geography[4]);
  // Check actual path strokes at rest and in flight, with lighting enabled.
  const painted=await p.evaluate(()=>{
   const s=footprintState,c=document.createElement('canvas').getContext('2d');

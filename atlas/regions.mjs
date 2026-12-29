@@ -1,6 +1,6 @@
-/* global v3, requestGlobeFrame, footprintState */
+/* global v3, drawOffshore, requestGlobeFrame, footprintState */
 // Load public boundaries while the ledger connection is being established.
-const worker=new Worker(new URL('./boundary-worker.mjs?v=6',import.meta.url),{type:'module'});
+const worker=new Worker(new URL('./boundary-worker.mjs?v=7',import.meta.url),{type:'module'});
 let seq=0;
 const vectors=new Map();
 
@@ -10,7 +10,19 @@ function geometry(key,area){
   const paths=rings.map(ring=>{
    const path=[];
    for(let i=0;i<ring.length;i+=2)path.push(v3(ring[i+1]/1e4,ring[i]/1e4));
-   return path;
+   // A zoomed view usually contains only a few of the detailed frontier
+   // segments. Bound consecutive vertices in 3D, including at the date line.
+   const spans=[];
+   for(let i=0;i<path.length;i+=64){
+    const end=Math.min(i+63,path.length-1),center=path[(i+end)>>1];
+    let r2=0;
+    for(let j=i;j<=end;j++){
+     const [x,y,z]=path[j];
+     r2=Math.max(r2,(x-center[0])**2+(y-center[1])**2+(z-center[2])**2);
+    }
+    spans.push({center,radius:Math.sqrt(r2),start:i,end});
+   }
+   return {path,spans};
   });
   vectors.set(key,{paths,center:v3((s+n)/2e4,(w+e)/2e4),radius:Math.min(2,Math.hypot(n-s,e-w)*Math.PI/36e5)});
  }
@@ -22,21 +34,33 @@ function outline(s,project,R,shape){
  const [cx,cy,z]=project(center),ox=s.width/2,oy=s.height/2-3;
  if(z< -radius||cx< -radius*R||cy< -radius*R||cx>s.width+radius*R||cy>s.height+radius*R)return;
  const path=new Path2D();
- for(const ring of paths){
-  if(!ring.some(v=>project(v)[2]>0))continue;
+ for(const {path:ring,spans} of paths){
+  if(spans.length>1&&!spans.some(part=>project(part.center)[2]>=-part.radius))continue;
   let first=true,px,py;
-  for(const vector of ring){
-   let [x,y,d]=project(vector);
+  function vertex(i){
+   let [x,y,d]=project(ring[i]);
    // Collapse the hidden part of a crossing ring onto the globe limb.
    if(d<0){
     const scale=R/(Math.hypot(x-ox,y-oy)||1);
     x=ox+(x-ox)*scale;y=oy+(y-oy)*scale;
    }
-   if(!first&&Math.abs(x-px)+Math.abs(y-py)<.65)continue;
+   if(!first&&Math.abs(x-px)+Math.abs(y-py)<.65)return;
    if(first)path.moveTo(x,y);else path.lineTo(x,y);
    first=false;px=x;py=y;
   }
-  path.closePath();
+  for(const {center,radius,start,end} of spans){
+   const [x,y,d]=project(center),margin=radius*R+2;
+   if(spans.length===1&&d< -radius)break;
+   // Outside one viewport edge, the chord preserves the winding of the
+   // polygon. Retain both endpoints and never shortcut a limb crossing.
+   if(d>radius&&(x< -margin||x>s.width+margin||y< -margin||y>s.height+margin)){
+    if(spans.length===1)break;
+    vertex(start);vertex(end);
+   }else{
+    for(let i=start;i<=end;i++)vertex(i);
+   }
+  }
+  if(!first)path.closePath();
  }
  return path;
 }
@@ -70,11 +94,15 @@ export function regions(stops,past){
  function draw(s,c,project,R,arrived){
   const view=[s.width,s.height,s.lat,s.lon,R].join(',');
   if(view!==frame){frame=view;outlines.clear();}
-  const countries=new Map(),cities=new Map();
+  const countries=new Map(),bands=new Map(),cities=new Map();
   function add(v,active){
    const match=matches[v.id];
    if(!match||v.kind==='pass'||v.carry)return;
-   if(match.iso)countries.set(match.iso,active);
+   if(match.iso){
+    countries.set(match.iso,active);
+    const band=match.iso+'_band';
+    if(shapes[band])bands.set(band,active);
+   }
    const code=match.code;
    if(code)cities.set(code,active);
   }
@@ -95,13 +123,17 @@ export function regions(stops,past){
      c.lineWidth=active?1.1:.7;
     }else{
      c.fillStyle=active?'#15a39649':'#588ca833';
-     c.strokeStyle=active?'#68e0db91':'#83bacc63';
-     c.lineWidth=1;
     }
-    c.fill(path,'evenodd');c.stroke(path);
+    // The base layer owns all international lines, including ceasefire symbols.
+    c.fill(path,'evenodd');
+    if(city)c.stroke(path);
    }
   }
   paint(countries,false);
+  paint(bands,false);
+  // Keep the same cartographic symbols at overview scale, including banks
+  // that have no land polygon and must never be treated as visited cities.
+  if(countries.has('CHN'))drawOffshore(s,c,project,R,countries.get('CHN'));
   paint(cities,true);
   c.restore();
  }

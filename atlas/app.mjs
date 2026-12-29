@@ -1,5 +1,5 @@
 import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=8';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=8';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy} from './camera.mjs?v=9';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -356,7 +356,7 @@ $('about').onclick=()=>panel('关于足迹',
  '<p>「点亮」只切换地图图层。到访国家铺底色，城市亮青色，往年足迹淡蓝。部分地区按当地行政区显示，缺少边界时保留地点标记。点标记可查看记录。</p>'+
  '<p>圆点代表地点，三角代表山峰，菱形代表中转。下车或下飞机换乘也会点亮。只经过、没下车的站选「途经」，不点亮。虚线表示路线未经确认。连线只示意方向，不代表实际轨迹。</p>'+
  '<p>地图采用 Natural Earth，东亚、东南亚、西欧及北美局部采用 NASA Blue Marble 2004 年地形图。地图仅供回忆，无法精确定位到街道。</p>'+
- '<p class="globe-attrib">争议九段线示意改绘自 <a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c">mapmakersami</a>，按 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 授权，不用于界定主权。</p>'+
+ '<p class="globe-attrib">界线及岛礁参考 Natural Earth 和 <a href="https://github.com/Supeset/China-GeoData/tree/5822c4c0a0bdfd73327f9454976c8661bfd6ad9f" target="_blank" rel="noopener noreferrer">China-GeoData</a>（© 2025 圈集，<a href="../annual/china-geodata-license.txt" target="_blank" rel="noopener noreferrer">MIT</a>）。图形经简化，仅供行程回顾。<br>图例　┄ 地区界　┄·┄ 印巴停火线</p>'+
  '<a href="../annual/TERRAIN-SOURCES.md">底图来源及许可</a>　<a href="./BOUNDARIES.md">行政区数据来源</a>');
 
 const fields=form.elements;

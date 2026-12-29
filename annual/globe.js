@@ -490,7 +490,7 @@ function stepGlobePlayer(s,t){
 function footprintMarkup(y){
  const f=makeFootprint(y);
  if(!f.stops.length)return '';
- return '<div class="section-title"><h2>年度足迹</h2><span>可旋转地球仪 · '+(f.real?'已明确记录的到访':'虚构示例')+'</span></div><section class="footprint" aria-label="年度足迹地球仪"><div class="globe-head"><div><span class="globe-kicker">WORLD IN MOTION · '+y+'</span><h3>这一年，走过的世界</h3></div><button data-footprint-rules>提取规则</button></div><div class="globe-layout"><div class="globe-main"><div class="globe-map-panel"><div class="globe-toolbar"><div class="globe-mode"><button data-globe-mode="sphere" aria-pressed="true">地球仪</button><button data-globe-mode="flat" aria-pressed="false">世界地图</button></div><div class="globe-zoom"><button data-globe-zoom="-1" aria-label="缩小地球">−</button><button data-globe-zoom="1" aria-label="放大地球">＋</button></div></div><div class="globe-stage"><canvas id="globeCanvas" tabindex="0" aria-label="拖动或用方向键旋转地球，使用加减键缩放，显示旅行示意线路"></canvas></div><div class="globe-hint" id="globeHint">拖动旋转 · 点击城市 · 播放年度足迹</div></div><div class="globe-controls"><button id="globePlay" class="globe-play" aria-label="播放足迹">▶ 播放</button><label for="globeRange" class="sr">足迹时间轴</label><input id="globeRange" type="range" min="0" max="'+(f.stops.length-1)+'" step="1" value="0"><button data-globe-all>全览</button></div><div class="globe-dates"><span>'+globeEsc(f.stops[0].dateLabel||f.stops[0].date)+'</span><span id="globeDate"></span><span>'+globeEsc(f.stops.at(-1).dateLabel||f.stops.at(-1).date)+'</span></div><div id="globeStops" class="globe-stops">'+f.stops.map((s,i)=>'<button data-globe-index="'+i+'"><small>'+globeEsc(s.dateLabel||s.date.slice(5))+'</small><b>'+(s.kind==='mountain'?'△ ':'')+globeEsc(s.name)+'</b></button>').join('')+'</div></div><div class="globe-information"><div class="globe-stats"><div><strong>'+f.cityCount+'</strong><span>确认到访地点</span></div><div><strong>'+f.countryCount+'</strong><span>国家/地区</span></div><div><strong>'+f.stops.length+'</strong><span>行程节点</span></div></div><div class="globe-current" id="globeCurrent"></div><div class="globe-legend"><span><i></i>有交通记录的连接</span><span><i class="dashed"></i>'+(f.real?'只连接明确起终点':'仅知道前后地点')+'</span><span><i class="canceled-line"></i>计划取消 · 未到访</span><span class="globe-claim-legend"><i></i>中国主张的南海九段线（存在争议）</span></div>'+(f.canceled.length?cancelledMarkup(f):'')+'<div class="globe-source-note">连线及箭头仅示意记录中的出发与到达方向，并非实际飞行或 GPS 轨迹；既往已完成路线始终保留。停留时长未核实，不自动推算。</div></div></div><div class="globe-foot"><span>确定性流程：'+f.stops.length+' 个行程节点 · 去重 '+f.duplicates+' 条 · 排除 '+(f.rejectedCount??f.rejected.length)+' 条</span><div class="globe-foot-actions"><button data-footprint-review>查看排除记录</button><button data-footprint-export>导出足迹 JSON</button></div></div><p class="globe-attrib">地图：Natural Earth NE1_50M_SR_W；东亚及北美高倍缩放使用 NASA Blue Marble Next Generation（500 米，2004 年 7 月）地形及水深；1:10m 海岸、国界、省级界线及河流（公共领域）。深色配色为改绘。九段线：<a href="https://www.arcgis.com/home/item.html?id=faaa1908c3ab43f0823c6fde9f18389c" target="_blank" rel="noopener noreferrer">mapmakersami</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · 原地图数字化示意，非官方精确坐标或主权界线。</p></section>';
+ return '<div class="section-title"><h2>年度足迹</h2><span>可旋转地球仪 · '+(f.real?'已明确记录的到访':'虚构示例')+'</span></div><section class="footprint" aria-label="年度足迹地球仪"><div class="globe-head"><div><span class="globe-kicker">WORLD IN MOTION · '+y+'</span><h3>这一年，走过的世界</h3></div><button data-footprint-rules>提取规则</button></div><div class="globe-layout"><div class="globe-main"><div class="globe-map-panel"><div class="globe-toolbar"><div class="globe-mode"><button data-globe-mode="sphere" aria-pressed="true">地球仪</button><button data-globe-mode="flat" aria-pressed="false">世界地图</button></div><div class="globe-zoom"><button data-globe-zoom="-1" aria-label="缩小地球">−</button><button data-globe-zoom="1" aria-label="放大地球">＋</button></div></div><div class="globe-stage"><canvas id="globeCanvas" tabindex="0" aria-label="拖动或用方向键旋转地球，使用加减键缩放，显示旅行示意线路"></canvas></div><div class="globe-hint" id="globeHint">拖动旋转 · 点击城市 · 播放年度足迹</div></div><div class="globe-controls"><button id="globePlay" class="globe-play" aria-label="播放足迹">▶ 播放</button><label for="globeRange" class="sr">足迹时间轴</label><input id="globeRange" type="range" min="0" max="'+(f.stops.length-1)+'" step="1" value="0"><button data-globe-all>全览</button></div><div class="globe-dates"><span>'+globeEsc(f.stops[0].dateLabel||f.stops[0].date)+'</span><span id="globeDate"></span><span>'+globeEsc(f.stops.at(-1).dateLabel||f.stops.at(-1).date)+'</span></div><div id="globeStops" class="globe-stops">'+f.stops.map((s,i)=>'<button data-globe-index="'+i+'"><small>'+globeEsc(s.dateLabel||s.date.slice(5))+'</small><b>'+(s.kind==='mountain'?'△ ':'')+globeEsc(s.name)+'</b></button>').join('')+'</div></div><div class="globe-information"><div class="globe-stats"><div><strong>'+f.cityCount+'</strong><span>确认到访地点</span></div><div><strong>'+f.countryCount+'</strong><span>国家/地区</span></div><div><strong>'+f.stops.length+'</strong><span>行程节点</span></div></div><div class="globe-current" id="globeCurrent"></div><div class="globe-legend"><span><i></i>有交通记录的连接</span><span><i class="dashed"></i>'+(f.real?'只连接明确起终点':'仅知道前后地点')+'</span><span><i class="canceled-line"></i>计划取消 · 未到访</span><span class="globe-claim-legend"><i></i>印巴停火线</span></div>'+(f.canceled.length?cancelledMarkup(f):'')+'<div class="globe-source-note">连线及箭头仅示意记录中的出发与到达方向，并非实际飞行或 GPS 轨迹；既往已完成路线始终保留。停留时长未核实，不自动推算。</div></div></div><div class="globe-foot"><span>确定性流程：'+f.stops.length+' 个行程节点 · 去重 '+f.duplicates+' 条 · 排除 '+(f.rejectedCount??f.rejected.length)+' 条</span><div class="globe-foot-actions"><button data-footprint-review>查看排除记录</button><button data-footprint-export>导出足迹 JSON</button></div></div><p class="globe-attrib">地图：Natural Earth NE1_50M_SR_W；东亚及北美高倍缩放使用 NASA Blue Marble Next Generation（500 米，2004 年 7 月）地形及水深；Natural Earth 海岸及河流（公共领域）。界线及岛礁参考 Natural Earth 和 <a href="https://github.com/Supeset/China-GeoData/tree/5822c4c0a0bdfd73327f9454976c8661bfd6ad9f" target="_blank" rel="noopener noreferrer">China-GeoData</a>（© 2025 圈集，<a href="../annual/china-geodata-license.txt" target="_blank" rel="noopener noreferrer">MIT</a>）。图形经简化，仅供行程回顾。</p></section>';
 }
 function cancelledMarkup(f){return '<div class="cancelled-card"><div class="cancelled-head"><b>未实现的旅行计划 · '+f.canceled.length+' 项</b><button data-cancel-toggle aria-pressed="true">隐藏取消计划</button></div>'+f.canceled.map((p,i)=>'<div class="cancelled-row"><div><span class="cancel-cross">×</span> <b>'+globeEsc(p.from.name)+' → '+globeEsc(p.to.name)+'</b><small>'+globeEsc((transportName(p.transport||p.transportFromPrevious)?transportName(p.transport||p.transportFromPrevious)+' · ':'')+p.reason)+' · 未计入到访</small></div><div><button data-cancel-focus="'+i+'">地图定位</button><button data-cancel-evidence="'+i+'">取消原因</button></div></div>').join('')+'</div>'}
 function visibleCancel(s){if(s.cancelVisible===false)return [];let date=s.f.stops[s.index]?.date||'';return (s.f.canceled||[]).filter(p=>s.showAll||p.date<=date)}
@@ -627,7 +627,7 @@ function geographicRows(rows,lat,reach){
 function geographicVectors(points){let vectors=geographyVectors.get(points);if(!vectors){vectors=points.map(([lon,lat])=>v3(lat,lon));geographyVectors.set(points,vectors)}return vectors}
 let globeGrid;
 function globeGridVectors(){return globeGrid??=Array.from({length:5},(_,i)=>Array.from({length:121},(_,j)=>v3(-60+i*30,-180+j*3))).concat(Array.from({length:12},(_,i)=>Array.from({length:61},(_,j)=>v3(-90+j*3,-180+i*30))))}
-function drawGeography(s,ctx,project,R,flat=false){
+function geographyPen(s,ctx,project,R,flat){
  const W=s.width,H=s.height,zoom=flat?1:s.zoom;
  const reach=flat||zoom<2?180:deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,1)))+5;
  const near=([x0,y0,x1,y1])=>{
@@ -636,8 +636,8 @@ function drawGeography(s,ctx,project,R,flat=false){
   const mid=(x0+x1)/2,d=Math.abs(((mid-s.lon+540)%360+360)%360-180),margin=reach/Math.max(.09,Math.cos(rad(Math.min(89.9,Math.abs(s.lat)+reach))));
   return d<margin+(x1-x0)/2;
  };
- const draw=(rows,color,width,minExtent)=>{
-  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash([]);ctx.beginPath();
+ return (rows,color,width,minExtent=0,dash=[])=>{
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();
   for(const [box,points] of geographicRows(rows,s.lat,reach)){
    if(Math.max(box[2]-box[0],box[3]-box[1])<minExtent||!near(box))continue;
    let prior=null;for(const vector of geographicVectors(points)){
@@ -646,14 +646,46 @@ function drawGeography(s,ctx,project,R,flat=false){
    }
   }ctx.stroke();
  };
+}
+function drawOffshore(s,ctx,project,R,active){
+ const draw=geographyPen(s,ctx,project,R,false);
+ ctx.save();
+ ctx.lineCap='round';
+ draw(TERRAIN_ISLAND_LINES,active?'#6fdccb':'#86acc6',1.45);
+ draw(TERRAIN_REEF_LINES,active?'#68cabb9c':'#739db57a',.9,0,[1,2]);
+ ctx.restore();
+}
+function drawGeography(s,ctx,project,R,flat=false){
+ const zoom=flat?1:s.zoom,draw=geographyPen(s,ctx,project,R,flat);
  // Keep regional linework light and geographically grounded.
  if(!flat&&zoom>=3)draw(TERRAIN_RIVER_LINES,'#5da7b49c',.85,zoom>=12?0:.05);
- draw(TERRAIN_COUNTRY_LINES,'#dfd9bb88',flat?.5:.8,zoom<2?.25:zoom<4?.06:0);
  if(!flat&&zoom>=3)draw(TERRAIN_PROVINCE_LINES,'#cccfba65',.65,zoom<8?.06:0);
- // Published nine separate claim dashes, not a sovereign boundary or journey.
- ctx.strokeStyle='#d68b82c9';ctx.lineWidth=flat?1.15:1.55;ctx.setLineDash([]);ctx.beginPath();
- for(const path of TERRAIN_CLAIM_LINES){let prior=null;for(const vector of geographicVectors(path)){const p=project(vector);if(p[2]<0){prior=null;continue}if(prior&&(!flat||Math.abs(p[0]-prior[0])<W*.48))ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prior=p;}}
- ctx.stroke();
+ ctx.save();
+ ctx.lineCap='round';
+ const border='#e8dfbda8',width=flat?.65:1;
+ draw(TERRAIN_COUNTRY_LINES,border,width);
+ draw(TERRAIN_SEA_LINES,border,width);
+ // Keep islands visible below pixel scale. Reefs and banks have no land fill.
+ draw(TERRAIN_ISLAND_LINES,'#c1debbdb',flat?.8:1.25);
+ draw(TERRAIN_REEF_LINES,'#9cc9d89c',flat?.6:.9,0,[1,2]);
+ draw(TERRAIN_REGION_LINES,border,width,0,[3,2]);
+ draw(TERRAIN_CEASE_LINES,'#f4dfb8d9',width,0,[5,2,1,2]);
+ if(!flat&&R>1300){
+  ctx.setLineDash([]);ctx.lineWidth=3;ctx.strokeStyle='#04142fb8';ctx.fillStyle='#efe5cc';
+  ctx.font='11px system-ui,sans-serif';ctx.textAlign='center';
+  function caption(lon,lat,text){
+   const [x,y,z]=project(v3(lat,lon));
+   if(z<.5||x<0||x>s.width||y<0||y>s.height)return;
+   ctx.strokeText(text,x,y);ctx.fillText(text,x,y);
+  }
+  caption(74.65,33.75,'克什米尔');
+  if(R>3200){
+   caption(75.25,34.75,'印巴停火线');
+   caption(74.7,35.65,'（巴基斯坦实际控制区）');
+   caption(77.1,33.8,'（印度实际控制区）');
+  }
+ }
+ ctx.restore();
 }
 function drawTransportGlyph(ctx,mode,x,y,facing=1){
  ctx.save();ctx.translate(x,y);

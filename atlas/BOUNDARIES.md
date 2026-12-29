@@ -2,10 +2,15 @@
 
 地球上的底色表示到访过的国家或地区。城市采用当地可用的市界、地方行政区或统计区域。实际到访的景点也会点亮所属行政区，途经点不点亮。各地原始数据的年份不同，边界经过简化，仅供个人回忆使用。
 
+## 绘制与核验
+
+将省区面按共边简化后合并，裁切毗邻面，在万分之一度网格上重新构面。国界取相邻填色面的共有边，地区界和印巴停火线分层绘制。地形影像不参与归属判断。球面和展开图使用同一份线数据。提交前运行 `node --test tests/atlas-boundaries.test.cjs` 检查坐标命中和共边。图形经简化和接边处理，尚未按核准样图逐线验收或送审。
+
 ## 数据来源和许可
 
-- 国家和地区来自 [Natural Earth 1:50m Admin 0 Countries](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/)，公共领域。美国本土相连的 48 州采用 [Natural Earth 1:10m](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) 的陆地轮廓，近岸海湾保留水面。底图来源见 [TERRAIN-SOURCES](../annual/TERRAIN-SOURCES.md)。
-- 中国地级区域来自 [Revolutionary GIS 的 1∶400 万地州界数据](https://github.com/justinelliotmeyers/-1_400-)。原始数据由国家基础地理信息系统提供，[开放数据说明](https://revolutionarygis.wordpress.com/2017/04/11/china-shapefile-data/)。由北京 1954 兰伯特投影转为经纬度。港澳轮廓和珠江口沿岸采用 [Natural Earth 1:10m Admin 0 Countries](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/)，邻接地市已沿海岸裁切。
+- 中国轮廓、省界、南海诸岛及南海和东海的断续线取自 [China-GeoData](https://github.com/Supeset/China-GeoData/tree/5822c4c0a0bdfd73327f9454976c8661bfd6ad9f)（© 2025 圈集，[MIT 许可](../annual/china-geodata-license.txt)）。按省合并 china_province_city_full.geojson 中的行政区，保留港澳轮廓，补齐佳木斯市东段。提取 china_province_full.geojson 中十条带状符号的中心线并补充岛礁线。礁滩以线表示，未将断续线内海域作为陆地填色。
+- 其余国家及补充岛屿采用公共领域 [Natural Earth 1:10m](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) 的 admin_0_countries_chn 和 admin_0_disputed_areas。补充钓鱼岛及附属岛屿、台澎金马及南海部分岛屿轮廓。底图来源见 [TERRAIN-SOURCES](../annual/TERRAIN-SOURCES.md)。
+- 中国地级区域来自 [Revolutionary GIS 的 1∶400 万地州界数据](https://github.com/justinelliotmeyers/-1_400-)。原始数据由国家基础地理信息系统提供，[开放数据说明](https://revolutionarygis.wordpress.com/2017/04/11/china-shapefile-data/)。由北京 1954 兰伯特投影转为经纬度。港澳改用同一套省区面，邻接地市沿国界和港澳轮廓裁切。
 - 美国采用 [U.S. Census Bureau 2024 Cartographic Boundary Files, Places, 1:500,000](https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_place_500k.zip)，包含建制市和普查指定地区。
 - 英格兰、苏格兰和威尔士采用 [UK-GeoJSON 地方行政区](https://github.com/martinjc/UK-GeoJSON)，伦敦各区合并。Contains Ordnance Survey, Office of National Statistics, National Records Scotland and LPS Intellectual Property data © Crown copyright and database right [2016]. [Open Government Licence v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) and OS OpenData Licence.
 
@@ -23,7 +28,7 @@
 
 ## 文件格式
 
-三个文件均为 gzip 压缩的 UTF-8 JSON，包含简化后的独立图层。坐标单位为万分之一度。几何记录依次为西、南、东、北边界值和轮廓数组，每条轮廓以经纬度交替排列。国家文件 countries.bin 按三字母代码索引。districts.bin 按国家代码保存行政区列表，places-us.bin 保存美国地方列表。地方记录在几何记录之前另有名称字段。布城图层可通过 districts.bin 中的 MYS 列表第一项取得。
+三个文件均为 gzip 压缩的 UTF-8 JSON，包含简化后的独立图层。坐标单位为万分之一度。几何记录依次为西、南、东、北边界值和轮廓数组，每条轮廓以经纬度交替排列。国家文件 countries.bin 按三字母代码索引。港澳台与内地共用 CHN 底色，城市独立点亮。KAI 和 KAP 只作克什米尔分区命中测试，地区内部不整面设色。IND_band 和 PAK_band 只供邻接色带绘制。districts.bin 按国家代码保存行政区列表，places-us.bin 保存美国地方列表。地方记录在几何记录之前另有名称字段。布城图层可通过 districts.bin 中的 MYS 列表第一项取得。
 
 浏览器在本地匹配坐标，无需向外部地图服务提交地点。
 
