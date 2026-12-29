@@ -99,3 +99,42 @@ test('the unlit base contains ten maritime segments, islands and unfilled banks'
  assert.ok(covers('REEF',113.23,6.31));
  assert.ok(covers('ISLAND',124.567,25.896));
 });
+
+test('Hengqin and Gongbei stay in Zhuhai without snapping across the SAR boundary',()=>{
+ for(const [x,y,name] of [
+  [113.5396,22.14058194,'珠海市'],[113.53056,22.09985,'珠海市'],
+  [113.545,22.21833,'珠海市'],[113.54889,22.21861,'珠海市'],
+  [113.5439,22.1987,'澳门'],[113.5594,22.154,'澳门'],[114.1694,22.3193,'香港']
+ ]){
+  const m=find(x,y,'中国');
+  assert.equal(m.name,name);
+  assert.equal(worker.distance(m.city,x*1e4,y*1e4,0),0);
+ }
+});
+
+test('Taiwan county seats and outlying islands have distinct, current districts',()=>{
+ const seats=[
+  [121.5654,25.033,'台北市'],[121.4628,25.012,'新北市'],[121.301,24.994,'桃园市'],
+  [119.566,23.565,'澎湖县'],[119.949,26.16,'连江县'],[118.318,24.432,'金门县'],
+  [120.488,22.67,'屏东县'],[121.146,22.755,'台东县'],[121.605,23.987,'花莲县'],
+  [121.74,25.13,'基隆市'],[121.75,24.755,'宜兰县'],[120.97,24.805,'新竹市'],
+  [121.014,24.83,'新竹县'],[120.82,24.56,'苗栗县'],[120.68,24.14,'台中市'],
+  [120.54,24.08,'彰化县'],[120.69,23.91,'南投县'],[120.54,23.71,'云林县'],
+  [120.45,23.48,'嘉义市'],[120.29,23.46,'嘉义县'],[120.2,22.99,'台南市'],[120.3,22.63,'高雄市']
+ ];
+ const codes=new Set();
+ for(const [x,y,name] of seats){
+  const m=find(x,y);
+  assert.equal(m.iso,'CHN');
+  assert.equal(m.name,name);
+  assert.equal(worker.distance(m.city,x*1e4,y*1e4,0),0);
+  codes.add(m.code);
+ }
+ assert.equal(codes.size,22);
+});
+
+test('one visit does not merge unrelated foreign highlights',()=>{
+ for(const [x,y,code] of [[21.16,42.66,'KOS'],[20.46,44.81,'SRB'],[44.06,9.56,'SOL'],[45.34,2.04,'SOM'],[33.32,35.33,'CYN'],[33.05,34.69,'CYP']]){
+  assert.equal(find(x,y).iso,code);
+ }
+});
