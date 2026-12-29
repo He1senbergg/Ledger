@@ -50,15 +50,19 @@ function narrative(year){
  return {schema:1,year,title:'测试',author:'test',subtitle:'test',asOf:year+'-12-01',opening:['test'],
   chapters:['life','time','finance','learn','weekly'].map(view=>({view,heading:'test',paragraphs:['test']})),
   closing:{heading:'test',paragraphs:['test']},slides:Array(2).fill({title:'test',heading:'test',text:'test'}),notes:['test'],
-  footprint:{year,stops,canceled:[{from:point,to:{...point,name:'取消'},date:year+'-05-01'}]}};
+  footprint:{year,stops,canceled:[{from:point,to:{...point,name:'取消'},date:year+'-05-01',
+   tripId:'daytrip',transport:'plane',flight:'DEMO',note:'改签'}]}};
 }
 
 test('all years and repeated stops survive, while edits only affect manual visits',async()=>{
  const api=fixture();
  api.set('narratives/2026.json',narrative(2026));
  api.set('narratives/2012.json',narrative(2012));
- const {visits,storageMode}=await loadAtlas();
+ const {visits,storageMode,canceled}=await loadAtlas();
  assert.equal(storageMode,'cloud');
+ assert.deepEqual(canceled.map(v=>[v.tripId,v.flight,v.note]).sort(),[
+  ['2012:daytrip','DEMO','改签'],['2026:daytrip','DEMO','改签']
+ ]);
  assert.deepEqual(visits.map(v=>v.date),['2012-02-01','2012-09-02','2026-02-01','2026-09-02']);
  assert.equal(new Set(visits.map(v=>v.uid)).size,4);
  await assert.rejects(removeVisit(visits[0].uid),/只能修改手动/);
