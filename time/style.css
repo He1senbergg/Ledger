@@ -237,23 +237,31 @@ input[type="checkbox"]{accent-color:#167b69}
 /* Follow system appearance without changing storage or introducing settings.
    Explicit overrides keep the date/options picker and nested dialogs legible. */
 @media(prefers-color-scheme:dark) {
- :root { color-scheme:dark; color:#e4efed; background:#142327; }
+ :root { color-scheme:dark; color:#e4efed; background:#142327; --time-muted:#b6c8cb; --time-control-border:#849da1; }
  article,dialog,.time-modal,#forecastDialog,dialog.time-picker { color:#e4efed; background:#1b3035; border-color:#40565c; }
  .time-modal .time-dialog-heading,.time-picker .fp-head { background:#1b3035; }
  p,label,small,.hint,footer,.time-brand small,th,
  .time-picker .fp-subtitle,.time-picker .fp-close,.time-picker .fp-weekdays,
- .time-picker .fp-option-group,.time-picker .fp-time-label { color:#b6c8cb; }
+ .time-picker .fp-option-group,.time-picker .fp-time-label { color:var(--time-muted); }
  header a,#todayCheckout { color:#89dcca!important; }
- input,select,button,.time-picker .fp-cell,.time-picker .fp-option,.time-picker .fp-secondary { background:#233e44; color:#e4efed; border-color:#536b70; }
- @media(min-width:761px) and (hover:hover) and (pointer:fine){button:hover,.time-picker .fp-cell:hover,.time-picker .fp-option:hover { background:#315057; }}
+ input,select,button,.time-picker .fp-cell,.time-picker .fp-option,.time-picker .fp-secondary { background:#233e44; color:#e4efed; border-color:var(--time-control-border); }
+ input::placeholder { color:var(--time-muted); opacity:1; }
+ input[type="checkbox"] { accent-color:#91ddcb; }
+ button:disabled,.time-picker button:disabled { opacity:.7; cursor:default; }
+ button:disabled { background:#233e44; }
+ button.primary:disabled { background:#91ddcb; color:#112e29; }
+ fieldset,.time-picker .fp-time-list { border-color:var(--time-control-border); }
+ .time-picker .fp-cell,.time-picker .fp-option { border-color:#536b70; }
+ #syncOpen[data-attention="true"]::after, body:has(#localDrafts article, #conflicts article) #dataOpen::after { background:#f6cb93; }
+ @media(min-width:761px) and (hover:hover) and (pointer:fine){button:hover:where(:enabled),.time-picker .fp-cell:hover:where(:enabled),.time-picker .fp-option:hover:where(:enabled) { background:#315057; }}
  .primary,.time-picker .fp-primary { color:#112e29; background:#91ddcb; border-color:#91ddcb; }
- @media(min-width:761px) and (hover:hover) and (pointer:fine){.primary:hover,.time-picker .fp-primary:hover { color:#112e29; background:#b2e8da; }}
+ @media(min-width:761px) and (hover:hover) and (pointer:fine){.primary:hover:where(:enabled),.time-picker .fp-primary:hover:where(:enabled) { color:#112e29; background:#b2e8da; }}
  button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid #a2eddb; outline-offset:2px; }
  .metric { background:#20494f; border:1px solid #42646a; }
  .metric small,.metric span { color:#b8d7d4; }
  .forecast { background:#224b43; color:#e5f6ef; }
  #status,.record-save-state[data-tone="synced"] { color:#92e0cc; }
- .record-save-state { color:#b6c8cb; }
+ .record-save-state { color:var(--time-muted); }
  .record-save-state[data-tone="pending"],#forecastEvidence[data-incomplete="true"],.missing-mark,.negative,#batchStatus { color:#f6cb93; }
  .missing-summary { background:#3c3123; color:#f5d6a8; border-color:#7c6140; }
  .month-details .missing-day,.conflict-table tr.conflict-changed { background:#3c3123; }
@@ -261,9 +269,9 @@ input[type="checkbox"]{accent-color:#167b69}
  .month-details .missing-day:focus-visible { outline-color:#f6cb93; }
  .conflict-table tbody th { color:#d5e0df; }
  .difference-label,.conflict-table .difference-label { color:#f6cb93; }
- td,th,.time-picker .fp-footer,.time-picker .fp-time-list { border-color:#40565c; }
+ td,th,.time-picker .fp-footer { border-color:#40565c; }
  @media(min-width:761px) and (hover:hover) and (pointer:fine){tbody tr:hover { background:#263e44; }}
- .time-picker .fp-nav-btn,.time-picker .fp-month-grid .fp-cell,.time-picker .fp-year-grid .fp-cell { background:#25454a; color:#bceee1; border-color:#40565c; }
+ .time-picker .fp-nav-btn,.time-picker .fp-month-grid .fp-cell,.time-picker .fp-year-grid .fp-cell { background:#25454a; color:#bceee1; border-color:var(--time-control-border); }
  .time-picker .fp-period { background:transparent; color:#e4efed; }
  .time-picker .fp-cell.fp-today,.time-picker .fp-text,.time-picker .fp-option-check { color:#a0e9d8; border-color:#77c7b5; }
  .time-picker .fp-cell[aria-pressed="true"],.time-picker .fp-option[aria-pressed="true"] { background:#91ddcb; border-color:#91ddcb; color:#112e29; }

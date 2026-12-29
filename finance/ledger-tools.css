@@ -28,6 +28,8 @@
 
 @media (prefers-color-scheme: dark) {
  .flab-tools details,.flab-tools input:not([type=checkbox]),.flab-tools select,.flab-compare div{background:var(--night-field);color:var(--night-text);border-color:var(--line)}
+ .flab-tools input:not([type=checkbox]),.flab-tools select{border-color:var(--night-control-border)}
+ .flab-tools button:disabled{opacity:.7}
  .flab-tools .flab-link{color:var(--night-accent)}
  .flab-tools .flab-error{color:var(--night-up)}
 }

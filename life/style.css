@@ -252,11 +252,16 @@ html:has(dialog.life-image-viewer[open]){overflow:hidden;overscroll-behavior:non
 /* The existing green identity remains visible in dark mode, with contrasting
    active text, links, input borders and modal focus indicators. */
 @media(prefers-color-scheme:dark){
- :root{color-scheme:dark;--ink:#e7efe8;--muted:#a9c0b0;--accent:#9ed5b5;--paper:#202e27;--line:#52665a;--tint:#2e4135;--sidebar-bg:#1b2922;background:#16231c}
+ :root{color-scheme:dark;--ink:#e7efe8;--muted:#a9c0b0;--accent:#9ed5b5;--paper:#202e27;--line:#52665a;--control-line:#80978a;--tint:#2e4135;--sidebar-bg:#1b2922;background:#16231c}
+ input::placeholder{color:var(--muted);opacity:1}
+ button,input,select,.review-switch a{border-color:var(--control-line)}
  .primary,#nav button[aria-current],.review-switch a[aria-current]{background:#34624c;color:#f5fff7;border-color:#6b9b7f}
 @media(min-width:761px) and (hover:hover) and (pointer:fine){.primary:hover{background:#3e7257}}
  @media(min-width:761px) and (hover:hover) and (pointer:fine){#sidebarToggle:hover{background:#34624c;color:#f5fff7;border-color:#6b9b7f}}
- #sidebarToggle{border-color:var(--line);box-shadow:0 2px 8px #0005}
+ #sidebarToggle,.image-viewer-actions button{border-color:var(--control-line)}
+ #sidebarToggle{box-shadow:0 2px 8px #0005}
+ button:disabled,.review-month-trigger:disabled,.search-pagination button:disabled,.image-viewer-actions button:disabled{opacity:.75;cursor:default}
+ .primary:disabled{background:#34624c}
  .life-picker .lp-option[aria-pressed=true]{background:#30523e;color:#b9e8ca;border-color:#64866d}
  dialog.life-picker{box-shadow:0 12px 50px #0006}
  dialog.life-picker::backdrop{background:#08120cbc}

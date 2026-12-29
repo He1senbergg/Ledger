@@ -127,11 +127,16 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
 
 /* Follow system appearance without changing study or read-only behavior. */
 @media (prefers-color-scheme: dark) {
-  :root { color-scheme:dark; background:#151c27; color:#e4edf9; --line:#36475b; --muted:#a9bbcc; --blue:#a8cdf9; }
+  :root { color-scheme:dark; background:#151c27; color:#e4edf9; --line:#36475b; --muted:#a9bbcc; --blue:#a8cdf9; --control-line:#75899f; }
   main > header,#study nav { background:#151c27; }
-  button,input:not([type="checkbox"]),select,textarea { background:#222d3b; color:inherit; border-color:#465a6e; }
+  button,input:not([type="checkbox"]),select,textarea { background:#222d3b; color:inherit; border-color:var(--control-line); }
+  input::placeholder,textarea::placeholder { color:var(--muted); opacity:1; }
+  button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible { outline-color:var(--blue); }
   .back,.mode-link { color:#b5d6ff; }
-  .sync-trigger,.sync-state { background:#273b3b; border-color:#435857; color:#b5d9c9; }
+  .sync-trigger,.sync-state { background:#273b3b; border-color:#758c88; color:#b5d9c9; }
+  .sync-trigger:has([data-tone="ready"]) .sync-dot { background:#a5e3c2; }
+  .sync-trigger:has([data-tone="attention"]) .sync-dot { background:#f8cc95; }
+  .remember input { accent-color:#a5e3c2; }
   .sync-state[data-tone="ready"] { background:#22483a; color:#a5e3c2; }
   .sync-state[data-tone="attention"] { background:#54402a; color:#f8cc95; }
   .sync-dialog,dialog,.archive,.quadrant { background:#202b38; color:#e4edf9; border-color:var(--line); }
@@ -145,7 +150,8 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
   .track.review { --accent:#a6e0d0; --wash:#26483f; }
   .copy,.toggle-notes,.lesson summary,.extra > summary,.handout { color:#d5e4f6; }
   .focus-actions .copy,.toggle-notes { color:var(--accent); }
-  .focus-actions .copy { background:#243142; }
+  .copy { border-color:var(--control-line); }
+  .focus-actions .copy { background:#243142; border-color:var(--control-line); }
   .toggle-notes { background:transparent; }
   .lesson summary::after,.extra > summary::after { color:#a9bbcc; }
   .quadrant { --accent:#ffb5a2; --tint:#47322e; }
@@ -154,13 +160,14 @@ h1 { font-size: 1.36rem; letter-spacing: -.04em; line-height: 1.1; }
   .quadrant[data-id="later"] { --accent:#d1cbf6; --tint:#37354e; }
   .primary { background:#315d91; color:#fff; border-color:#527fb0; }
   .remove { color:#ffb5a2; }
-  .copy-day { background:#eff5ff; color:#163b64; }
+  .copy-day { background:#294667; color:#e4edf9; box-shadow:inset 0 0 0 1px var(--blue); }
   .sync-close,.edit,.add,.sync-disconnect { background:transparent; }
   #study nav button { background:transparent; }
   @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
     button:hover,.copy:hover,.toggle-notes:hover { background:#303f52; border-color:#7592b4; }
     .primary:hover { background:#3d6c9e; }
-    .copy-day:hover { background:#d8e8ff; }
+    .copy-day:hover { background:#365b84; }
     #study nav button:hover { background:transparent; }
   }
+  button:disabled,button:disabled:hover { color:var(--muted); background:#293544; border-color:var(--control-line); cursor:default; }
 }

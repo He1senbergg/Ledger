@@ -221,24 +221,30 @@ button,input{font-size:14px}
  :root{
   color-scheme:dark;color:#f0e5f6;background:#17121e;
   --muted:#c0adc9;--line:#4a3a55;--accent:#d1a9ee;--paper:#241b2d;
-  --sidebar-bg:#211829;--weekly-selected:#65417e;--weekly-hover:#382741;
+  --sidebar-bg:#211829;--weekly-selected:#65417e;--weekly-hover:#382741;--control-line:#887397;
  }
- button,input[type=search],input[type=password],select{background:var(--paper);color:inherit;border-color:var(--line)}
+ button,input[type=search],input[type=password],select{background:var(--paper);color:inherit;border-color:var(--control-line)}
+ input::placeholder{color:var(--muted);opacity:1}
+ #sidebarToggle,dialog{border-color:var(--control-line)}
  button:disabled{color:var(--muted);opacity:.7}
  button[aria-pressed=true],.filters button[aria-pressed=true],.filters a[aria-current],#search-form .primary,#toc [aria-current="location"],#mobile-toc:not([hidden]){
   background:var(--weekly-selected);color:#fff;border-color:#9673b0
  }
  #archive a[aria-current],pre{background:var(--weekly-hover)}
+ #archive a[aria-current],#toc [aria-current="location"]{box-shadow:inset 0 0 0 1px var(--accent)}
  th{background:#302238;color:#f0e5f6}
  td,blockquote{border-color:var(--line)}
  .chart figcaption,.chart label,.flow{color:inherit}
- .chart meter::-webkit-meter-bar{background:#3a2a46;border-color:var(--line)}
+ .chart meter::-webkit-meter-bar{background:#3a2a46;border-color:var(--control-line)}
  .chart meter::-webkit-meter-optimum-value{background:var(--accent)}
  .chart meter::-moz-meter-bar{background:var(--accent)}
  dialog{background:var(--paper)}
  dialog::backdrop{background:#09060ccc}
  #sidebarToggle:hover{background:var(--weekly-selected);border-color:#9673b0;color:white}
  ::selection{background:var(--weekly-selected);color:white}
+}
+@media(prefers-color-scheme:dark) and (max-width:760px){
+ #reading:not([hidden]){border-color:var(--control-line)}
 }
 @media(prefers-color-scheme:dark) and (min-width:761px) and (hover:hover) and (pointer:fine){
  .filters button:not([aria-pressed=true]):hover,.filters a:not([aria-current]):hover{background:var(--weekly-hover)}

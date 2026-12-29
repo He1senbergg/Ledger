@@ -6,6 +6,14 @@ import {swipePage} from './investment-carousel.mjs';
 import {overviewFxDetailLabel,activeFxArchive} from './overview-fx.mjs';
 import {compareLedgerRows} from './refunds.mjs';
 const icons={'饮食':'食','个人护理':'剪','账户验证':'验','住房水电':'⌂','电子设备':'▣','餐饮':'餐','交通':'车','食品饮料':'食','娱乐学习':'娱','日用服饰':'衣','医疗健康':'＋','旅行':'旅','工资奖金':'薪','公积金':'金','待分类':'?'};
+// The category palette is shared by rings, bars and icons; only the glyph ink
+// adapts to its own swatch. Pick by WCAG relative luminance, not raw RGB.
+function categoryIconInk(hex){
+ const luminance=color=>color.slice(1).match(/../g).map(c=>parseInt(c,16)/255).reduce((sum,c,i)=>sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4),0);
+ const bg=luminance(hex),dark='#191615',darkContrast=(bg+.05)/(luminance(dark)+.05),lightContrast=1.05/(bg+.05);
+ if(darkContrast>=4.5&&darkContrast>=lightContrast)return dark;
+ return lightContrast>=4.5?'#ffffff':'#000000';
+}
 const dailyColors={expense:'#e95f64',income:'#238052'};
 const axisTextColors={expense:'#ae343d',income:'#238052'};
 const axisNames={expense:'支出',income:'收入'};
@@ -449,7 +457,7 @@ export function createStatisticsUI(ctx){
   const section=(data,card=false)=>{const currency=data.currency;
   const amount=`<div class="tag-stat-total"><strong>${e(money(data.total,currency))}</strong><span>${data.count} 笔 · ${data.pending} 笔待分类</span></div>${data.legacyCount?`<p class="muted small">历史净流出（负数为净流入）：${e(money(data.legacyNet,currency))} · ${data.legacyCount} 笔旧账，未拆入收入或支出。</p>`:''}`;
   const chart=`<div class="currency-donut-region">${donut(data,currency)}<p class="muted small">${data.negative?'环图及分类百分比按正净额合计计算；'+categoryNetLabel(data.side)+' '+e(money(data.negative,currency))+' 单列，不绘成负扇区。':'小于4%的分类不标在图外，全部分类均列于下方。'}</p></div>`;
-  const categories=`<div class="category-list">${data.groups.filter(g=>g.count||g.amount).map(g=>{const increase=g.change>=0,good=side==='income'?increase:!increase,attributes=categoryDetailAttributes(g,data,e),element=attributes?'button':'div';return `<${element} class="category-stat" ${attributes}><span class="category-icon" style="background:${g.color}">${e(icons[g.tag]||g.tag.slice(0,1))}</span><span class="category-content"><span class="category-stat-head"><span><strong>${e(g.tag)}</strong> <small>${g.amount<0?categoryNetLabel(data.side):(g.share*100).toFixed(2)+'%'}</small></span><strong class="category-amount">${e(money(g.amount,currency))}</strong></span><span class="category-change ${good?'cash-in':'cash-out'}">${!data.previousComplete?'同期尚未完整分类，暂不比较':`较${data.previous.label} ${increase?'↑ +':'↓ '}${e(money(g.change,currency))}${g.changeRate===null?(g.amount?' · 新增':''):' · '+(g.changeRate>=0?'+':'')+(g.changeRate*100).toFixed(1)+'%'}`}</span><span class="category-track"><span style="background:${g.color};width:${Math.max(0,g.share*100)}%"></span></span></span></${element}>`;}).join('')||'<p class="muted">此区间没有匹配的收支。</p>'}</div>`;
+  const categories=`<div class="category-list">${data.groups.filter(g=>g.count||g.amount).map(g=>{const increase=g.change>=0,good=side==='income'?increase:!increase,attributes=categoryDetailAttributes(g,data,e),element=attributes?'button':'div';return `<${element} class="category-stat" ${attributes}><span class="category-icon" style="background:${g.color};color:${categoryIconInk(g.color)}">${e(icons[g.tag]||g.tag.slice(0,1))}</span><span class="category-content"><span class="category-stat-head"><span><strong>${e(g.tag)}</strong> <small>${g.amount<0?categoryNetLabel(data.side):(g.share*100).toFixed(2)+'%'}</small></span><strong class="category-amount">${e(money(g.amount,currency))}</strong></span><span class="category-change ${good?'cash-in':'cash-out'}">${!data.previousComplete?'同期尚未完整分类，暂不比较':`较${data.previous.label} ${increase?'↑ +':'↓ '}${e(money(g.change,currency))}${g.changeRate===null?(g.amount?' · 新增':''):' · '+(g.changeRate>=0?'+':'')+(g.changeRate*100).toFixed(1)+'%'}`}</span><span class="category-track"><span style="background:${g.color};width:${Math.max(0,g.share*100)}%"></span></span></span></${element}>`;}).join('')||'<p class="muted">此区间没有匹配的收支。</p>'}</div>`;
   const caption=`<p class="muted small">对比：${data.previous.from} 至 ${data.previous.to}（${data.previous.label}）。每笔按首个标签统计一次；2025-06前 ${data.early} 笔不参与标签统计。</p>`;
   if(card)return `<div data-currency-gesture role="group"><h3>${e(currency)}</h3>${amount}${chart}</div>${categories}${caption}`;
   return amount+`<div class="tag-distribution">${chart}${categories}</div>`+caption;
