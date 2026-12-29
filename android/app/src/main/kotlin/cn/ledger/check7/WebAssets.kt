@@ -6,13 +6,15 @@ import java.nio.charset.StandardCharsets
 import java.util.*
 import java.util.zip.*
 
-/** A validated snapshot of the five sites. Never extract archive paths to disk. */
+/** A validated snapshot of the local sites. Never extract archive paths to disk. */
 class WebAssets
 private constructor(
     val revision: String,
     private val pages: Map<String, String>,
     private val files: Map<String, ByteArray>,
 ) {
+    fun stream(path: String): InputStream? = files[path]?.inputStream()
+
     fun page(path: String): String? = pages[path]
 
     fun interface Http {
@@ -39,7 +41,7 @@ private constructor(
                     val data =
                         http.get(
                             "https://codeload.github.com/" + repo + "/zip/refs/heads/main",
-                            6000000,
+                            ARCHIVE_LIMIT,
                         )
                     backup = unzip(data, "main")
                 } catch (e: IOException) {
@@ -102,7 +104,7 @@ private constructor(
             }
             try {
                 val raw =
-                    http.get("https://raw.githubusercontent.com/" + repo + "/main/" + name, 3000000)
+                    http.get("https://raw.githubusercontent.com/" + repo + "/main/" + name, fileLimit(name))
                 if (id.equals(blob(raw))) return raw
             } catch (network: IOException) {
                 if (backup != null || archiveError != null) throw network
@@ -133,11 +135,28 @@ private constructor(
             }
         }
         val bytes = data.toByteArray()
-        if (bytes.size > 6000000) throw IOException("cache too large")
+        if (bytes.size > ARCHIVE_LIMIT) throw IOException("cache too large")
         return bytes
     }
 
     companion object {
+        // A single archive may include both tile sets, the base map and boundaries.
+        const val ARCHIVE_LIMIT = 32000000
+        private val atlasFile = Regex(
+            "(?:atlas/(?:[a-zA-Z0-9-]+[.](?:m?js|html|css|svg)|(?:countries|districts|places-us)[.]bin|terrain/(?:index|r[0-9]+-[0-9]+)[.]js|BOUNDARIES[.]md)|annual/(?:(?:cloud|credentials|narrative|prompt-state)[.]mjs|(?:real-bridge|land|globe)[.]js|terrain-hires/(?:index|b[0-9]+-[0-9]+-[0-9]+)[.]js|TERRAIN-SOURCES[.]md))"
+        )
+
+        private fun fileLimit(name: String) = when (name) {
+            "annual/land.js" -> 8000000
+            "atlas/places-us.bin" -> 5000000
+            else -> 3000000
+        }
+
+        // Do not decode map data or perform text substitutions in encoded images.
+        fun streamed(name: String): Boolean =
+            name.endsWith(".bin") || name == "annual/land.js" ||
+                name.startsWith("annual/terrain-hires/") || name.startsWith("atlas/terrain/")
+
         private val allowedFile =
             Regex(
                 "(?:finance|life|time|learn|weekly)/[a-zA-Z0-9-]+[.](?:m?js|html|css|svg|webmanifest)"
@@ -248,6 +267,8 @@ private constructor(
                         ),
                         "@@OWNER@@/",
                     )
+            if (name == "annual/cloud.mjs")
+                s = s.replace(Regex("(?i)[a-z0-9-]+/(?=AnnualReview-Data\\b)"), "@@OWNER@@/")
             if (name.endsWith("/index.html") && !s.lowercase(Locale.ROOT).contains("</html>"))
                 throw IOException("incomplete page")
             if (name == "finance/index.html")
@@ -265,9 +286,11 @@ private constructor(
         }
 
         private fun allowed(name: String): Boolean =
-            name.matches(allowedFile) && !name.endsWith(".test.mjs") && !name.endsWith("/sw.js")
+            name.matches(atlasFile) || name.matches(allowedFile) && !name.endsWith(".test.mjs") && !name.endsWith("/sw.js")
 
-        fun accepts(key: String, name: String): Boolean = name.startsWith("$key/") && allowed(name)
+        fun accepts(key: String, name: String): Boolean =
+            if (key == "atlas") name.matches(atlasFile)
+            else name.startsWith("$key/") && !name.matches(atlasFile) && allowed(name)
 
         private fun hex(digest: ByteArray): String {
             val text = StringBuilder()
@@ -320,7 +343,7 @@ private constructor(
                 var data = old?.files?.get(name)
                 if (data == null || !blob(data).equals(id)) data = fetch.read(name, id)
                 total += data.size
-                if (data.size > 3000000 || total > 5500000 || !blob(data).equals(id))
+                if (data.isEmpty() || data.size > fileLimit(name) || total > (if (key == "atlas") 30000000 else 5500000) || !blob(data).equals(id))
                     throw IOException("changed during refresh")
                 result.put(name, data)
             }
@@ -339,6 +362,7 @@ private constructor(
             for (file in files.entries) {
                 val name = file.key
                 if (key != null && !accepts(key, name)) throw IOException("wrong site")
+                if (streamed(name)) continue
                 val s = file.value.decodeToString()
                 if (s.isEmpty() || s.indexOf('\u0000') >= 0 || s.indexOf('\ufffd') >= 0)
                     throw IOException("invalid text")
@@ -347,7 +371,9 @@ private constructor(
             if (key != null && !result.containsKey(key + "/index.html"))
                 throw IOException("missing entry")
             for (path in manifest.split(Regex("\\s+")).dropLastWhile { it.isEmpty() }) {
-                if ((key == null || path.startsWith(key + "/")) && !result.containsKey(path))
+                // Legacy combined caches predate Atlas. Its two directories migrate together.
+                val required = if (key == null) !path.matches(atlasFile) else accepts(key, path)
+                if (required && !files.containsKey(path))
                     throw IOException("missing " + path)
             }
             return WebAssets(sha, result, files)
@@ -368,7 +394,7 @@ private constructor(
             (this[offset].toInt() and 255) or ((this[offset + 1].toInt() and 255) shl 8)
 
         private fun unzip(archive: ByteArray, ref: String): Map<String, ByteArray> {
-            if (archive.size < 22 || archive.size > 6000000) throw IOException("archive")
+            if (archive.size < 22 || archive.size > ARCHIVE_LIMIT) throw IOException("archive")
             // GitHub archives have a central directory and an optional commit comment.
             var end = archive.size - 22
             while (end >= 0 && archive.size - end < 65558) {
@@ -396,7 +422,7 @@ private constructor(
                     if (++count > 2500 || !e.name.startsWith(prefix))
                         throw IOException("unexpected tree")
                     val name = e.name.substring(prefix.length)
-                    val data = read(zip, Math.min(3000000, 12000000 - total))
+                    val data = read(zip, Math.min(fileLimit(name), 40000000 - total))
                     total += data.size
                     if (!allowed(name)) continue
                     if (result.containsKey(name) || data.isEmpty())

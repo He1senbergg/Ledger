@@ -1,5 +1,7 @@
 """Gradle Android build, no device access. Requires JDK 17+."""
 from pathlib import Path
+from contextlib import contextmanager
+from io import BytesIO
 import re, os, sys, subprocess, tempfile, zipfile, hashlib, shutil
 if __package__:
     from . import apk_check
@@ -9,9 +11,42 @@ else:
     import signing
 
 ROOT=Path(__file__).resolve().parent
-ASSET=re.compile(r'(?:finance|life|time|learn|weekly)/[a-zA-Z0-9-]+[.](?:m?js|html|css|svg|webmanifest)')
+ASSET=re.compile(r'(?:atlas/(?:[a-zA-Z0-9-]+[.](?:m?js|html|css|svg)|(?:countries|districts|places-us)[.]bin|terrain/(?:index|r[0-9]+-[0-9]+)[.]js|BOUNDARIES[.]md)|annual/(?:(?:cloud|credentials|narrative|prompt-state)[.]mjs|(?:real-bridge|land|globe)[.]js|terrain-hires/(?:index|b[0-9]+-[0-9]+-[0-9]+)[.]js|TERRAIN-SOURCES[.]md))|(?:finance|life|time|learn|weekly)/[a-zA-Z0-9-]+[.](?:m?js|html|css|svg|webmanifest)')
+
+@contextmanager
+def page_source():
+    if (ROOT.parent / 'atlas/index.html').is_file():
+        yield ROOT.parent
+        return
+    # The Android feature branch does not carry the newer Pages history.
+    def git(*args, data=None):
+        return subprocess.check_output(['git', '-C', ROOT.parent, *args], input=data)
+    rev = git('rev-parse', '--verify', 'refs/remotes/origin/main^{commit}').decode().strip()
+    names = (ROOT / 'assets.txt').read_text('ascii').splitlines()
+    if not all(ASSET.fullmatch(name) for name in names):
+        raise ValueError('Check android/assets.txt')
+    requests = ''.join(f'{rev}:{name}\n' for name in names).encode()
+    objects = BytesIO(git('cat-file', '--batch', data=requests))
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in names:
+            oid, kind, size = objects.readline().split()
+            raw = objects.read(int(size))
+            if (kind != b'blob' or not raw or len(raw) != int(size) or objects.read(1) != b'\n'
+                    or hashlib.sha1(b'blob ' + size + b'\0' + raw).hexdigest() != oid.decode()):
+                raise ValueError('Invalid Git asset: ' + name)
+            path = Path(tmp) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+        print('[pages] origin/main', rev)
+        yield Path(tmp)
+
 
 def bundle(assets):
+    with page_source() as pages:
+        bundle_pages(assets, pages)
+
+
+def bundle_pages(assets, pages):
     (assets/'mobile').mkdir(parents=True,exist_ok=True)
     for name in ('LICENSE','LICENSE.zh-CN.md','THIRD_PARTY_NOTICES.md'):
         data=(ROOT.parent/name).read_bytes()
@@ -27,10 +62,17 @@ def bundle(assets):
     for name in (ROOT/'assets.txt').read_text('ascii').splitlines():
         if not ASSET.fullmatch(name):
             raise ValueError(name)
-        data=(ROOT.parent/name).read_text('utf8')
-        raw=data.encode('utf8')
+        raw=(pages/name).read_bytes() if name.endswith('.bin') else (pages/name).read_text('utf8').encode('utf8')
         object_id=hashlib.sha1(b'blob '+str(len(raw)).encode('ascii')+b'\0'+raw).hexdigest()
         fingerprints.append(name+' '+object_id)
+        if name.endswith('.bin') or name=='annual/land.js' or '/terrain' in name:
+            target=assets/name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(raw)
+            continue
+        data=raw.decode('utf8').replace('\r\n','\n')
+        if name=='annual/cloud.mjs':
+            data=re.sub(r'(?i)[a-z0-9-]+/(?=AnnualReview-Data\b)', '@@OWNER@@/',data)
         data=re.sub(r'<meta [^>]*property="og:image"[^>]*>','',data)
         data=re.sub(r'(?i)[a-z0-9-]+/(?=(?:finance|time|work|life|weekly|learn)ledger(?:-data)?\b)', '@@OWNER@@/',data)
         if name=='finance/index.html':
@@ -151,6 +193,9 @@ def build(module):
             for name in z.namelist():
                 if name.startswith('META-INF/'):continue
                 raw=z.read(name)
+                if name == 'assets/mobile/blobs.txt':
+                    # A verified Git blob ID may contain an 11-digit run. Still scan every path.
+                    raw=re.sub(rb'(?m) [0-9a-f]{40}$', b'', raw)
                 for data in (raw,raw.replace(b'\x00',b'')):
                     if re.search(rb'(?i)github_pat_|gh[pousr]_[a-z0-9]{20,}|[a-z0-9-]+\.github\.io|[a-z]:\\[\w-]{2,}\\|(?<!\d)1[3-9]\d{9}(?!\d)|[\w.-]+@(?:gmail|qq|163|outlook)\.com|-----BEGIN .*PRIVATE KEY',data):
                         raise ValueError('Check personal data in '+name)

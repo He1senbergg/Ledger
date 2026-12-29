@@ -30,7 +30,7 @@ class TokenSettings {
 
     fun show() {
         val d = LedgerDialog(context, "GitHub · " + owner, null)
-        d.explain("共享 Token 用于刷新网页和连接五个账本。默认优先沿用各账本已保存的 Token，未配置时才使用共享。")
+        d.explain("共享 Token 用于刷新网页和连接六个账本。默认优先沿用各账本已保存的 Token，未配置时才使用共享。")
         d.choice((if (store.has(SHARED)) "共享 Token · 已设置" else "设置共享 Token"), true, { edit(SHARED, "共享") })
         d.choice("分账本设置", false, ::books)
         d.choice("切换仓库所有者", false, changeOwner)
@@ -54,6 +54,7 @@ class TokenSettings {
 
     private fun book(site: String, name: String) {
         val d = LedgerDialog(context, name, null)
+        if (site == "atlas") d.explain("足迹使用 AnnualReview-Data 私仓。读写足迹需内容读写权限。选「仅网页」可仅用本机存储。修改后请重新进入足迹。")
         d.explain("切换不删除已保存的 Token。网页内断开后，可在这里重新选择连接方式。")
         d.choice("自动 · 网页优先", AUTO.equals(store.mode(site)), { select(site, AUTO) })
         if (store.has(SHARED)) d.choice("使用共享 Token", SHARED.equals(store.mode(site)), { select(site, SHARED) })
@@ -88,7 +89,7 @@ class TokenSettings {
             all.setMinHeight(Math.round(48 * context.getResources().getDisplayMetrics().density))
             all.setFilterTouchesWhenObscured(true)
             d.content(all)
-            d.explain(((if (store.has(slot)) "留空并勾选可沿用已存共享 Token。" else "")) + "勾选并保存后，五个账本都改用共享 Token。保留独立配置和网页原有令牌。")
+            d.explain(((if (store.has(slot)) "留空并勾选可沿用已存共享 Token。" else "")) + "勾选并保存后，六个账本都改用共享 Token。保留独立配置和网页原有令牌。")
         }
         if (store.has(slot)) {
             d.danger("移除本机的" + label + " Token", {

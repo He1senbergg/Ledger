@@ -6,6 +6,25 @@ import org.junit.Test
 
 class GitHubScopeTest {
     @Test
+    fun atlasOnlyWritesItsOwnVisitFile() {
+        val scope = GitHubScope("example", "atlas")
+        val base = "https://api.github.com/repos/example/AnnualReview-Data"
+        val visits = "/contents/atlas/visits.json"
+        for (path in listOf("", "/contents/README.md", "/contents/narratives",
+                "/contents/reports/2025.json", "/contents/narratives/2026.json", visits)) {
+            assertTrue(scope.allows("GET", base + path))
+            assertEquals(path == visits, scope.allows("PUT", base + path))
+            assertFalse(scope.allows("DELETE", base + path))
+        }
+        for (path in listOf("/contents/state", "/contents/atlas/%2e%2e/visits.json",
+                "/contents/atlas/visits.json?ref=dev", "/dispatches")) {
+            for (method in listOf("GET", "PUT", "POST")) assertFalse(scope.allows(method, base + path))
+        }
+        assertFalse(scope.allows("PUT", base.replace("example", "other") + visits))
+        assertFalse(scope.commit("POST", "https://api.github.com/graphql", "example/AnnualReview-Data"))
+    }
+
+    @Test
     fun onlyExactIndexCanUseSharedCredential() {
         val index = "https://api.github.com/repos/example/Ledger/git/trees/main?recursive=1"
         val trail = mutableListOf<String>()

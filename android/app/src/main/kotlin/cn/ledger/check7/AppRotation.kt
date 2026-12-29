@@ -32,7 +32,7 @@ object AppRotation {
         return mode(context) != ActivityInfo.SCREEN_ORIENTATION_SENSOR
     }
 
-    // Only the activity that owns the five WebViews opts in. TimePunch also extends Ledger.
+    // Only the activity that hosts the ledger WebViews opts in. TimePunch also extends Ledger.
     fun restore(activity: Ledger) {
         if (activity is TimePunch) return
         val desired: Int = mode(activity)

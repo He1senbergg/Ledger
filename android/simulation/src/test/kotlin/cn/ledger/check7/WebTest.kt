@@ -15,27 +15,29 @@ class WebTest {
     private val manifest = FilePath.of("android/assets.txt").toFile().readText()
     private val files = manifest.trim().split(Regex("\\s+"))
     private val adapter = FilePath.of("android/web/adapter.js").toFile().readText()
-    private val sites = listOf("finance", "life", "time", "learn", "weekly")
+    private val sites = listOf("finance", "life", "time", "learn", "weekly", "atlas")
     private val sha = "a".repeat(40)
     private val noIndex = WebAssets.Tree { error("no index response expected") }
 
     private fun raw(name: String): ByteArray =
-        root.resolve(name).toFile().readText().replace("\r\n", "\n").toByteArray()
+        if (name.endsWith(".bin")) root.resolve(name).toFile().readBytes()
+        else root.resolve(name).toFile().readText().replace("\r\n", "\n").toByteArray()
 
     private fun fixture(
         skip: String = "",
         breakHooks: Boolean = false,
         ref: String = sha,
+        legacyOnly: Boolean = false,
     ): ByteArray {
         val buf = ByteArrayOutputStream()
         ZipOutputStream(buf).use { out ->
             if (ref == "main") out.setComment(sha)
             for (name in files) {
-                if (name == skip) continue
+                if (name == skip || (legacyOnly && WebAssets.accepts("atlas", name))) continue
                 out.putNextEntry(ZipEntry("Ledger-$ref/$name"))
                 val data = raw(name)
                 out.write(
-                    if (breakHooks)
+                    if (breakHooks && name == "finance/app.mjs")
                         data
                             .decodeToString()
                             .replace("submitBatch(batch)", "other(batch)")
@@ -194,6 +196,12 @@ class WebTest {
             val expected = files.map { it + " " + WebAssets.blob(raw(it)) }
             assertEquals("APK blob list", expected, blobs)
             for (name in files) {
+                if (WebAssets.streamed(name)) {
+                    val bytes = apk.getInputStream(apk.getEntry("assets/$name")).use { it.readBytes() }
+                    assertArrayEquals(name, raw(name), bytes)
+                    assertArrayEquals(name, bytes, snapshot.stream(name)!!.readBytes())
+                    continue
+                }
                 assertEquals(
                     name,
                     text(name).replace("\r\n", "\n"),
@@ -202,6 +210,22 @@ class WebTest {
             }
         }
         assertTrue(snapshot.page("finance/app.mjs")!!.contains("await checkPrivate()"))
+    }
+
+    @Test
+    fun atlasRefreshRequiresTheSharedRendererAndBinaryBoundaries() {
+        assertFalse(WebAssets.accepts("atlas", "annual/index.html"))
+        assertFalse(WebAssets.accepts("annual", "annual/cloud.mjs"))
+        assertFalse(WebAssets.accepts("atlas", "atlas/../finance/index.html"))
+        val ids = files.filter { WebAssets.accepts("atlas", it) }.associateWith { WebAssets.blob(raw(it)) }
+        for (missing in listOf("atlas/countries.bin", "annual/globe.js")) {
+            assertThrows(IOException::class.java) {
+                WebAssets.sync("atlas", ids - missing, null, manifest, adapter) { name, _ -> raw(name) }
+            }
+        }
+        val legacy = files.filterNot { WebAssets.accepts("atlas", it) }
+        assertNotNull(WebAssets.load(fixture(legacyOnly = true), sha, manifest, adapter)
+            .site("life", legacy.joinToString("\n"), adapter).page("life/index.html"))
     }
 
     @Test
@@ -217,7 +241,7 @@ class WebTest {
             cache[key] = saved
             val ids =
                 files
-                    .filter { it.startsWith("$key/") }
+                    .filter { WebAssets.accepts(key, it) }
                     .associateWith { WebAssets.blob(raw(it)) }
                     .toMutableMap()
             index[key] = ids

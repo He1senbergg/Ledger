@@ -92,23 +92,7 @@ open class Ledger : Activity() {
     }
 
     private fun openAtlas() {
-        if (owner.isEmpty()) {
-            configure()
-            return
-        }
-        // Use the owner's Pages origin and browser storage. No native credential bridge.
-        val url = Uri.parse("https://$owner.github.io/Ledger/atlas/")
-        val intent = Intent(Intent.ACTION_VIEW, url)
-        intent.addCategory(Intent.CATEGORY_BROWSABLE)
-        // A null session opts into a Custom Tab with a regular browser fallback.
-        intent.putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
-        try {
-            startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            message("没有可用的浏览器，无法打开 AtlasLedger")
-        } catch (e: SecurityException) {
-            message("系统未允许打开 AtlasLedger，请检查浏览器设置")
-        }
+        open(ATLAS)
     }
 
     private fun switchAppearance() {
@@ -168,7 +152,7 @@ open class Ledger : Activity() {
         refreshStatus?.setPadding(0, dp(4), 0, dp(22))
         list.addView(refreshStatus)
         updateIcon()
-        for (i in 0 until KEYS.size) {
+        for (i in NOTES.indices) {
             val n: Int = i
             val tile: LinearLayout = column()
             tile.setPadding(dp(20), dp(15), dp(16), dp(15))
@@ -244,7 +228,7 @@ open class Ledger : Activity() {
     private fun readCache(file: android.util.AtomicFile, key: String?): WebAssets {
         DataInputStream(file.openRead()).use { input ->
             val sha: String = input.readUTF()
-            return WebAssets.load(WebAssets.read(input, 6000000), sha, bundled("mobile/assets.txt"), bundled("mobile/adapter.js"), key)
+            return WebAssets.load(WebAssets.read(input, if (key == "atlas") WebAssets.ARCHIVE_LIMIT else 6000000), sha, bundled("mobile/assets.txt"), bundled("mobile/adapter.js"), key)
         }
     }
 
@@ -277,7 +261,7 @@ open class Ledger : Activity() {
         if (legacy.getBaseFile().isFile()) {
             try {
                 val all: WebAssets = readCache(legacy, null)
-                for (key in KEYS) {
+                for (key in KEYS.take(ATLAS)) {
                     if (!cache(owner, key).getBaseFile().isFile()) {
                         val site: WebAssets = all.site(key, bundled("mobile/assets.txt"), bundled("mobile/adapter.js"))
                         saveCache(owner, key, site)
@@ -331,7 +315,7 @@ open class Ledger : Activity() {
             refreshAll?.setEnabled(!checking)
         }
         if (refreshStatus != null) {
-            refreshStatus?.setText((if (checking) ((if (refreshScope < 0) "正在检查五个账本的网页…" else "正在检查" + NAMES[refreshScope] + "…")) else (if (lastResult.isEmpty()) "我的账本" else lastResult)))
+            refreshStatus?.setText((if (checking) ((if (refreshScope < 0) "正在检查六个账本的网页…" else "正在检查" + NAMES[refreshScope] + "…")) else (if (lastResult.isEmpty()) "我的账本" else lastResult)))
         }
         refresh?.setRefreshing(checking)
     }
@@ -414,7 +398,7 @@ open class Ledger : Activity() {
                 sites.putAll(changed)
                 checking = false
                 if (all) {
-                    var result: String = (if (failed.isEmpty() && changed.isEmpty()) "五个账本均已是最新" else "已更新 " + changed.size + " 个账本，" + (KEYS.size - changed.size - failed.size) + " 个已是最新")
+                    var result: String = (if (failed.isEmpty() && changed.isEmpty()) "六个账本均已是最新" else "已更新 " + changed.size + " 个账本，" + (KEYS.size - changed.size - failed.size) + " 个已是最新")
                     if (!failed.isEmpty()) result += "\n" + java.lang.String.join("、", failed) + "检查失败，保留原版（" + java.lang.String.join("、", reasons) + "）"
                     if (page >= 0 && changed.containsKey(KEYS[page])) result += "\n当前账本重新进入后生效"
                     lastResult = result
@@ -477,7 +461,7 @@ open class Ledger : Activity() {
         val web = WebView(this)
         this.web = web
         web.setBackgroundColor(theme.surface)
-        header = PageHeader(web, refresh, index == 0 || index == 3)
+        header = PageHeader(web, refresh, index == 0 || index == 3 || index == ATLAS)
         root.addView(header, LinearLayout.LayoutParams(-1, 0, 1f))
         updateIcon()
         // WebView timers are process-wide. The main task may already be stopped.
@@ -542,6 +526,26 @@ open class Ledger : Activity() {
 
         override fun shouldOverrideUrlLoading(w: WebView, r: WebResourceRequest): Boolean {
             val u: Uri = r.getUrl()
+            if (key == "atlas" && w === web && r.isForMainFrame() && r.hasGesture()) {
+                when (u.toString()) {
+                    "$base/annual/#overview" -> {
+                        w.post { if (w === web) configure() }
+                        return true
+                    }
+                    "$base/annual/TERRAIN-SOURCES.md", "$base/atlas/BOUNDARIES.md" -> {
+                        val name = u.path!!.drop(1)
+                        w.post {
+                            if (w === web) {
+                                val dialog = LedgerDialog(this@Ledger, "地图数据来源", null)
+                                dialog.explain(version?.page(name) ?: bundled(name))
+                                dialog.acknowledge("关闭") {}
+                                dialog.show()
+                            }
+                        }
+                        return true
+                    }
+                }
+            }
             if (w === web && r.isForMainFrame() && r.hasGesture() && (base + "/").equals(u.toString())) {
                 w.post({
                     if (w === web) home()
@@ -556,6 +560,7 @@ open class Ledger : Activity() {
             val host = u.getAuthority() ?: return deny()
             if (!"https".equals(u.getScheme())) return deny()
             if (!r.isForMainFrame() && !user.isEmpty() && "api.github.com".equals(host)) {
+                if (key == "atlas") return deny()
                 if ("finance".equals(key)) {
                     val url: String = u.getPath()?.lowercase(Locale.ROOT) ?: return deny()
                     val repo: String = "/repos/" + user + "/financeledger-data"
@@ -567,9 +572,15 @@ open class Ledger : Activity() {
             val path: String? = u.getPath()
             val layoutFile: Boolean = "/mobile/header.js".equals(path) || "/mobile/header.css".equals(path)
             if (!base.equals("https://" + host) || path == null) return deny()
-            if (!layoutFile && !path.matches(Regex("/" + key + "/[a-zA-Z0-9-]+[.](html|css|m?js|svg|webmanifest)"))) return deny()
+            val name = path.removePrefix("/")
+            if (!layoutFile && !WebAssets.accepts(key, name)) return deny()
             try {
-                val name: String = path.substring(1)
+                if (WebAssets.streamed(name)) {
+                    val binary = name.endsWith(".bin")
+                    val data = if (version == null) assets.open(name) else version.stream(name) ?: return deny()
+                    return WebResourceResponse(if (binary) "application/octet-stream" else "text/javascript",
+                        if (binary) null else "UTF-8", 200, "OK", mapOf("Cache-Control" to "no-store"), data)
+                }
                 var s: String? = (if (layoutFile || version == null) bundled(name) else version.page(name))
                 if (s == null) return deny()
                 if (name.equals(key + "/index.html")) {
@@ -591,7 +602,9 @@ open class Ledger : Activity() {
                 val headers: MutableMap<String,String> = HashMap()
                 headers.put("Cache-Control", "no-store")
                 headers.put("Referrer-Policy", "no-referrer")
-                headers.put("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com https://api.frankfurter.dev; img-src 'self' blob: data:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'")
+                headers.put("Content-Security-Policy", if (key == "atlas")
+                    "default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+                else "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com https://api.frankfurter.dev; img-src 'self' blob: data:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'")
                 return WebResourceResponse(type, "UTF-8", 200, "OK", headers, ByteArrayInputStream(s.toByteArray(StandardCharsets.UTF_8)))
             } catch (e: IOException) {
                 return deny()
@@ -671,8 +684,9 @@ open class Ledger : Activity() {
     }
 
     companion object {
-        private val KEYS: Array<String> = arrayOf("finance", "life", "time", "learn", "weekly")
-        private val NAMES: Array<String> = arrayOf("财务账本", "生活账本", "工时账本", "学习账本", "每周简报")
+        private const val ATLAS = 5
+        private val KEYS: Array<String> = arrayOf("finance", "life", "time", "learn", "weekly", "atlas")
+        private val NAMES: Array<String> = arrayOf("财务账本", "生活账本", "工时账本", "学习账本", "每周简报", "足迹账本")
         private val NOTES: Array<String> = arrayOf("收支、余额与投资收益", "日常记录与复盘", "上下班与工时", "计划、课程与进度", "阅读每周报告")
         private val FETCH: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
 
@@ -686,7 +700,7 @@ open class Ledger : Activity() {
                     val entry: org.json.JSONObject = list.getJSONObject(i)
                     val name: String = entry.getString("path")
                     val slash: Int = name.indexOf('/')
-                    if (slash < 1 || !WebAssets.accepts(name.substring(0, slash), name)) continue
+                    if (slash < 1 || KEYS.none { WebAssets.accepts(it, name) }) continue
                     val id: String = entry.getString("sha")
                     if (!"blob".equals(entry.getString("type")) || !entry.getString("mode").matches(Regex("100(644|755)")) || !id.matches(Regex("[0-9a-f]{40}")) || ids.put(name, id) != null) throw IOException("unexpected file")
                 }

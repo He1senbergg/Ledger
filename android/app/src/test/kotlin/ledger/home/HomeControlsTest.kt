@@ -2,7 +2,9 @@ package ledger.home
 
 import android.app.Activity
 import android.app.Application
-import android.content.Intent
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
 import android.content.pm.ActivityInfo
 import android.os.Looper
 import android.os.SystemClock
@@ -155,17 +157,43 @@ class HomeControlsTest {
         assertSame(globe.parent, key.parent)
         assertTrue(globe.width > 0 && globe.width == key.width && globe.right < key.left)
         assertTrue(globe.performClick())
-        val intent = shadowOf(activity).nextStartedActivity
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("https://example.github.io/Ledger/atlas/", intent.dataString)
-        assertEquals(setOf("android.support.customtabs.extra.SESSION"), intent.extras!!.keySet())
+        verifyAtlas(activity)
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
         assertFalse(activity.getSharedPreferences("appearance", 0).contains("mode"))
+        activity.onBackPressed()
+        main.idle()
+        assertNotNull(activity.button("AtlasButton"))
     }
 
-    @Test fun missingOwnerNeverOpensAnUnrelatedSite() {
+    private fun verifyAtlas(activity: Activity) {
+        assertNull(shadowOf(activity).nextStartedActivity)
+        val web = activity.button("WebView") as WebView
+        val url = Uri.parse(shadowOf(web).lastLoadedUrl)
+        val space = activity.getPreferences(0).getString("space:" + activity.getPreferences(0).getString("owner", ""), null)
+        val base = "https://atlas.$space.appassets.androidplatform.net"
+        assertEquals("$base/atlas/index.html", url.toString())
+        fun request(path: String) = object : WebResourceRequest {
+            override fun getUrl() = Uri.parse(base + path)
+            override fun isForMainFrame() = path == "/atlas/index.html"
+            override fun isRedirect() = false
+            override fun hasGesture() = true
+            override fun getMethod() = "GET"
+            override fun getRequestHeaders() = mutableMapOf<String, String>()
+        }
+        for (path in listOf("/atlas/index.html", "/atlas/boundary-worker.mjs?v=6",
+                "/annual/globe.js", "/annual/terrain-hires/index.js", "/atlas/countries.bin")) {
+            val result = web.webViewClient.shouldInterceptRequest(web, request(path))!!
+            assertEquals(path, 200, result.statusCode)
+            result.data.use { assertNotEquals(-1, it.read()) }
+        }
+        for (path in listOf("/finance/index.html", "/annual/index.html", "/atlas/../life/index.html")) {
+            assertEquals(403, web.webViewClient.shouldInterceptRequest(web, request(path))!!.statusCode)
+        }
+    }
+
+    @Test fun missingOwnerOpensLocalAtlasWithoutAnExternalIntent() {
         val activity = home("")
         activity.button("AtlasButton").performClick()
-        assertNull(shadowOf(activity).nextStartedActivity)
+        verifyAtlas(activity)
     }
 }

@@ -3,7 +3,7 @@
   const key = location.pathname.split('/')[1];
   const host = document.querySelector({
     finance: '#sidebar', life: 'header.top', time: '.time-header-content',
-    learn: 'main > header .topbar', weekly: 'header.top'
+    learn: 'main > header .topbar', weekly: 'header.top', atlas: '.globe-map-panel > header'
   }[key]);
   if (!host) return;
 
@@ -42,7 +42,7 @@
   } else first.after(refresh);
 
   let port;
-  const pinned = key === 'learn' || key === 'finance';
+  const pinned = key === 'atlas' || key === 'learn' || key === 'finance';
   function report() {
     if (!port) return;
     if (document.querySelector('dialog[open]') || !refresh.offsetWidth) {
@@ -65,5 +65,8 @@
   new MutationObserver(report).observe(document.body, {
     attributes:true, attributeFilter:['open'], subtree:true
   });
+  if (key === 'atlas') {
+    new MutationObserver(report).observe(host.parentElement, {attributes:true, attributeFilter:['class']});
+  }
   window.addEventListener('resize', report);
 })();

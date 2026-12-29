@@ -14,12 +14,12 @@ from build import ROOT, ASSET, bundle
 
 MANIFEST = ROOT / 'working/AndroidManifest.xml'
 VERSION = r'(\d+\.\d+\.)(\d+)'
-SITES = ('finance', 'life', 'time', 'learn', 'weekly')
+SITES = ('finance', 'life', 'time', 'learn', 'weekly', 'atlas')
 
 
 def snapshot():
     """Compare the reviewed list to Git objects at the checked-out main revision."""
-    tree = subprocess.check_output(['git', 'ls-tree', '-r', 'HEAD', '--', *SITES], encoding='utf8')
+    tree = subprocess.check_output(['git', 'ls-tree', '-r', 'HEAD', '--', *SITES, 'annual'], encoding='utf8')
     blobs = {}
     for entry in tree.splitlines():
         meta, name = entry.split('\t', 1)

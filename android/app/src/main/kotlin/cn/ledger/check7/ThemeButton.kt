@@ -108,27 +108,51 @@ class ThemeButton : View {
         return true
     }
 
-    private fun drawChain(canvas: Canvas) {
-        // Broad links alternate with edge-on links. Leave a cutout where each
-        // connector crosses its neighbour so the chain reads at 68 dp.
-        val step = 360f / 12
-        canvas.save()
-        pen.strokeWidth = 2.6f
-        repeat(12) {
-            canvas.drawRoundRect(-8.3f, -46f, 8.3f, -38f, 4f, 4f, pen)
-            canvas.rotate(step)
-        }
-        canvas.rotate(step / 2)
-        repeat(12) {
-            pen.color = theme.surface
-            pen.strokeWidth = 5.7f
-            canvas.drawLine(-6f, -41.6f, 6f, -41.6f, pen)
+    private fun drawRing(canvas: Canvas) {
+        // Six turns. A link goes behind the rim on its way out and in front on its way back.
+        val chain = theme.pick(0xff925717.toInt(), 0xfff0bf78.toInt())
+        val radius = 40.5f
+        fun rim() {
             pen.color = theme.green
-            pen.strokeWidth = 2.8f
-            canvas.drawLine(-6f, -41.6f, 6f, -41.6f, pen)
-            canvas.rotate(step)
+            pen.strokeWidth = 2.1f
+            canvas.drawCircle(0f, 0f, radius, pen)
+        }
+        if (!locked) {
+            rim()
+            return
+        }
+        fun link(distance: Float) {
+            canvas.drawRoundRect(-6.35f, -distance - 2.45f, 6.35f, -distance + 2.45f, 2.45f, 2.45f, pen)
+        }
+        canvas.save()
+        repeat(6) {
+            pen.color = chain
+            pen.strokeWidth = 2f
+            link(45f)
+            canvas.rotate(30f)
+            link(35.5f)
+            canvas.rotate(15f)
+            canvas.drawLine(-4.5f, -35.6f, 5.2f, -44.2f, pen)
+            canvas.rotate(15f)
         }
         canvas.restore()
+        pen.color = theme.surface
+        pen.strokeWidth = 4f
+        canvas.drawCircle(0f, 0f, radius, pen)
+        rim()
+        canvas.save()
+        canvas.rotate(15f)
+        repeat(6) {
+            pen.color = theme.surface
+            pen.strokeWidth = 4.2f
+            canvas.drawLine(-5.2f, -44.2f, 4.5f, -35.6f, pen)
+            pen.color = chain
+            pen.strokeWidth = 2.3f
+            canvas.drawLine(-5.2f, -44.2f, 4.5f, -35.6f, pen)
+            canvas.rotate(60f)
+        }
+        canvas.restore()
+        pen.color = theme.green
     }
 
     protected override fun onDraw(canvas: Canvas) {
@@ -140,8 +164,7 @@ class ThemeButton : View {
         canvas.scale(size / 96f, size / 96f)
         pen.setColor(theme.green)
         pen.setStyle(Paint.Style.STROKE)
-        pen.setStrokeWidth(1.7f)
-        if (locked) drawChain(canvas) else canvas.drawCircle(0f, 0f, 47f, pen)
+        drawRing(canvas)
         pen.setStrokeWidth(3.2f)
         if (theme.mode == AppTheme.Mode.SYSTEM) {
             canvas.drawPath(gear, pen)

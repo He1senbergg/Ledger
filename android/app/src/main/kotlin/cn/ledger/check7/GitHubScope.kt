@@ -23,6 +23,7 @@ class GitHubScope {
             "learn" -> {
                 suffix = "learnledger-data"
             }
+            "atlas" -> suffix = "annualreview-data"
             "weekly" -> {
                 suffix = "weeklyledger-data"
             }
@@ -41,9 +42,18 @@ class GitHubScope {
         if (!path.equals(root) && !path.startsWith(root + "/")) return false
         if (path.contains("%2e") || path.contains("%2f") || path.contains("%5c") || path.contains("%25") || path.contains("//") || !uri.normalize().getRawPath().equals(uri.getRawPath())) return false
         val route: String = path.substring(root.length)
+        if (site == "atlas") return allowsAtlas(method, route, uri.rawQuery)
         if ("GET".equals(method)) return true
         if ("PUT".equals(method)) return ("finance".equals(site) || "learn".equals(site) || "time".equals(site)) && route.startsWith("/contents/")
         return "POST".equals(method) && "finance".equals(site) && route.equals("/dispatches")
+    }
+
+    private fun allowsAtlas(method: String, route: String, query: String?): Boolean {
+        if (query != null) return false
+        if (route == "/contents/atlas/visits.json") return method == "GET" || method == "PUT"
+        if (method != "GET") return false
+        return route.isEmpty() || route == "/contents/readme.md" ||
+            route.matches(Regex("/contents/(reports|narratives)(/[0-9]{4}[.]json)?"))
     }
 
     fun commit(method: String, url: String, name: String): Boolean {

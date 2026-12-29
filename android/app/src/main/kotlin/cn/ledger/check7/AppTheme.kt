@@ -104,7 +104,7 @@ class AppTheme {
             return (if (of(context).night) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar)
         }
 
-        private val DAY_COLORS: IntArray = intArrayOf(0xff963e32.toInt(), 0xff126457.toInt(), 0xff265b89.toInt(), 0xff855492.toInt(), 0xff695528.toInt())
-        private val NIGHT_COLORS: IntArray = intArrayOf(0xffffaa97.toInt(), 0xff8adabd.toInt(), 0xffa5cbfa.toInt(), 0xffdbb0ef.toInt(), 0xffe6ca88.toInt())
+        private val DAY_COLORS: IntArray = intArrayOf(0xff963e32.toInt(), 0xff126457.toInt(), 0xff265b89.toInt(), 0xff855492.toInt(), 0xff695528.toInt(), 0xff92e4dc.toInt())
+        private val NIGHT_COLORS: IntArray = intArrayOf(0xffffaa97.toInt(), 0xff8adabd.toInt(), 0xffa5cbfa.toInt(), 0xffdbb0ef.toInt(), 0xffe6ca88.toInt(), 0xff92e4dc.toInt())
     }
 }
