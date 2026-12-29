@@ -61,8 +61,38 @@ module.exports = async function checkAtlas(browser, dir) {
     await p.waitForFunction(() => window.layout !== 'hide' && !document.querySelector('dialog[open]'));
     await p.click('#fullscreen');
     await p.waitForFunction(() => window.layout === 'hide');
+    const play = p.locator('#screenPlay');
+    const appearance = () => play.evaluate(b => [getComputedStyle(b).opacity, getComputedStyle(b).filter.includes('blur(')]);
+    assert.deepEqual(await appearance(), ['1',false]);
+    for (const [width,height] of [[360,800],[800,360],[1280,800],[768,1024],[320,640],[393,852]]) {
+      await p.setViewportSize({width,height});
+      // Wait for the viewport and the previous tap's :active scale to settle.
+      await p.waitForFunction(([w,h]) => innerWidth === w && innerHeight === h &&
+        document.querySelector('#screenPlay:not(:active)'), [width,height]);
+      const box = await play.boundingBox();
+      assert.ok(box && box.width === 46 && box.height === 46);
+      if (height > width) {
+        assert.equal(box.x + box.width/2, width/2);
+        for (const gap of [0,24,48,0]) {
+          await play.evaluate((b,px) => document.documentElement.style.setProperty('--ledger-bottom-gap', px + 'px'), gap);
+          const rect = await play.boundingBox();
+          assert.equal(height - rect.y - rect.height + gap, 2 * rect.height);
+        }
+      } else {
+        assert.equal(box.y + box.height/2, height/2);
+        assert.ok(Math.abs(width - box.x - box.width - (height <= 590 ? 14 : width * .03)) < 1);
+      }
+      await play.tap();
+      assert.equal(await play.getAttribute('aria-label'), '暂停足迹');
+      assert.deepEqual(await appearance(), ['0.18',true]);
+      await play.tap();
+      assert.equal(await play.getAttribute('aria-label'), '播放足迹');
+      assert.deepEqual(await appearance(), ['1',false]);
+    }
     await p.goBack();
     await p.waitForFunction(() => window.layout !== 'hide');
+    assert.equal(await play.isVisible(), false);
+    assert.equal(await p.isVisible('#globePlay'), true);
     for (const path of ['annual/land.js','annual/terrain-hires/index.js','atlas/terrain/index.js',
       'atlas/boundary-worker.mjs','atlas/countries.bin','atlas/districts.bin','atlas/places-us.bin'])
       assert.ok(loaded.has('/'+path),path);

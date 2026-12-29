@@ -210,6 +210,29 @@ class HomeControlsTest {
         }
     }
 
+    @Test fun atlasReportsTheWindowGapAfterEachLayout() {
+        val activity = home()
+        installMap(activity)
+        activity.button("AtlasButton").performClick()
+        verifyAtlas(activity)
+        main.idle()
+        val web = activity.button("WebView") as WebView
+        val window = activity.window.decorView
+        val parentPosition = IntArray(2)
+        val frame = web.parent as View
+        (frame.parent as View).getLocationInWindow(parentPosition)
+        val density = activity.resources.displayMetrics.density
+        // Start with a distinct height even on devices with a 48 dp navigation bar.
+        frame.layout(0, 0, window.width, window.height / 2)
+        for (dp in listOf(48, 24, 0)) {
+            val bottom = window.height - parentPosition[1] - Math.round(dp * density)
+            frame.layout(0, 0, window.width, bottom)
+            val script = requireNotNull(shadowOf(web).lastEvaluatedJavascript) { "No inset sent for $dp dp at height ${frame.height} of ${window.height}" }
+            assertTrue(script.contains("--ledger-bottom-gap"))
+            assertTrue(script.contains("'${dp.toFloat()}px'"))
+        }
+    }
+
     @Test fun missingOwnerOpensLocalAtlasWithoutAnExternalIntent() {
         val activity = home("")
         installMap(activity)

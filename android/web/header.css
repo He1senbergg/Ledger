@@ -67,3 +67,17 @@ header.top.ledger-life { grid-template-columns:max-content minmax(44px,1fr) max-
   .ledger-atlas .actions { gap:4px }
   .ledger-atlas #library svg { display:none }
 }
+/* Two button diameters from the window bottom; keep the page's landscape placement. */
+@media (orientation:portrait) {
+  .globe-map-panel.immersive > #screenPlay {
+    top:auto;
+    bottom:max(8px, calc(2 * 46px - var(--ledger-bottom-gap, 0px)));
+    left:0;
+    right:0;
+    margin:0 auto;
+  }
+}
+.globe-map-panel.immersive > #screenPlay[aria-label="暂停足迹"] {
+  opacity:.18;
+  filter:blur(.6px);
+}

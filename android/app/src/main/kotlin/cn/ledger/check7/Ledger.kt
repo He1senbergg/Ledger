@@ -548,6 +548,9 @@ open class Ledger : Activity() {
         this.web = web
         web.setBackgroundColor(theme.surface)
         header = PageHeader(web, refresh, index == 0 || index == 3 || index == ATLAS)
+        if (index == ATLAS) header?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateAtlasBottom(web)
+        }
         root.addView(header, LinearLayout.LayoutParams(-1, 0, 1f))
         updateIcon()
         // WebView timers are process-wide. The main task may already be stopped.
@@ -570,6 +573,17 @@ open class Ledger : Activity() {
         web.setWebChromeClient(webDialogs)
         web.setWebViewClient(LocalPages(origin, key, owner, currentSite()))
         web.loadUrl(origin + "/" + key + "/index.html")
+    }
+
+    // The WebView already ends above the system navigation bar. Count that gap once.
+    private fun updateAtlasBottom(view: WebView) {
+        val frame = header ?: return
+        if (view !== web || frame.height == 0) return
+        val location = IntArray(2)
+        frame.getLocationInWindow(location)
+        val gap = (window.decorView.height - location[1] - frame.height).coerceAtLeast(0)
+        val cssPixels = gap / resources.displayMetrics.density
+        view.evaluateJavascript("document.documentElement.style.setProperty('--ledger-bottom-gap', '${cssPixels}px')", null)
     }
 
     private inner class LocalPages : WebViewClient {
@@ -598,6 +612,7 @@ open class Ledger : Activity() {
         override fun onPageFinished(view: WebView, url: String) {
             if (view === web && (base + "/" + key + "/index.html").equals(url.split(Regex("[?#]"), 2).toTypedArray()[0])) {
                 header?.connect(base)
+                if (key == "atlas") updateAtlasBottom(view)
                 github.connect(view, base, user, key, access)
             }
             if (view === web && this@Ledger is TimePunch && (base + "/time/index.html").equals(url)) {
