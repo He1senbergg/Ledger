@@ -51,7 +51,7 @@ jobs:
         id: compile
         if: steps.plan.outputs.version || inputs.check_only
         run: |
-          sdkmanager "platforms;android-35"
+          bash android/ensure-sdk.sh "platforms;android-35"
           python android/build.py ci-unsigned
           echo "digest=$(sha256sum "$LEDGER_TEST_APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Release, Android and web regressions

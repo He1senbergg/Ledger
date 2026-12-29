@@ -11,5 +11,5 @@ tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 gh release download "$tag" -p "Ledger-${tag#v}.apk" -O "$RUNNER_TEMP/previous.apk"
 unset GH_TOKEN
-if [[ ! -x "$BUILD_TOOLS/aapt2" ]]; then sdkmanager "build-tools;36.0.0"; fi
+bash android/ensure-sdk.sh "build-tools;36.0.0"
 python android/weekly.py plan "$RUNNER_TEMP/previous.apk" "$tag" | tee -a "$GITHUB_STEP_SUMMARY"
