@@ -45,6 +45,10 @@
   const pinned = key === 'atlas' || key === 'learn' || key === 'finance';
   function report() {
     if (!port) return;
+    if (key === 'atlas' && host.parentElement.classList.contains('immersive')) {
+      port.postMessage('atlas-fullscreen');
+      return;
+    }
     if (document.querySelector('dialog[open]') || !refresh.offsetWidth) {
       port.postMessage('hide');
       return;

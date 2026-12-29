@@ -60,7 +60,7 @@ module.exports = async function checkAtlas(browser, dir) {
     await p.goBack();
     await p.waitForFunction(() => window.layout !== 'hide' && !document.querySelector('dialog[open]'));
     await p.click('#fullscreen');
-    await p.waitForFunction(() => window.layout === 'hide');
+    await p.waitForFunction(() => window.layout === 'atlas-fullscreen');
     const play = p.locator('#screenPlay');
     const appearance = () => play.evaluate(b => [getComputedStyle(b).opacity, getComputedStyle(b).filter.includes('blur(')]);
     assert.deepEqual(await appearance(), ['1',false]);
@@ -69,6 +69,7 @@ module.exports = async function checkAtlas(browser, dir) {
       // Wait for the viewport and the previous tap's :active scale to settle.
       await p.waitForFunction(([w,h]) => innerWidth === w && innerHeight === h &&
         document.querySelector('#screenPlay:not(:active)'), [width,height]);
+      assert.equal(await p.evaluate(() => window.layout), 'atlas-fullscreen');
       const box = await play.boundingBox();
       assert.ok(box && box.width === 46 && box.height === 46);
       if (height > width) {
@@ -90,7 +91,7 @@ module.exports = async function checkAtlas(browser, dir) {
       assert.deepEqual(await appearance(), ['1',false]);
     }
     await p.goBack();
-    await p.waitForFunction(() => window.layout !== 'hide');
+    await p.waitForFunction(() => parseInt(window.layout) === innerWidth);
     assert.equal(await play.isVisible(), false);
     assert.equal(await p.isVisible('#globePlay'), true);
     for (const path of ['annual/land.js','annual/terrain-hires/index.js','atlas/terrain/index.js',

@@ -2,7 +2,11 @@ package ledger.home
 
 import android.app.Activity
 import android.app.Application
+import android.graphics.Insets
+import android.os.Build
+import android.view.WindowInsets
 import android.net.Uri
+import android.webkit.WebMessage
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.content.pm.ActivityInfo
@@ -208,6 +212,64 @@ class HomeControlsTest {
         for (path in listOf("/finance/index.html", "/annual/index.html", "/atlas/../life/index.html", "/atlas/terrain/r999-1.js")) {
             assertEquals(403, web.webViewClient.shouldInterceptRequest(web, request(path))!!.statusCode)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    @Config(sdk = [29, 35])
+    @Test fun onlyAtlasFullscreenHidesSystemBarsAndReleasesInsets() {
+        val activity = home()
+        installMap(activity)
+        activity.button("AtlasButton").performClick()
+        verifyAtlas(activity)
+        main.idle()
+        val web = activity.button("WebView") as WebView
+        val frame = web.parent as View
+        val root = frame.parent as View
+        val window = activity.window
+        val decor = window.decorView
+        val cutout = window.attributes.layoutInDisplayCutoutMode
+        val url = shadowOf(web).lastLoadedUrl
+        fun connect(): android.webkit.WebMessagePort {
+            val first = shadowOf(web).createdPorts.size
+            web.webViewClient.onPageFinished(web, url)
+            return shadowOf(web).createdPorts[first][1]
+        }
+        val port = connect()
+        val insets = WindowInsets.Builder().setSystemWindowInsets(Insets.of(6, 25, 4, 48)).build()
+        fun checkBars(hidden: Boolean) {
+            root.dispatchApplyWindowInsets(insets)
+            assertEquals(if (hidden) listOf(0, 0, 0, 0) else listOf(6, 25, 4, 48),
+                listOf(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingBottom))
+            if (Build.VERSION.SDK_INT >= 30) {
+                val controller = requireNotNull(window.insetsController)
+                // Inspect the platform request without relying on simulated bar animation.
+                val requested = controller.javaClass.getMethod("getRequestedVisibleTypes").invoke(controller) as Int
+                val bars = WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+                assertEquals(if (hidden) 0 else bars, requested and bars)
+            } else {
+                val flags = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                assertEquals(if (hidden) flags else 0, decor.systemUiVisibility and flags)
+            }
+        }
+        port.postMessage(WebMessage("hide"))
+        checkBars(false)
+        port.postMessage(WebMessage("atlas-fullscreen"))
+        checkBars(true)
+        frame.dispatchWindowFocusChanged(false)
+        frame.dispatchWindowFocusChanged(true)
+        frame.dispatchConfigurationChanged(activity.resources.configuration)
+        checkBars(true)
+        port.postMessage(WebMessage("360,120,18"))
+        checkBars(false)
+        assertEquals(cutout, window.attributes.layoutInDisplayCutoutMode)
+        port.postMessage(WebMessage("atlas-fullscreen"))
+        web.webViewClient.onPageStarted(web, url, null)
+        checkBars(false)
+        connect().postMessage(WebMessage("atlas-fullscreen"))
+        checkBars(true)
+        activity.onBackPressed()
+        checkBars(false)
+        assertNotNull(activity.button("AtlasButton"))
     }
 
     @Test fun atlasReportsTheWindowGapAfterEachLayout() {

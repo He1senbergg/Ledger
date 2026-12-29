@@ -63,7 +63,8 @@ open class Ledger : Activity() {
         root = column()
         root.setBackgroundColor(theme.surface)
         root.setOnApplyWindowInsetsListener(callback@ { v, i ->
-            v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(), i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom())
+            if (header?.immersive == true) v.setPadding(0, 0, 0, 0)
+            else v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(), i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom())
             return@callback i
         })
         setContentView(root)
@@ -547,7 +548,8 @@ open class Ledger : Activity() {
         val web = WebView(this)
         this.web = web
         web.setBackgroundColor(theme.surface)
-        header = PageHeader(web, refresh, index == 0 || index == 3 || index == ATLAS)
+        header = PageHeader(web, refresh, index == 0 || index == 3 || index == ATLAS,
+            if (index == ATLAS) window else null)
         if (index == ATLAS) header?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateAtlasBottom(web)
         }
