@@ -32,10 +32,10 @@ module.exports = async function checkAtlas(browser, dir) {
     return route.fulfill({path:file,contentType:/\.m?js$/.test(file)?'text/javascript':undefined});
   });
   const point = {name:'Test point',lat:32,lon:118,date:'2025'};
-  const save = () => {
+  const save = (visit = point) => {
     // The query string is part of the module identity and its storage connection.
     assert.equal(dataModules.size, 1, 'Expected one active Atlas data module');
-    return p.evaluate(async ([url, v]) => (await import(url)).saveVisit(v), [[...dataModules][0], point]);
+    return p.evaluate(async ([url, v]) => (await import(url)).saveVisit(v), [[...dataModules][0], visit]);
   };
   const ready = () => p.waitForSelector('#storage:enabled');
   const connectHeader = () => p.evaluate(() => {
@@ -48,6 +48,13 @@ module.exports = async function checkAtlas(browser, dir) {
     await ready();
     assert.equal(await p.textContent('#storage'),'仅本机');
     assert.match(await save(),/^local:/);
+    // Each pause resumes the same timeline. Keep it longer than six pairs of
+    // real taps, even when software rendering delays the next animation frame.
+    for (let i = 1; i <= 12; i++) {
+      const stop = {...point, name:'Test stop ' + i, lat:32+i/3, lon:118+i/2,
+        date:'2025-01-' + String(i).padStart(2, '0')};
+      assert.match(await save(stop), /^local:/);
+    }
     await p.reload();
     await ready();
     await connectHeader();
@@ -69,6 +76,13 @@ module.exports = async function checkAtlas(browser, dir) {
     await p.waitForFunction(() => window.layout === 'atlas-fullscreen');
     const play = p.locator('#screenPlay');
     const appearance = () => play.evaluate(b => [getComputedStyle(b).opacity, getComputedStyle(b).filter.includes('blur(')]);
+    const toggle = async (label, style) => {
+      await play.tap();
+      await p.waitForFunction(expected => document.querySelector('#screenPlay').getAttribute('aria-label') === expected,
+        label, {timeout:3000});
+      assert.equal(await play.getAttribute('aria-label'), label);
+      assert.deepEqual(await appearance(), style);
+    };
     assert.deepEqual(await appearance(), ['1',false]);
     for (const [width,height] of [[360,800],[800,360],[1280,800],[768,1024],[320,640],[393,852]]) {
       await p.setViewportSize({width,height});
@@ -89,12 +103,8 @@ module.exports = async function checkAtlas(browser, dir) {
         assert.equal(box.y + box.height/2, height/2);
         assert.ok(Math.abs(width - box.x - box.width - (height <= 590 ? 14 : width * .03)) < 1);
       }
-      await play.tap();
-      assert.equal(await play.getAttribute('aria-label'), '暂停足迹');
-      assert.deepEqual(await appearance(), ['0.18',true]);
-      await play.tap();
-      assert.equal(await play.getAttribute('aria-label'), '播放足迹');
-      assert.deepEqual(await appearance(), ['1',false]);
+      await toggle('暂停足迹', ['0.18',true]);
+      await toggle('播放足迹', ['1',false]);
     }
     await p.goBack();
     await p.waitForFunction(() => parseInt(window.layout) === innerWidth);
