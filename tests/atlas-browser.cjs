@@ -322,17 +322,25 @@ async function run(browser,width,height){
    return c.getImageData(x,y,1,1).data[1];
   }
   const colors=[green(113.53,22.135),green(113.5439,22.1987)];
-  const labels=[];
-  c.fillText=text=>labels.push(text);
-  for(const zoom of [8,12,20]){
-   const radius=390*.414*zoom;
-   drawGeography({...view,lat:34,lon:75,zoom},c,project(75,34,radius),radius);
+  const levels=[];
+  for(const [w,h] of [[320,700],[390,844],[1280,800],[1920,1080]]){
+   for(const zoom of [1,3,5,8,20]){
+    const radius=Math.min(w*.414,h*.43)*zoom,labels=[];
+    c.fillText=text=>labels.push(text);
+    const localProject=v=>{
+     const [x,y,z]=project(75,34,radius)(v);
+     return [x-195+w/2,y-419+h/2-3,z];
+    };
+    drawGeography({...view,width:w,height:h,lat:34,lon:75,zoom},c,localProject,radius);
+    levels.push({w,h,zoom,labels});
+   }
   }
-  return {colors,labels};
+  return {colors,levels};
  });
  assert.ok(detail.colors[0]>150&&detail.colors[1]<120);
- for(const name of ['克什米尔','印巴停火线','（巴基斯坦实际控制区）','（印度实际控制区）']){
-  assert.equal(detail.labels.filter(t=>t===name).length,3);
+ const expected=['克什米尔','印巴停火线','（巴基斯坦实际控制区）','（印度实际控制区）'];
+ for(const {w,h,zoom,labels} of detail.levels){
+  assert.deepEqual(labels,zoom===20?expected:[],w+'x'+h+' zoom '+zoom);
  }
  // Preview a cancellation while the only visit is on another continent.
  await p.route('**/atlas/data.mjs?*',r=>r.fulfill({contentType:'text/javascript',body:`

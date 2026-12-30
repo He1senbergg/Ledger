@@ -690,11 +690,10 @@ function drawGeography(s,ctx,project,R,flat=false){
  draw(TERRAIN_REEF_LINES,'#9cc9d89c',flat?.6:.9,0,[1,2]);
  draw(TERRAIN_REGION_LINES,border,width,0,[3,2]);
  draw(TERRAIN_CEASE_LINES,'#f4dfb8d9',width,0,[5,2,1,2]);
- // Estimate local scale from the projected meridian. A CSS pixel at 96 dpi
- // represents about 6.6 km at 1:25,000,000 (roughly 17 px per degree).
+ // Reserve dispute labels for regional inspection (about 12 degrees or less across the short edge).
  const north=project(v3(35,75)),south=project(v3(34,75));
  const pixels=Math.hypot(north[0]-south[0],north[1]-south[1]);
- if(north[2]>.5&&(flat||pixels>=7)){
+ if(!flat&&north[2]>.5&&pixels>=Math.max(35,Math.min(s.width,s.height)/12)){
   ctx.setLineDash([]);ctx.lineWidth=3;ctx.strokeStyle='#04142fb8';ctx.fillStyle='#efe5cc';
   ctx.font='11px system-ui,sans-serif';ctx.textAlign='center';
   const captions=[];
@@ -706,12 +705,10 @@ function drawGeography(s,ctx,project,R,flat=false){
    captions.push({x,y:base,half});
    ctx.strokeText(text,x,base);ctx.fillText(text,x,base);
   }
-  caption(74.4,33.85,'克什米尔',pixels<7?15:4);
-  if(pixels>17){
-   caption(75.21,34.645,'印巴停火线');
-   caption(74.7,35.65,'（巴基斯坦实际控制区）');
-   caption(76.8,33.15,'（印度实际控制区）',6);
-  }
+  caption(74.4,33.85,'克什米尔',4);
+  caption(75.21,34.645,'印巴停火线');
+  caption(74.7,35.65,'（巴基斯坦实际控制区）');
+  caption(76.8,33.15,'（印度实际控制区）',6);
  }
  ctx.restore();
 }
