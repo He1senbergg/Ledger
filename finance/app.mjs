@@ -1,3 +1,5 @@
+import {filterValues,setFilterValues} from './mobile-pickers.mjs?v=4';
+import {scopeOverviewCurrencies} from './statistics.mjs';
 import {isRefundInflow,refundTargetIds,refundEquivalentOf,refundCandidates,refundLinks,refundOverviewRecords,validateRefundChange,compareLedgerRows} from './refunds.mjs';
 import {backupLabel,readBackupLabel} from './backup-config.mjs';
 import {publishNAV,NAV,sha as validNavSha} from './nav-direct.mjs';
@@ -99,12 +101,18 @@ function syncStatus(message){$('connection').textContent=navigator.onLine?'已�
 function monthRange(){const start=$('month').value,end=$('monthEnd').value||start;return {start,end};}
 function monthName(m){return m.slice(0,4)+'年'+Number(m.slice(5))+'月';}
 function inMonthRange(r){const {start,end}=monthRange();return r.date.slice(0,7)>=start&&r.date.slice(0,7)<=end;}
-function filtered(){const {start,end}=monthRange(),currency=$('currency').value,kind=$('kindFilter').value,account=$('accountFilter').value,tag=$('tagFilter').value,q=$('search').value.trim().toLowerCase(),meta=currentLedger().meta;return all().filter(r=>{const month=r.date.slice(0,7);return month>=start&&month<=end&&(currency==='ALL'||r.currency===currency)&&(!kind||kindLabel(r.kind)===kindLabel(kind))&&(!account||r.account===account)&&(!tag||tagsOf(r,meta).includes(tag))&&(!linkedRefundsOnly||refundTargetIds(r).length>0)&&(!q||[r.category,r.description,r.account,r.kind].join(' ').toLowerCase().includes(q));}).sort(compareLedgerRows);}
-const currCash=(period,sum)=>[...new Set(period.map(r=>r.currency))].map(c=>money(sum(c).net,c)).join(' / ')||'—';
+function filtered(){const {start,end}=monthRange(),currencies=filterValues($('currency')),kinds=filterValues($('kindFilter')),accounts=filterValues($('accountFilter')),tags=filterValues($('tagFilter')),q=$('search').value.trim().toLowerCase(),meta=currentLedger().meta;return all().filter(r=>{const month=r.date.slice(0,7);return month>=start&&month<=end&&(!currencies.length||currencies.includes(r.currency))&&(!kinds.length||kinds.includes(kindLabel(r.kind)))&&(!accounts.length||accounts.includes(r.account))&&(!tags.length||tags.some(tag=>tagsOf(r,meta).includes(tag)))&&(!linkedRefundsOnly||refundTargetIds(r).length>0)&&(!q||[r.category,r.description,r.account,r.kind].join(' ').toLowerCase().includes(q));}).sort(compareLedgerRows);}
 function renderLedger(){
-const rs=all(),month=$('month').value,c=$('currency').value;
- const range=monthRange(),single=range.start===range.end,period=rs.filter(r=>r.date.slice(0,7)>=range.start&&r.date.slice(0,7)<=range.end),periodTotals=new Map;const sum=currency=>{if(!periodTotals.has(currency))periodTotals.set(currency,totals(period,currency));return periodTotals.get(currency);};const t=sum(c);document.querySelectorAll('[data-period-label]').forEach(el=>el.textContent=(single?'本月':'期间')+el.dataset.periodLabel);for(const k of ['income','expense','net','investment']){const currencies=c==='ALL'?[...new Set(period.map(r=>r.currency))].sort((a,b)=>(a==='CNY'?-1:b==='CNY'?1:a.localeCompare(b))):[c];$(k).innerHTML=currencies.length?currencies.map(currency=>`<span class="currency-metric-line"><span class="period-metric-value">${amountTextChunks(money(k==='net'?sum(currency).income-sum(currency).expense:sum(currency)[k],currency,c==='ALL'?'narrowSymbol':'symbol')).map(chunk=>`<bdi class="investment-amount-chunk">${escape(chunk)}</bdi>`).join('<wbr>')}</span>${c==='ALL'?`<wbr><small>${currency}</small>`:''}</span>`).join(''):'—';$(k).classList.toggle('all-currency-sum',c==='ALL');}$('labCashFlow').textContent=c==='ALL'?currCash(period,sum):money(t.net,c);layoutLedgerMetrics();
- renderFilterOptions();const list=filtered();const visibleIds=new Set(list.map(r=>r.id));bulkSelection=new Set([...bulkSelection].filter(id=>visibleIds.has(id)));renderBulkToolbar();$('count').textContent=`${list.length.toLocaleString()} 笔${t.legacyNet?' · 历史净流出 '+money(t.legacyNet,c):''}`;$('listTitle').textContent=single?monthName(range.start)+'流水':monthName(range.start)+'—'+monthName(range.end)+'流水';
+const rs=all(),selected=filterValues($('currency')),multi=selected.length!==1;
+ const range=monthRange(),single=range.start===range.end,period=rs.filter(r=>r.date.slice(0,7)>=range.start&&r.date.slice(0,7)<=range.end),periodTotals=new Map;
+ const currencies=(selected.length?selected:[...new Set(period.map(r=>r.currency))]).sort((a,b)=>(a==='CNY'?-1:b==='CNY'?1:a.localeCompare(b)));
+ const sum=currency=>{if(!periodTotals.has(currency))periodTotals.set(currency,totals(period,currency));return periodTotals.get(currency);};
+ document.querySelectorAll('[data-period-label]').forEach(el=>el.textContent=(single?'本月':'期间')+el.dataset.periodLabel);
+ for(const k of ['income','expense','net','investment']){$(k).innerHTML=currencies.length?currencies.map(currency=>`<span class="currency-metric-line"><span class="period-metric-value">${amountTextChunks(money(k==='net'?sum(currency).income-sum(currency).expense:sum(currency)[k],currency,multi?'narrowSymbol':'symbol')).map(chunk=>`<bdi class="investment-amount-chunk">${escape(chunk)}</bdi>`).join('<wbr>')}</span>${multi?`<wbr><small>${currency}</small>`:''}</span>`).join(''):'—';$(k).classList.toggle('all-currency-sum',multi);}
+ $('labCashFlow').textContent=currencies.map(c=>money(sum(c).net,c)).join(' / ')||'—';layoutLedgerMetrics();
+ renderFilterOptions();const list=filtered();const visibleIds=new Set(list.map(r=>r.id));bulkSelection=new Set([...bulkSelection].filter(id=>visibleIds.has(id)));renderBulkToolbar();
+ const legacy=currencies.filter(c=>sum(c).legacyNet).map(c=>money(sum(c).legacyNet,c)).join(' / ');
+ $('count').textContent=`${list.length.toLocaleString()} 笔${legacy?' · 历史净流出 '+legacy:''}`;$('listTitle').textContent=single?monthName(range.start)+'流水':monthName(range.start)+'—'+monthName(range.end)+'流水';
  const meta=currentLedger().meta,pendingIds=new Set(state.pending.map(op=>op.record.id));
  const dayCounts=new Map,monthCounts=new Map,dayMoney=new Map;for(const r of list){dayCounts.set(r.date,(dayCounts.get(r.date)||0)+1);if(['支出','收入','其它'].includes(r.kind)){const ds=dayMoney.get(r.date)||{};const line=ds[r.currency]||{inc:0,out:0};if(r.kind==='支出')line.out+=Math.round(r.amount*100);else line.inc-=Math.round(r.amount*100);ds[r.currency]=line;dayMoney.set(r.date,ds);}const month=r.date.slice(0,7);monthCounts.set(month,(monthCounts.get(month)||0)+1);}let html='',day='',groupMonth='';for(const r of list.slice(0,pageSize)){
   const recordMonth=r.date.slice(0,7);if(!single&&recordMonth!==groupMonth){groupMonth=recordMonth;html+=`<div class="month-heading"><h3>${monthName(recordMonth)}流水</h3><span>${monthCounts.get(recordMonth)} 笔</span></div>`;}
@@ -119,18 +127,19 @@ function render(){const started=performance.now();syncStatus();if(view==='ledger
 if(performance.getEntriesByName('render:'+view).length>=40)performance.clearMeasures('render:'+view);document.documentElement.dataset.renderMs=(performance.now()-started).toFixed(2);document.documentElement.dataset.renderView=view;performance.measure('render:'+view,{start:started,end:performance.now()});}
 let overviewV6,overviewFxCache;
 function renderOverview(){
- const records=all(),meta=currentLedger().meta||{},allCurrency=$('statsCurrency').value==='ALL',currency=allCurrency?'CNY':$('statsCurrency').value;
+ const records=all(),meta=currentLedger().meta||{},selected=filterValues($('statsCurrency')),allCurrency=selected.length!==1,currency=allCurrency?'CNY':selected[0];
  if(!overviewFxCache||overviewFxCache.source!==records||overviewFxCache.meta!==meta){
   const resolution=refundLinks(records),fx=overviewFxRecords(records,meta,overviewFxReference);
   overviewFxCache={source:records,meta,statRecords:refundOverviewRecords(records,meta,resolution),fx:{...fx,rawMissing:fx.missing,records:refundOverviewRecords(fx.records,meta,resolution,{convertedView:true}),missing:refundOverviewRecords(fx.missing,meta,resolution,{convertedView:true})},invalid:resolution.invalid.size};
  }
- const {fx,statRecords,invalid}=overviewFxCache;
+ const {invalid}=overviewFxCache;
+ const {records:statRecords,fx}=scopeOverviewCurrencies(overviewFxCache.statRecords,overviewFxCache.fx,selected.length>1?selected:[]);
  $('refundOverviewWarning').hidden=!invalid;
  $('refundOverviewWarning').textContent=invalid?'有 '+invalid+' 笔退款关联失效，暂按原流水统计；请在编辑流水中重新选择或取消关联。':'';
- financeUI.statistics(statRecords,meta,fx);
+ financeUI.statistics(overviewFxCache.statRecords,meta,overviewFxCache.fx);
  const info=$('overviewFxArchiveStatus');if(info)info.textContent=fxArchiveLabel()+' · 归档参考 '+fx.referenceCounts.archive+' 笔，公开备选参考 '+fx.referenceCounts.fallback+' 笔';
  overviewV6??=createOverviewV6({$,money,escape,table});
- renderFxAllocationOverview(records,fx,allCurrency);
+ renderFxAllocationOverview(records,overviewFxCache.fx,allCurrency);
  const notice=$('overviewFxIssues');
  notice.hidden=!allCurrency||!fx.missing.length;
  const list=$('overviewFxMissing');list.replaceChildren();
@@ -1272,9 +1281,9 @@ tradeForm.kind.onchange=()=>{
 function renderEditorOptions(){renderFilterOptions();}
 
 let optionsRecords,optionsMeta;
-function renderFilterOptions(){const rs=all(),meta=currentLedger().meta;if(optionsRecords===rs&&optionsMeta===meta)return;optionsRecords=rs;optionsMeta=meta; const accounts=[...new Set([...ACCOUNTS,...rs.map(r=>r.account)])].sort();const selected=canonicalAccountName($('accountFilter').value);$('accountFilter').innerHTML='<option value="">全部账户</option>'+accounts.map(a=>`<option ${a===selected?'selected':''} value="${escape(a)}">${escape(kindLabel(a))}</option>`).join('');
+function renderFilterOptions(){const rs=all(),meta=currentLedger().meta;if(optionsRecords===rs&&optionsMeta===meta)return;optionsRecords=rs;optionsMeta=meta; const accounts=[...new Set([...ACCOUNTS,...rs.map(r=>r.account)])].sort();const selected=filterValues($('accountFilter')).map(canonicalAccountName);$('accountFilter').innerHTML='<option value="">全部账户</option>'+accounts.map(a=>`<option value="${escape(a)}">${escape(kindLabel(a))}</option>`).join('');setFilterValues($('accountFilter'),selected);
  const editorAccount=canonicalAccountName($('accountOptions').value);$('accountOptions').innerHTML=accounts.map(a=>`<option value="${escape(a)}">${escape(kindLabel(a))}</option>`).join('');if(accounts.includes(editorAccount))$('accountOptions').value=editorAccount;$('categoryOptions').innerHTML=[...new Set(rs.map(r=>r.category).filter(Boolean))].slice(-500).map(a=>`<option value="${escape(a)}"></option>`).join('');
- const tagSelected=$('tagFilter').value,tags=[...new Set([...rs.flatMap(r=>tagsOf(r,currentLedger().meta)),...(tagSelected?[tagSelected]:[])])].sort();$('tagFilter').innerHTML='<option value="">全部标签</option>'+tags.map(t=>`<option ${t===tagSelected?'selected':''}>${escape(t)}</option>`).join('');$('tagOptions').innerHTML=availableTags(rs,meta,tagsOf).filter(t=>!t.deleted).map(t=>t.name).map(t=>`<option value="${escape(t)}"></option>`).join('');}
+ const tagSelected=filterValues($('tagFilter')),tags=[...new Set([...rs.flatMap(r=>tagsOf(r,currentLedger().meta)),...tagSelected])].sort();$('tagFilter').innerHTML='<option value="">全部标签</option>'+tags.map(t=>`<option>${escape(t)}</option>`).join('');setFilterValues($('tagFilter'),tagSelected);$('tagOptions').innerHTML=availableTags(rs,meta,tagsOf).filter(t=>!t.deleted).map(t=>t.name).map(t=>`<option value="${escape(t)}"></option>`).join('');}
 
 let editingTag=null;
 function tagChoices(){return availableTags(all(),currentLedger().meta,tagsOf);}

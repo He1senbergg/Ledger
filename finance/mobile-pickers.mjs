@@ -23,12 +23,34 @@ const fieldName=control=>{
 };
 const make=(tag,cls='',txt='')=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt)el.textContent=txt;return el;};
 const button=(txt,cls,action)=>{const el=make('button',cls,txt);el.type='button';el.addEventListener('click',action);return el;};
+// An empty selection means unrestricted. Single values retain their native
+// option so existing programmatic select changes still behave as before.
+export function filterValues(control){
+ const option=control.selectedOptions?.[0];
+ if(option?.dataset?.filterValues)return JSON.parse(option.dataset.filterValues);
+ const value=control.value,all=control.options?.[0]?.value;
+ return !value||value===all||(!control.options&&value==='ALL')?[]:[value];
+}
+export function setFilterValues(control,values){
+ if(!control.options){control.value=values[0]||'';return;}
+ const options=[...control.options];
+ for(const option of options)if(option.dataset.filterValues)option.remove();
+ const choices=[...control.options].slice(1),selected=choices.filter(o=>values.includes(o.value)&&!o.disabled);
+ if(!selected.length){control.selectedIndex=0;return;}
+ if(selected.length===1){control.value=selected[0].value;return;}
+ const summary=control.ownerDocument.createElement('option');
+ let key='__ledger_filter_selection__';
+ while([...control.options].some(o=>o.value===key))key+='_';
+ summary.value=key;summary.dataset.filterValues=JSON.stringify(selected.map(o=>o.value));
+ summary.textContent='已选 '+selected.length+' 项';summary.title=selected.map(o=>o.label).join('、');summary.hidden=true;
+ control.append(summary);control.value=key;
+}
 export function installMobilePickers(){
  const dialog=make('dialog','finance-picker');
  dialog.setAttribute('aria-labelledby','financePickerTitle');
  document.body.append(dialog);
  let control=null,touch=null,ignoreTouchClick=false,mode='',draft='',year=0,month=0,yearBase=0;
- let body,footer,subtitle,title,confirm;
+ let body,footer,subtitle,title,confirm,multiDraft=[];
  function close(){if(dialog.open)dialog.close();}
  function commit(value,index=null){
   const target=control;
@@ -100,6 +122,42 @@ export function installMobilePickers(){
   }body.append(weekdays,grid);
  }
  function renderDate(){dates();updateSelection();}
+ function multiOptions(){
+  const list=make('div','fp-options');
+  const options=[...control.options].filter(o=>!o.dataset.filterValues);
+  const all=options[0],rows=[];
+  function paint(){
+   const selected=options.slice(1).filter(o=>multiDraft.includes(o.value));
+   subtitle.textContent=selected.length?'已选 '+selected.length+' 项：'+selected.map(o=>o.label).join('、'):'当前：'+all.label;
+   for(const [opt,b,check] of rows){
+    const checked=opt===all?!multiDraft.length:multiDraft.includes(opt.value);
+    b.setAttribute('aria-pressed',String(checked));
+    check.textContent=checked?'☑':'☐';
+   }
+  }
+  for(const opt of options){
+   const b=button('','fp-option',()=>{
+    if(opt===all)multiDraft=[];
+    else multiDraft=multiDraft.includes(opt.value)?multiDraft.filter(v=>v!==opt.value):[...multiDraft,opt.value];
+    paint();
+   });
+   b.disabled=opt.disabled;
+   const check=make('span','fp-option-check');
+   b.append(make('span','fp-option-text',opt.label||'（空）'),check);
+   rows.push([opt,b,check]);list.append(b);
+  }
+  body.append(list);paint();
+ }
+ function commitMulti(){
+  const target=control;
+  if(!enabled(target)||!target.isConnected){close();return;}
+  const old=JSON.stringify(filterValues(target));setFilterValues(target,multiDraft);
+  close();
+  if(old!==JSON.stringify(filterValues(target))){
+   target.dispatchEvent(new Event('input',{bubbles:true}));
+   target.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+ }
  function selectOptions(){
   const list=make('div','fp-options');
   const options=[...control.options];
@@ -129,8 +187,14 @@ export function installMobilePickers(){
   dialog.append(head,body,footer);
   confirm=null;
   if(control.tagName==='SELECT'){
-   dialog.dataset.kind='options';subtitle.textContent='当前：'+(control.selectedOptions[0]?.label||'未选择');
-   selectOptions();footer.append(button('取消','fp-secondary',close));
+   dialog.dataset.kind='options';
+   if(control.hasAttribute('data-multi-filter')){
+    multiDraft=filterValues(control);
+    multiOptions();footer.append(button('取消','fp-secondary',close),button('确定','fp-primary',commitMulti));
+   }else{
+    subtitle.textContent='当前：'+(control.selectedOptions[0]?.label||'未选择');
+    selectOptions();footer.append(button('取消','fp-secondary',close));
+   }
   }else{
    dialog.dataset.kind='calendar';draft=control.value;
    const now=control.type==='month'?today().slice(0,7):today();

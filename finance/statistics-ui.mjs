@@ -1,4 +1,5 @@
-import {periodStatistics} from './statistics.mjs';
+import {filterValues,setFilterValues} from './mobile-pickers.mjs?v=4';
+import {periodStatistics,scopeOverviewCurrencies} from './statistics.mjs';
 import {formatAmountAxis} from './chart-metrics.mjs';
 import {tagsOf} from './finance.mjs';
 import {availableTags} from './tags.mjs';
@@ -439,19 +440,20 @@ export function createStatisticsUI(ctx){
   return `<svg viewBox="0 0 ${width} ${height}" class="tag-donut" role="img" aria-label="${e(currency)} 分类分布，4%以下小项隐藏外部标注">${rings}<text x="${cx}" y="${cy-9}" text-anchor="middle" class="donut-caption">${result.negative?'正净额合计':'区间合计'}</text><text x="${cx}" y="${cy+16}" text-anchor="middle" class="donut-total" style="font-size:${font}px">${e(total)}</text>${callouts.join('')}</svg>`;
 
  }
- function render(records,meta,fx){
+ function render(allRecords,meta,allFx){
   historyDialog.update();
   if(!$('statsFrom').value)$('statsFrom').value=ctx.today().slice(0,7)+'-01';if(!$('statsTo').value)$('statsTo').value=ctx.today();
-  if(records!==choicesRecords||meta!==choicesMeta){choicesRecords=records;choicesMeta=meta;const tags=availableTags(records,meta,tagsOf).map(t=>t.name).sort(),chosen=$('statsTag').value;$('statsTag').innerHTML='<option value="">全部标签</option>'+tags.map(t=>`<option ${t===chosen?'selected':''}>${e(t)}</option>`).join('');}
-  const from=$('statsFrom').value,to=$('statsTo').value,currency=$('statsCurrency').value,side=$('statsSide').value,key=[from,to,currency,side,$('statsTag').value].join('|');
+  if(allRecords!==choicesRecords||meta!==choicesMeta){choicesRecords=allRecords;choicesMeta=meta;const tags=availableTags(allRecords,meta,tagsOf).map(t=>t.name).sort(),chosen=filterValues($('statsTag'));$('statsTag').innerHTML='<option value="">全部标签</option>'+tags.map(t=>`<option>${e(t)}</option>`).join('');setFilterValues($('statsTag'),chosen);}
+  const from=$('statsFrom').value,to=$('statsTo').value,selected=filterValues($('statsCurrency')),tag=filterValues($('statsTag')),side=$('statsSide').value,key=JSON.stringify([from,to,selected,side,tag]);
   if(!from||!to||from>to){$('tagStats').innerHTML='<p class="notice">请选择有效的起止日期。</p>';currencyCarousel.updated();$('dailyChart').innerHTML='';$('dailyAxis').innerHTML='';$('dailyAxisRight').innerHTML='';$('dailyAxisRight').hidden=true;$('dailyScroll').parentElement.classList.remove('dual-axis');$('dailyDetail').hidden=true;$('tagMonths').innerHTML='';data=null;chartScope=null;return;}
-  if(data&&records===lastRecords&&meta===lastMeta&&fx===lastFx&&key===lastKey)return;lastRecords=records;lastMeta=meta;lastFx=fx;lastKey=key;
-  const currencies=currency==='ALL'?[...new Set(records.filter(r=>!r.deleted&&r.date>=from&&r.date<=to&&['支出','收入','其它','其他','历史净额'].includes(r.kind)).map(r=>r.currency))].sort():[currency];
+  if(data&&allRecords===lastRecords&&meta===lastMeta&&allFx===lastFx&&key===lastKey)return;lastRecords=allRecords;lastMeta=meta;lastFx=allFx;lastKey=key;
+  const {records,fx}=scopeOverviewCurrencies(allRecords,allFx,selected.length>1?selected:[]);
+  const currencies=!selected.length?[...new Set(records.filter(r=>!r.deleted&&r.date>=from&&r.date<=to&&['支出','收入','其它','其他','历史净额'].includes(r.kind)).map(r=>r.currency))].sort():[...selected].sort();
   if(!currencies.length)currencies.push('CNY');
-  const results=currencies.map(c=>({...periodStatistics(records,{from,to,currency:c,side,tag:$('statsTag').value,meta,includeEntries:true}),currency:c,side}));
-  const isAll=currency==='ALL', combined=isAll&&fx?{...periodStatistics(fx.records,{from,to,currency:'CNY',side,tag:$('statsTag').value,meta,includeEntries:true}),currency:'CNY',scope:'ALL',side}:null;
+  const results=currencies.map(c=>({...periodStatistics(records,{from,to,currency:c,side,tag,meta,includeEntries:true}),currency:c,side}));
+  const isAll=selected.length!==1, combined=isAll&&fx?{...periodStatistics(fx.records,{from,to,currency:'CNY',side,tag,meta,includeEntries:true}),currency:'CNY',scope:'ALL',side}:null;
   categoryResults=new Map(results.map(r=>[r.currency,r]));if(combined)categoryResults.set('ALL',combined);
-  const missing=isAll&&fx?fx.missing.filter(r=>r.date>=from&&r.date<=to||r.date>=combined.previous.from&&r.date<=combined.previous.to):[];
+  const missing=isAll&&fx?fx.missing.filter(r=>(r.date>=from&&r.date<=to||r.date>=combined.previous.from&&r.date<=combined.previous.to)&&(!tag.length||tag.some(t=>tagsOf(r,meta).includes(t)))):[];
   if($('statsCurrencyBreakdown'))breakdownOpen=$('statsCurrencyBreakdown').open;
 
   const section=(data,card=false)=>{const currency=data.currency;
@@ -465,7 +467,7 @@ export function createStatisticsUI(ctx){
   const parts=results.map(d=>isAll?`<section class="overview-currency-card investment-card" data-currency-card="${e(d.currency)}">${section(d,true)}</section>`:`<section class="currency-stat-section"><h3>${e(d.currency)}</h3>${section(d)}</section>`).join('');
   $('tagStats').innerHTML=isAll?`<section class="currency-stat-section overview-combined"><div class="list-heading fx-history-entry"><h3>汇总 · 折合人民币<button type="button" class="lab-help-trigger" data-lab-help="labHelpOverviewFx" data-lab-help-title="汇总 · 折合人民币" aria-label="人民币汇总汇率说明" aria-haspopup="dialog" aria-controls="labHelpDialog">?</button></h3><button type="button" class="secondary" data-open-fx-history aria-haspopup="dialog" aria-controls="fxHistoryDialog">历史汇率</button></div><div id="labHelpOverviewFx" class="lab-help-source" hidden><p class="muted small" id="overviewFxArchiveStatus"></p><p>仅将外币流水折合人民币作收支统计，不修改原来的币种、金额、日期或账户余额。</p><p>关联实际购汇的部分按各笔购汇成本折算；未关联或额度不足的部分按手工、同日实际购汇、当日归档汇率依次处理。</p><p><strong>1. 已关联实际购汇：</strong>在外币支出中勾选一笔或多笔购汇流水。先用最新一笔购汇尚未分配的额度，不足再使用更早的购汇；每部分按其购入汇率分别折算后相加。例：100 美元消费关联两笔购汇，新购汇剩 3.64 美元、旧购汇剩 96.36 美元，就分别按这两个汇率折算。</p><p>多笔支出可共享同一购汇，但合计分配不会超过购汇金额。较早的支出先分配，同日先录入者优先。绿色表示已有支出关联，仍可勾选。尚未分配额度仅扣除已关联支出，并非实际账户余额；未关联支出不会自动占用额度。</p><p><strong>2. 未关联或额度不足的部分：</strong>优先使用流水保存的实际汇率，或关联项目唯一有效的手工汇率；否则当天有实际购汇取同日实际汇率（多组取平均）；没有则使用 GitHub Actions 每日归档的 CFETS 人民币中间价。非交易日或当天尚未更新时，取此前最后一个有效汇率，绝不取未来汇率。今天缺少归档时，首次联网打开触发独立汇率任务，不额外查询基金；凌晨未发布的报价会在工作日 10:00 后或晚间复核。</p><p>例如今天消费 100 美元，没有关联或购汇，暂按 7.00 折算为 ¥700；同步到当日中间价 7.05 后，统计变为 ¥705。离线可使用上次同步到本机的归档；归档不可用时标明公开备选，无有效汇率不显示不完整汇总。</p><p>关联回款按实际到账日折算，再归入原支出日期，实际到账金额不变。</p></div>${missing.length?'<p class="notice">所选或对比区间有 '+missing.length+' 笔缺少历史汇率，暂不显示不完整汇总。</p>':section(combined)}</section><details id="statsCurrencyBreakdown" class="finance-disclosure" ${breakdownOpen?'open':''}><summary>各币种明细</summary><div data-currency-cards class="overview-currency-cards">${parts}</div><div data-currency-dots class="investment-card-dots" role="img" hidden></div></details>`:parts;
   currencyCarousel.updated();
-  data=isAll?(missing.length?null:combined):results[0];chartScope={from,to,records,meta,fx,tag:$('statsTag').value};if(!expandedDaily())selection=null;
+  data=isAll?(missing.length?null:combined):results[0];chartScope={from,to,records,meta,fx,tag};if(!expandedDaily())selection=null;
   $('tagMonths').innerHTML=data?table(['月份 · '+data.currency,'收入（含其它）','日常支出'],data.months.map(m=>[m.month,money(m.income,data.currency),money(m.expense,data.currency)]),true):'';
   renderDaily();
  }
@@ -494,7 +496,7 @@ export function createStatisticsUI(ctx){
   chartCurrency=custom||mode==='ALL'?'CNY':mode;
   const scope=chartScope,legend=$('dailyLegend'),note=$('dailyCurrencyNote');
   note.hidden=!custom;note.textContent=custom?'自选曲线统一按交易当日汇率折合人民币；各币种与汇总分别绘制，不重复相加。':'';
-  const missing=scope?.fx?.missing?.filter(r=>r.date>=scope.from&&r.date<=scope.to&&['收入','支出','其它','其他'].includes(r.kind)&&(keys.includes('ALL')||keys.includes(r.currency)))||[];
+  const missing=scope?.fx?.missing?.filter(r=>r.date>=scope.from&&r.date<=scope.to&&['收入','支出','其它','其他'].includes(r.kind)&&(keys.includes('ALL')||keys.includes(r._refundTargetCurrency||r.currency))&&(!scope.tag.length||scope.tag.some(t=>tagsOf(r,scope.meta).includes(t))))||[];
   if(!scope||!keys.length||((custom||mode==='ALL')&&(!scope.fx||missing.length))){
    chartSeries=[];shownRows=[];legend.innerHTML='';$('dailyAxis').innerHTML='';$('dailyAxisRight').innerHTML='';$('dailyAxisRight').hidden=true;$('dailyScroll').parentElement.classList.remove('dual-axis');
    $('dailyChart').innerHTML='<p class="muted">'+(!keys.length?'请选择至少一种币种。':missing.length?'所选曲线有 '+missing.length+' 笔缺少历史汇率，暂不显示不完整曲线。':'当前区间暂无可绘制的收支。')+'</p>';return;
