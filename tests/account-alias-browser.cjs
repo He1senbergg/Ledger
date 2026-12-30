@@ -5,7 +5,7 @@ const {chromium}=require(base?path.join(base,'playwright-core'):'playwright-core
 const sp=process.env.CHROMIUM_PATH?null:require(base?path.join(base,'@sparticuz/chromium/build/index.js'):'@sparticuz/chromium').default;
 const root=path.resolve(__dirname,'..'),origin='http://127.0.0.1:8765';
 const rec=(id, account, currency, amount)=>({id,version:id,date:'2026-12-19',kind:'支出',category:'合成测试',description:'测试'+id,account,currency,amount,updatedAt:'2026-12-19T10:00:00Z'});
-const ledger={schema:1,records:[rec('u','莫奈卡','USD',10),rec('g','莫奈卡英','GBP',4)],snapshots:[{month:'2026-12',position:'opening',balances:[{account:'莫奈卡($)',currency:'USD',amount:100},{account:'莫奈卡英',currency:'GBP',amount:20}]}],importReport:{months:[],issues:[]},meta:{}};
+const ledger={schema:1,records:[rec('u','莫奈卡','USD',10),rec('g','莫奈卡英','GBP',4)],snapshots:[{month:'2026-12',position:'opening',balances:[{account:'莫奈卡($)',currency:'USD',amount:100},{account:'现金',currency:'CNY',amount:123},{account:'莫奈卡英',currency:'GBP',amount:20},{account:'ICOCA',currency:'JPY',amount:0},{account:'莫奈卡',currency:'JPY',amount:12345}]}],importReport:{months:[],issues:[]},meta:{}};
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||await sp.executablePath(),headless:true,args:sp?.args||['--no-sandbox','--disable-dev-shm-usage']});
  try{
@@ -26,8 +26,8 @@ const ledger={schema:1,records:[rec('u','莫奈卡','USD',10),rec('g','莫奈卡
   const state=await p.evaluate(()=>new Promise((resolve,reject)=>{const r=indexedDB.open('FinanceLedger',1);r.onerror=reject;r.onsuccess=()=>{const req=r.result.transaction('state').objectStore('state').get('main');req.onsuccess=()=>{resolve(req.result);r.result.close()};req.onerror=reject}}));
   assert.deepEqual(state.pending.map(x=>[x.record.account,x.record.currency,x.record.amount]),[['莫奈卡','GBP',2],['莫奈卡','USD',2]]);
   await p.locator('.nav[data-view=accounts]').first().click();await p.waitForTimeout(150);
-  const rows=await p.locator('#balances .account-line').evaluateAll(rows=>rows.filter(r=>r.querySelector('.account-name')?.textContent==='莫奈卡').map(r=>[r.querySelector('.account-source').textContent,r.querySelector('.account-amount').textContent]));
-  assert.equal(rows.length,2);assert.ok(rows.some(x=>x[0]==='GBP'&&x[1].includes('14.00')),JSON.stringify(rows));assert.ok(rows.some(x=>x[0]==='USD'&&x[1].includes('88.00')),JSON.stringify(rows));assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+  const rows=await p.locator('#balances .account-line').evaluateAll(rows=>rows.map(r=>[r.querySelector('.account-name').textContent,r.querySelector('.account-source').textContent,r.querySelector('.account-amount').textContent]));
+  assert.deepEqual(rows.slice(0,5),[['莫奈卡','USD','$88.00'],['莫奈卡','GBP','£14.00'],['莫奈卡','JPY','¥1,2345.00'],['现金','CNY','¥123.00'],['ICOCA','JPY','¥0.00']]);assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   console.log(width,scheme,'PASS account picker / both currency saves / old history / account filter / separate balances');
   await p.close();
  }
