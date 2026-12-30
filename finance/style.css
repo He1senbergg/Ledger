@@ -888,12 +888,12 @@ dialog:modal{overscroll-behavior:contain}
 .overview-currency-cards.currency-carousel-capable [data-currency-gesture]{touch-action:manipulation;cursor:pointer}
 .overview-currency-cards.currency-carousel-capable [data-currency-gesture]:focus-visible{outline:2px solid var(--primary-color);outline-offset:3px;border-radius:4px}
 /* The viewport is cropped to the active card's measured height, not to the
-   longest card. Only the chart region owns horizontal pointer gestures. */
+   longest card. The whole visible card accepts horizontal pointer gestures. */
 .overview-currency-cards.currency-carousel{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:100%;grid-template-rows:auto;gap:0;align-items:start;overflow:clip}
-.overview-currency-cards.currency-carousel [data-currency-gesture]{touch-action:pan-y pinch-zoom}
+.overview-currency-cards.currency-carousel>.overview-currency-card{touch-action:pan-y pinch-zoom}
 .currency-carousel>.overview-currency-card{transform:translateX(calc(-100% * var(--currency-page,0) + var(--currency-drag,0px)));transition:transform 180ms ease-out}
 .currency-carousel.currency-dragging>.overview-currency-card{transition:none}
-.currency-carousel.currency-dragging [data-currency-gesture]{user-select:none}
+.currency-carousel.currency-dragging>.overview-currency-card{user-select:none}
 @media(max-width:360px){.overview-currency-cards>.overview-currency-card{padding:14px}}
 @media(prefers-reduced-motion:reduce){.currency-carousel>.overview-currency-card{transition:none}}
 @media(prefers-color-scheme:dark){.overview-currency-cards>.overview-currency-card{background:var(--night-panel);color:var(--night-text);border-color:var(--line)}}

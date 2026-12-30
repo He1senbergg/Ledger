@@ -28,6 +28,31 @@ async function packed(p){
  const d=await dims(p);assert(near(d.CNY.y,d.JPY.y));assert(d.CNY.h>d.JPY.h);assert(d.USD.y<d.CNY.b);
  return d;
 }
+async function swipe(p,locator,direction,vertical=false){
+ await locator.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+ const r=await locator.boundingBox(),v=p.viewportSize();
+ const left=Math.max(2,r.x),right=Math.min(v.width-2,r.x+r.width);
+ const x=vertical?(left+right)/2:direction<0?right-12:left+12;
+ const y=Math.max(130,Math.min(v.height-120,r.y+r.height/2));
+ const distance=vertical?Math.min(190,y-100):Math.min(150,right-left-24);
+ assert(await locator.evaluate((el,{x,y})=>el.contains(document.elementFromPoint(x,y)),{x,y}), 'touch begins inside the intended element');
+ const session=await p.context().newCDPSession(p);
+ try{
+  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  for(let i=1;i<=8;i++){
+   await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+(vertical?0:direction*distance*i/8),y:y+(vertical?-distance*i/8:0)}]});
+   await p.waitForTimeout(20);
+  }
+  await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ }finally{await session.detach();}
+ await p.waitForTimeout(230);
+}
+async function expectCurrency(p,code,label){
+ const actual=await p.locator('[data-currency-card]:not([aria-hidden=true])').getAttribute('data-currency-card');
+ assert.equal(actual,code,label);
+ assert.equal(await p.locator('#expenseDetailDialog').isVisible(),false,label+' did not open category details');
+ console.log('PASS',label,actual);
+}
 function stacked(d){assert(near(d.CNY.x,d.JPY.x)&&near(d.JPY.x,d.USD.x));assert(near(d.JPY.y-d.CNY.b,16)&&near(d.USD.y-d.JPY.b,16));}
 (async()=>{
  const options=process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox','--disable-dev-shm-usage']}:{channel:'chrome',headless:true};
@@ -56,11 +81,32 @@ function stacked(d){assert(near(d.CNY.x,d.JPY.x)&&near(d.JPY.x,d.USD.x));assert(
   assert.deepEqual(errors,[]);await p.close();
   const mobile=await setup(browser,390,scheme),m=mobile.p;stacked(await dims(m));
   const chart=m.locator('[data-currency-card=CNY] [data-currency-gesture]');await chart.press('Enter');
-  await m.locator('[data-currency-cards].currency-carousel').waitFor();await chart.press('ArrowRight');
+  await m.locator('[data-currency-cards].currency-carousel').waitFor();
+  await swipe(m,m.locator('[data-currency-card=CNY] h3'),-1);await expectCurrency(m,'JPY','header swipe');
+  await swipe(m,m.locator('[data-currency-card=JPY] button.category-stat').first(),1);await expectCurrency(m,'CNY','category-button swipe');
+  await swipe(m,m.locator('[data-currency-card=CNY] p').last(),-1);await expectCurrency(m,'JPY','footer swipe');
+  await swipe(m,m.locator('[data-currency-card=JPY] button.category-stat').first(),-1);await expectCurrency(m,'USD','category swipe forward');
+  await swipe(m,m.locator('[data-currency-card=USD] button.category-stat').first(),-1);await expectCurrency(m,'USD','last card bound');
+  await m.locator('[data-currency-card=USD] button.category-stat').first().tap();await m.locator('#expenseDetailDialog').waitFor({state:'visible'});await m.locator('#closeExpenseDetail').tap();
+  await swipe(m,m.locator('[data-currency-card=USD] button.category-stat').first(),1);await expectCurrency(m,'JPY','reverse swipe');
+  await swipe(m,m.locator('[data-currency-card=JPY] p').last(),1);await expectCurrency(m,'CNY','reverse footer swipe');
+  await m.locator('[data-currency-card=CNY] button.category-stat').nth(3).scrollIntoViewIfNeeded();
+  const beforeScroll=await m.evaluate(()=>scrollY);
+  await swipe(m,m.locator('[data-currency-card=CNY] button.category-stat').nth(3),-1,true);
+  await expectCurrency(m,'CNY','vertical scroll stays on card');
+  assert(await m.evaluate(()=>scrollY)>beforeScroll+20,'vertical gesture scrolls page');
+  await chart.press('ArrowRight');
   await m.waitForFunction(()=>document.querySelector('[data-currency-card=JPY]').getAttribute('aria-hidden')===null&&document.querySelector('[data-currency-card=CNY]').getAttribute('aria-hidden')==='true');
   await m.locator('[data-currency-card=JPY] [data-currency-gesture]').press('Enter');
   await m.waitForFunction(()=>!document.querySelector('[data-currency-cards]').classList.contains('currency-carousel'));stacked(await dims(m));
   assert.deepEqual(mobile.errors,[]);await m.close();console.log('PASS',scheme,'desktop, resize, filtering, details, mobile');
+  const narrow=await setup(browser,320,scheme),n=narrow.p;
+  await n.locator('[data-currency-card=CNY] [data-currency-gesture]').press('Enter');
+  await n.locator('[data-currency-cards].currency-carousel').waitFor();
+  await swipe(n,n.locator('[data-currency-card=CNY] button.category-stat').nth(3),-1);await expectCurrency(n,'JPY','320px category swipe');
+  await swipe(n,n.locator('[data-currency-card=JPY]'),1);await expectCurrency(n,'CNY','320px card edge swipe');
+  await n.locator('[data-currency-card=CNY] button.category-stat').nth(3).tap();await n.locator('#expenseDetailDialog').waitFor({state:'visible'});await n.locator('#closeExpenseDetail').tap();
+  assert.deepEqual(narrow.errors,[]);await n.close();
   const more={...ledger,records:[...ledger.records,record('EUR','旅行',0),record('GBP','旅行',0),record('HKD','旅行',0),record('HKD','交通',1)]};
   const extended=await setup(browser,1920,scheme,more);
   const all=await dims(extended.p),bottoms=[0,0],firstTop=all.CNY.y,cols=[all.CNY.x,all.EUR.x];

@@ -173,9 +173,7 @@ function packCurrencyCards(cards,list,narrow){
  });
 }
 
-// The investment cards and currency cards use the same deliberate swipe
-// threshold and triple-tap layout switch. Only the currency chart header is
-// a gesture surface: category buttons must remain independent controls.
+// Keep layout toggles on the chart header and allow swipes across the card.
 function createCurrencyCarousel(root){
  const key='financeledger-overview-currency-layout',narrow=matchMedia(CURRENCY_CAROUSEL_MEDIA);
  let preferred=false;
@@ -257,10 +255,12 @@ function createCurrencyCarousel(root){
   if(shift)window.scrollBy({top:shift,behavior:'instant'});
  }
  root.addEventListener('click',ev=>{
+  if(enabled&&ev.detail!==0&&performance.now()<suppressedUntil&&ev.target.closest?.('[data-currency-cards]')){
+   ev.preventDefault();ev.stopImmediatePropagation();taps=null;return;
+  }
   const card=targetCard(ev.target);
   if(!card||interactive(ev.target)||ev.detail===0){taps=null;return;}
   if(!enabled)return;
-  if(performance.now()<suppressedUntil){ev.preventDefault();taps=null;return;}
   const time=performance.now(),x=ev.clientX,y=ev.clientY;
   taps=taps&&taps.card===card&&time-taps.time<=380&&Math.hypot(x-taps.x,y-taps.y)<=28?{card,time,x,y,count:taps.count+1}:{card,time,x,y,count:1};
   if(taps.count===3){taps=null;toggle(card);}
@@ -276,8 +276,8 @@ function createCurrencyCarousel(root){
   else if(active&&(ev.key==='ArrowLeft'||ev.key==='ArrowRight')){ev.preventDefault();select(page+(ev.key==='ArrowRight'?1:-1),true);}
  });
  root.addEventListener('pointerdown',ev=>{
-  if(!enabled||!ev.isPrimary||ev.button!==0||!targetCard(ev.target)||interactive(ev.target))return;
-  root.classList.add('currency-pointer-input');
+  if(!enabled||!ev.isPrimary||ev.button!==0||!ev.target.closest?.('[data-currency-card]'))return;
+  if(targetCard(ev.target)&&!interactive(ev.target))root.classList.add('currency-pointer-input');
   if(!active)return;
   stopDrag();suppressedUntil=0;
   const cards=container();
