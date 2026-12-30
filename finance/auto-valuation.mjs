@@ -117,9 +117,8 @@ export function applyAutoValuation(base,balances,input,{date,today,changed=()=>f
  return {portfolio,balances:balances.map(x=>{const d=acct(x,false)?stocks:acct(x,true)?bonds:0;return d?{...x,amount:money(x.amount,d)}:x;}),applied,reconciliation,rowManualApplied};
 }
 
-export function valuationStatus(input,{today,readError=false,localMode=false}={}) {
+export function valuationStatus(input,{today,readError=false}={}) {
  const report=readAutoValuation(input);
- if(localMode)return {state:'pending',title:'未更新',detail:'当前由本机服务读取账本，尚未取得 GitHub 更新状态。',failed:[]};
  if(!report||report.asOf!==today) return {state:'pending',title:'今日尚未更新',
   detail:readError?'暂未能核实 GitHub 状态；原估值不变。':report?`上次记录：${report.asOf}。`:'尚未收到今日结果；原估值不变。',failed:[]};
  const failed=report.positions.filter(r=>r.status==='failed').map(r=>({platform:r.platform,code:r.code,navDate:r.navDate}));
@@ -146,4 +145,41 @@ export function paintValuationStatus(element,status) {
   }
   element.append(list);
  }
+}
+
+// Display only. Never turn these observations into transactions, even temporarily.
+export function valuationDays(feed,manual,start,end,today){
+ const days=new Map();
+ function add(date,row){
+  if(!isDate(date)||date>today||date.slice(0,7)<start||date.slice(0,7)>end)return;
+  if(!days.has(date))days.set(date,new Map());
+  const items=days.get(date),id=key(row.platform,row.product);
+  if(!items.has(id))items.set(id,{platform:row.platform,product:row.product});
+ }
+ if(feed)for(const date of new Set([feed.asOf,...Object.keys(feed.history||{})])){
+  if(date.slice(0,7)<start||date.slice(0,7)>end)continue;
+  const report=autoReportAsOf(feed,date);
+  if(report?.asOf===date)for(const row of report.positions)add(date,row);
+ }
+ for(const row of manual)add(row.asOf,row);
+ return Array.from(days,([date,items])=>({date,items:[...items.values()]}));
+}
+
+// Reuse the same reconciled values as the investment chart. The final manual
+// correction for a platform/product supersedes its automatic value for that day.
+export function valuationLines(day,estimate){
+ const values=new Map();
+ for(const group of [estimate.applied,estimate.manualApplied,estimate.rowManualApplied]){
+  for(const row of group||[]){
+   if(row.asOf!==day.date)continue;
+   const manual=group!==estimate.applied||row.manualCodes?.length>0;
+   const note=row.failedCodes?.length?'抓取失败，沿用旧值':row.navDates?.length?'净值日 '+row.navDates.join('、'):'';
+   values.set(key(row.platform,row.product),{value:row.value,source:manual?'手动估值':'自动估值',note});
+  }
+ }
+ return day.items.map(row=>{
+  const id=key(row.platform,row.product);
+  const pending=estimate.reconciliation?.find(x=>x.asOf===day.date&&key(x.platform,x.product)===id);
+  return {...row,...(values.get(id)||{source:'待核对',value:null,note:pending?.reason||'未采纳该日估值'})};
+ });
 }

@@ -1145,3 +1145,19 @@ html.ledger-region-reading body>main,html.ledger-region-reading body>#sidebar{di
  #fxHistoryChart g:focus-visible circle,#fxHistoryChart .fx-history-selected :is(circle,rect){stroke:var(--night-accent)}
  @media(min-width:761px) and (hover:hover) and (pointer:fine){#profitSummary button.profit-stat:hover{border-color:var(--night-accent)}}
 }
+
+.daily-nav>summary{list-style:none}
+.daily-nav>summary::-webkit-details-marker{display:none}
+.daily-nav[open] .row-arrow{transform:rotate(90deg)}
+.daily-nav .row-note{white-space:normal}
+.daily-nav .amount{overflow-wrap:anywhere}
+.daily-nav-items{margin:0 20px 14px 73px;font-size:13px}
+.daily-nav-items>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.daily-nav-items small{display:block;color:var(--muted);margin-top:3px}
+.daily-nav-items strong{font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+ .daily-nav-items{margin:0 12px 12px}
+ .daily-nav .amount{font-size:13px}
+ .daily-nav .row-title:after{content:' ›';color:var(--muted)}
+ .daily-nav[open] .row-title:after{content:' ‹'}
+}
