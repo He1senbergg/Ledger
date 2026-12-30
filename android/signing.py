@@ -88,16 +88,20 @@ def check_components(tree, code, package=PACKAGES[OFFICIAL]):
         expected['.IconStudio'] = 'false'
     if code in (30, 31):
         expected['.AlbumPicker'] = 'false'
+    if code >= 39:
+        expected['.PunchService'] = 'false'
     components = []
     for kind, attrs in re.findall(r'E: (activity(?:-alias)?|receiver|service|provider)\b([^\n]*(?:\n\s*A:[^\n]*)*)', tree):
         name = re.search(r'android:name\([^)]*\)="([^"]+)"', attrs)
         exported = re.search(r'android:exported\([^)]*\)=(true|false)', attrs)
-        if kind != 'activity' or not name or not exported:
+        if not name or not exported:
             raise ValueError('Unexpected public Android component')
         # AGP expands relative component names. Accept only the exact installed namespace.
         component = name[1]
         if component.startswith(package + '.'):
             component = component[len(package):]
+        if kind != ('service' if component == '.PunchService' else 'activity'):
+            raise ValueError('Unexpected public Android component type')
         components.append((component, exported[1]))
     if sorted(components) != sorted(expected.items()):
         raise ValueError('Review public Android components before releasing')

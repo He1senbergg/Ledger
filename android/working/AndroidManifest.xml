@@ -1,10 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.ledger.check7" android:versionName="1.0.0-local" android:versionCode="38">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.ledger.check7" android:versionName="1.1.0-local" android:versionCode="39">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <application android:label="Ledger" android:icon="@drawable/icon" android:theme="@style/App" android:allowBackup="false" android:usesCleartextTraffic="false">
     <activity android:name=".IconStudio" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
     <!-- Static shortcuts clear their task. Never clear an open ledger or its edits. -->
-    <activity android:name=".TimePunch" android:exported="false" android:excludeFromRecents="true"
+    <service android:name=".PunchService" android:exported="false"/>
+    <activity android:name=".TimePunch" android:theme="@android:style/Theme.NoDisplay" android:exported="false" android:excludeFromRecents="true"
         android:taskAffinity="cn.ledger.check7.punch" android:configChanges="orientation|screenSize|keyboardHidden|uiMode"/>
     <activity android:name=".Ledger" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:launchMode="singleTop">
       <intent-filter>

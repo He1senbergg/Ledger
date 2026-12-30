@@ -253,16 +253,21 @@ try{
  }else await checkHeader(p,name);
  if(name==='time'){
   const day='2024-12-31',next='2025-01-01';
-  const punch=async(field,d,t)=>{
+  const punch=async(field,d,t,expected='synced')=>{
    const at=Date.parse(d+'T'+t+':59+08:00');
-   assert.equal(await p.evaluate(([f,a])=>window.ledgerPunch(f,a),[field,at]),true);
-   await p.waitForFunction(()=>!window.ledgerSaving(),null,{timeout:5000});
+   assert.deepEqual(await p.evaluate(([f,a])=>[
+    window.ledgerPunch(f,a),window.ledgerPunch(f,a),window.ledgerPunchResult
+   ],[field,at]),[true,false,null]);
+   await p.waitForFunction(()=>window.ledgerPunchResult!==null,null,{timeout:5000});
+   assert.deepEqual(await p.evaluate(()=>[window.ledgerPunchResult,window.ledgerSaving()]),[expected,false]);
    return p.locator('#timeNotice').textContent();
   };
   work.days[day]={type:'work',start:'09:15',end:'',breakMinutes:15,note:'fixture',version:'a'};
   await p.evaluate(()=>localStorage.setItem('wl-token','fake'));
+  await p.addInitScript(()=>Object.defineProperty(document,'hidden',{value:true,configurable:true}));
   await p.reload();
   assert.match(await punch('start',day,'09:30'),/保留09:15/);assert.equal(writes,0);
+  await p.evaluate(()=>{delete document.hidden});
   assert.match(await punch('start',day,'08:51'),/已同步/);
   await punch('end',day,'18:00');await punch('end',day,'17:30');
   assert.equal(writes,2);assert.equal(work.days[day].end,'18:00');
@@ -275,14 +280,31 @@ try{
   assert.equal(work.days[next].end,'05:00');assert.equal(work.days[next].overnight,false);
   await punch('start',next,'03:20');assert.equal(work.days[next].start,'03:20');
   await p.context().setOffline(true);
-  assert.match(await punch('start','2025-02-01','08:56'),/联网后重试/);
+  assert.match(await punch('start','2025-02-01','08:56','local'),/联网后重试/);
   assert.equal(writes,6);await p.context().setOffline(false);
   await p.waitForFunction(()=>document.querySelector('#timeSyncState').textContent.startsWith('已同步'));
   assert.equal(work.days['2025-02-01'].start,'08:56');
   allowTime=false;
-  assert.match(await punch('end','2025-02-01','18:03'),/检查同步设置/);
+  assert.match(await punch('end','2025-02-01','18:03','attention'),/检查同步设置/);
+  allowTime=true;
+  work.days['2025-02-01'].version='remote-change';
+  await p.evaluate(()=>document.querySelector('#timeSyncNow').click());
+  await p.waitForSelector('[data-conflict]',{state:'attached',timeout:5000});
+  const saved=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('wl-state')));
+  const before=await saved();
+  assert.equal(before.db.days['2025-02-01'].end,'18:03');
+  assert.match(await punch('end','2025-02-01','19:00','failed'),/当天有冲突或草稿/);
+  assert.deepEqual(await saved(),before);
+  await p.reload();
+  assert.match(await punch('end','2025-02-01','19:05','failed'),/当天有冲突或草稿/);
+  assert.deepEqual(await saved(),before);
+  assert.match(await punch('start','2025-02-02','08:00','attention'),/有冲突待处理/);
+  assert.equal((await saved()).db.days['2025-02-02'].start,'08:00');
+  await p.evaluate(()=>document.querySelector('#disconnect').click());
+  assert.match(await punch('end','2025-02-02','18:00','attention'),/仅存本机/);
+  assert.equal((await saved()).db.days['2025-02-02'].end,'18:00');
   assert.equal(writes,7);assert.deepEqual(errors,[]);
-  console.log('Clock shortcuts: earliest start, latest end, 05:00, year rollover, offline retry and private-only sync OK');
+  console.log('Clock shortcuts: hidden pull, completion, duplicate rejection, merge, 05:00, year rollover, offline retry, private-only sync and conflict protection OK');
  }
  if(name==='finance'){
   assert.equal(await p.evaluate(()=>window.ledgerSaving()),false);

@@ -1,4 +1,6 @@
-// Appended only to the time module in the private launcher shortcut activity.
+// TimeLedger's wake() skips the initial pull in a hidden shortcut WebView.
+if(document.hidden&&!busy)void sync();
+
 // The native timestamp is captured before loading WebView or contacting GitHub.
 function punchTarget(field,at){
  if(!['start','end'].includes(field)||!Number.isSafeInteger(at))throw Error('打卡参数无效');
@@ -37,6 +39,7 @@ function punchNotice(text,ms=6500){
 }
 
 let punching=false;
+window.ledgerPunchResult=null;
 window.ledgerSaving=()=>punching||busy;
 async function registerPunch(field,at){
  const target=punchTarget(field,at),d=target.date,arrival=field==='start';
@@ -47,7 +50,8 @@ async function registerPunch(field,at){
  const until=performance.now()+31000;
  while(busy&&performance.now()<until)await new Promise(resolve=>setTimeout(resolve,80));
  const result=await local(fresh=>{
-  if(unresolved.has(d)||Object.values(fresh.localDrafts||{}).some(x=>x.date===d))
+  // A new shortcut has no in-memory conflict list. Preserve pending rows until reviewed.
+  if(unresolved.has(d)||(pause==='conflict'&&!unresolved.size&&fresh.pending[d])||Object.values(fresh.localDrafts||{}).some(x=>x.date===d))
    throw Error('当天有冲突或草稿，请先核对');
   const previous=fresh.db.days[d];
   const next=mergePunch(previous,target);
@@ -62,20 +66,24 @@ async function registerPunch(field,at){
  const stamp=title+(!changed?'保留':'')+(!arrival&&row.overnight?'次日 ':'')+row[field];
  punchNotice(stamp+' · 已存本机',0);
  if(changed||state.pending[d])await sync();
- let status;
+ let status,completion='attention';
  if(!token)status='仅存本机，请连接工时私仓并记住令牌';
  else if(unresolved.has(d)||pause==='conflict')status='本机已保存，有冲突待处理';
- else if(!state.pending[d]&&state.base[d]===row.version&&!hasError&&!busy&&!pause&&navigator.onLine)
-  status='已同步';
- else if(!navigator.onLine)status='已存本机，联网后重试';
- else if(pause)status='已存本机，请检查同步设置';
- else status='已存本机，等待同步';
+ else if(!state.pending[d]&&state.base[d]===row.version&&!hasError&&!busy&&!pause&&navigator.onLine){
+  status='已同步';completion='synced';
+ }else if(!navigator.onLine){
+  status='已存本机，联网后重试';completion=pause?'attention':'local';
+ }else if(pause)status='已存本机，请检查同步设置';
+ else{status='已存本机，等待同步';completion='local';}
  punchNotice(stamp+' · '+status);
+ window.ledgerPunchResult=completion;
 }
 window.ledgerPunch=(field,at)=>{
  if(punching)return false;
  punching=true;
+ window.ledgerPunchResult=null;
  registerPunch(field,at).catch(err=>{
+  window.ledgerPunchResult='failed';
   punchNotice('请核对打卡结果：'+err.message,10000);
  }).finally(()=>{punching=false;});
  return true;

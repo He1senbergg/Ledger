@@ -69,15 +69,6 @@ open class Ledger : Activity() {
         })
         setContentView(root)
         owner = getPreferences(0).getString("owner", "").orEmpty()
-        if (this is TimePunch) {
-            if (owner.isEmpty()) {
-                message("未打卡，请先在 Ledger 首页设置 GitHub 仓库所有者")
-                finish()
-                return
-            }
-            open(KEYS.asList().indexOf("time"))
-            return
-        }
         val last: Int = (if (b == null) -1 else b.getInt("page", -1))
         when (last) {
             ATLAS -> { home(); openAtlas() }
@@ -192,10 +183,6 @@ open class Ledger : Activity() {
     }
 
     private fun home() {
-        if (this is TimePunch) {
-            finish()
-            return
-        }
         release()
         page = -1
         root.removeAllViews()
@@ -280,12 +267,6 @@ open class Ledger : Activity() {
     private var checking: Boolean = false
     private var refresh: RefreshIcon? = null
 
-    private fun bundled(filename: String): String {
-        getAssets().open(filename).use { input ->
-            return String(WebAssets.read(input, 3000000), StandardCharsets.UTF_8)
-        }
-    }
-
     private val sites: MutableMap<String,WebAssets> = HashMap()
     private var refreshAll: TextView? = null
     private var refreshStatus: TextView? = null
@@ -294,17 +275,6 @@ open class Ledger : Activity() {
 
     private fun currentSite(): WebAssets? {
         return (if (page < 0) null else sites.get(KEYS[page]))
-    }
-
-    private fun cache(user: String, key: String): android.util.AtomicFile {
-        return android.util.AtomicFile(File(getNoBackupFilesDir(), "web/" + user + "/" + key + ".zip"))
-    }
-
-    private fun readCache(file: android.util.AtomicFile, key: String?): WebAssets {
-        DataInputStream(file.openRead()).use { input ->
-            val sha: String = input.readUTF()
-            return WebAssets.load(WebAssets.read(input, if (key == "atlas") WebAssets.ARCHIVE_LIMIT else 6000000), sha, bundled("mobile/assets.txt"), bundled("mobile/adapter.js"), key)
-        }
     }
 
     private fun saveCache(user: String, key: String, value: WebAssets) {
@@ -555,22 +525,9 @@ open class Ledger : Activity() {
         }
         root.addView(header, LinearLayout.LayoutParams(-1, 0, 1f))
         updateIcon()
-        // WebView timers are process-wide. The main task may already be stopped.
-        web.resumeTimers()
-        val settings: WebSettings = web.getSettings()
-        settings.setJavaScriptEnabled(true)
-        settings.setDomStorageEnabled(true)
-        settings.setAllowFileAccess(false)
-        settings.setAllowContentAccess(false)
-        settings.setSaveFormData(false)
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW)
         val key: String = KEYS[index]
-        var space: String? = getPreferences(0).getString("space:" + owner, null)
-        if (space == null) {
-            space = UUID.randomUUID().toString()
-            getPreferences(0).edit().putString("space:" + owner, space).apply()
-        }
-        origin = "https://" + key + "." + space + ".appassets.androidplatform.net"
+        web.configureLedger()
+        origin = LedgerPages.origin(this, owner, key)
         webDialogs = LedgerWebDialogs(this, origin, NAMES[index])
         web.setWebChromeClient(webDialogs)
         web.setWebViewClient(LocalPages(origin, key, owner, currentSite()))
@@ -588,21 +545,9 @@ open class Ledger : Activity() {
         view.evaluateJavascript("document.documentElement.style.setProperty('--ledger-bottom-gap', '${cssPixels}px')", null)
     }
 
-    private inner class LocalPages : WebViewClient {
-        val base: String
-        val key: String
-        val user: String
-        val version: WebAssets?
-
-        @Volatile
-        var access: TokenStore.Access? = null
-
-        constructor(base: String, key: String, user: String, version: WebAssets?) {
-            this.base = base
-            this.key = key
-            this.user = user
-            this.version = version
-        }
+    private inner class LocalPages(base: String, key: String, user: String, version: WebAssets?) :
+        LedgerPages(this@Ledger, base, key, user, version) {
+        override fun openStream(name: String) = atlasMap.open(name)
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (view === web) {
@@ -617,14 +562,7 @@ open class Ledger : Activity() {
                 if (key == "atlas") updateAtlasBottom(view)
                 github.connect(view, base, user, key, access)
             }
-            if (view === web && this@Ledger is TimePunch && (base + "/time/index.html").equals(url)) {
-                (this@Ledger as TimePunch).dispatchOnce(view)
-            }
             if (view === web && url.startsWith(base + "/")) view.evaluateJavascript("if(!window.__ledgerEditWatch){window.__ledgerEditWatch=true;document.addEventListener('input',()=>window.__ledgerEdited=true,true)}", null)
-        }
-
-        private fun deny(): WebResourceResponse {
-            return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", Collections.emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
 
         override fun shouldOverrideUrlLoading(w: WebView, r: WebResourceRequest): Boolean {
@@ -657,62 +595,6 @@ open class Ledger : Activity() {
             }
             return !("https".equals(u.getScheme()) && base.equals("https://" + u.getAuthority()) && ("/" + key + "/index.html").equals(u.getPath()))
         }
-
-        override fun shouldInterceptRequest(w: WebView, r: WebResourceRequest): WebResourceResponse? {
-            val u: Uri = r.getUrl()
-            val host = u.getAuthority() ?: return deny()
-            if (!"https".equals(u.getScheme())) return deny()
-            if (!r.isForMainFrame() && !user.isEmpty() && "api.github.com".equals(host)) {
-                if (key == "atlas") return deny()
-                if ("finance".equals(key)) {
-                    val url: String = u.getPath()?.lowercase(Locale.ROOT) ?: return deny()
-                    val repo: String = "/repos/" + user + "/financeledger-data"
-                    if (!url.equals(repo) && !url.startsWith(repo + "/") && !url.equals("/graphql")) return deny()
-                }
-                return null
-            }
-            if (!r.isForMainFrame() && "finance".equals(key) && "api.frankfurter.dev".equals(host) && "GET".equals(r.getMethod())) return null
-            val path: String? = u.getPath()
-            val layoutFile: Boolean = "/mobile/header.js".equals(path) || "/mobile/header.css".equals(path)
-            if (!base.equals("https://" + host) || path == null) return deny()
-            val name = path.removePrefix("/")
-            if (!layoutFile && !WebAssets.accepts(key, name)) return deny()
-            try {
-                if (WebAssets.streamed(name)) {
-                    val binary = name.endsWith(".bin")
-                    val data = if (version == null) atlasMap.open(name) else version.stream(name) ?: return deny()
-                    return WebResourceResponse(if (binary) "application/octet-stream" else "text/javascript",
-                        if (binary) null else "UTF-8", 200, "OK", mapOf("Cache-Control" to "no-store"), data)
-                }
-                var s: String? = (if (layoutFile || version == null) bundled(name) else version.page(name))
-                if (s == null) return deny()
-                if (name.equals(key + "/index.html")) {
-                    val layout = "<link rel='stylesheet' href='/mobile/header.css'><script defer src='/mobile/header.js'></script>"
-                    if (r.isForMainFrame()) {
-                        access = (if (user.isEmpty() || ("learn".equals(key) && "1".equals(u.getQueryParameter("readonly")))) null else TokenStore(this@Ledger, user).resolve(key))
-                        val resolved = access
-                        if (resolved != null) {
-                            val script: String = bundled("mobile/credentials.js").replace("@@SITE@@", "'" + key + "'").replace("@@REVISION@@", "'" + resolved.id + "'").replace("@@AUTO@@", resolved.automatic.toString())
-                            s = WebAssets.once(s, "<head>", "<head><script>" + script + "</script>")
-                        }
-                    }
-                    val end: Int = s.lastIndexOf("</head>")
-                    s = (if (end < 0) s + layout else s.substring(0, end) + layout + s.substring(end))
-                }
-                if (this@Ledger is TimePunch && "time/app.mjs".equals(name)) s += "\n" + bundled("mobile/punch.js")
-                s = s.replace("@@OWNER@@", (if (user.isEmpty()) "local-only" else user))
-                val type: String = (if (path.endsWith(".html")) "text/html" else (if (path.endsWith(".css")) "text/css" else (if (path.endsWith(".svg")) "image/svg+xml" else (if (path.endsWith(".webmanifest")) "application/manifest+json" else "text/javascript"))))
-                val headers: MutableMap<String,String> = HashMap()
-                headers.put("Cache-Control", "no-store")
-                headers.put("Referrer-Policy", "no-referrer")
-                headers.put("Content-Security-Policy", if (key == "atlas")
-                    "default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
-                else "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com https://api.frankfurter.dev; img-src 'self' blob: data:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'")
-                return WebResourceResponse(type, "UTF-8", 200, "OK", headers, ByteArrayInputStream(s.toByteArray(StandardCharsets.UTF_8)))
-            } catch (e: IOException) {
-                return deny()
-            }
-        }
     }
 
     private fun message(s: String) {
@@ -737,7 +619,7 @@ open class Ledger : Activity() {
         if (web != null && !timersPaused) {
             web.onPause()
             timersPaused = true
-            if (startedLedgers == 0) web.pauseTimers()
+            if (startedLedgers == 0 && !PunchService.active) web.pauseTimers()
         }
     }
 
@@ -815,6 +697,7 @@ open class Ledger : Activity() {
             }
         }
 
-        private var startedLedgers: Int = 0
+        internal var startedLedgers: Int = 0
+            private set
     }
 }

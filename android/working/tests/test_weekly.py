@@ -103,7 +103,16 @@ class WeeklyTest(unittest.TestCase):
         new = activity('AlbumPicker') + activity('IconStudio') + old
         check_components(new, 30)
         check_components(new, 31)
-        check_components(activity('IconStudio') + old, 32)
+        previous = activity('IconStudio') + old
+        check_components(previous, 32)
+        check_components(previous, 38)
+        service = activity('PunchService').replace('E: activity', 'E: service')
+        check_components(previous + service, 39)
+        for extra in ['', activity('PunchService'), service.replace('false', 'true'), service * 2]:
+            with self.assertRaises(ValueError):
+                check_components(previous + extra, 39)
+        with self.assertRaises(ValueError):
+            check_components(previous + service, 38)
         with self.assertRaises(ValueError):
             check_components(new, 32)
         for bad in [old, activity('AlbumPicker') + activity('IconStudio', 'true') + old, new + 'E: receiver\n',

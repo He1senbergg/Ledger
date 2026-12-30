@@ -13,6 +13,7 @@ import org.json.JSONObject
 
 /** One origin-bound channel per document. No JavascriptInterface and no API to return a token. */
 class GitHubPort {
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val calls = HashMap<Int, Call>()
     private var port: WebMessagePort? = null
 
@@ -53,7 +54,8 @@ class GitHubPort {
                             call.request(scope, access.secret, data, response)
                         } catch (ignored: Exception) {}
                         val json: String = response.toString()
-                        page.post({
+                        // A background clock WebView is never attached to a window.
+                        main.post({
                             if (port === pair[0] && calls.get(id) === call) {
                                 calls.remove(id)
                                 sender.postMessage(WebMessage(json))
