@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>AtlasLedger · 足迹</title>
 <link rel="icon" href="atlas.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -48,6 +48,7 @@
   <button id="fullscreen" aria-label="全屏，系统返回或 Esc 退出" title="全屏，系统返回或 Esc 退出"><svg><use href="#expand"/></svg></button>
   <button id="zoomIn" aria-label="放大"><svg><use href="#plus"/></svg></button>
   <button id="zoomOut" aria-label="缩小"><svg><use href="#minus"/></svg></button>
+  <button id="exportVideo" aria-label="导出视频" title="导出视频" disabled><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></button>
   <button id="world" aria-label="地球全览" title="地球全览"><svg><use href="#center"/></svg></button>
  </div>
  <section id="dock">
@@ -70,6 +71,22 @@
  </footer>
  <span id="globeHint" hidden></span>
 </main>
+<dialog id="videoExport" aria-labelledby="videoTitle">
+ <header><h2 id="videoTitle">导出足迹视频</h2></header>
+ <form id="videoOptions">
+  <label>画面比例<select name="ratio"><option value="native">原生屏幕比例</option><option value="16:9">横屏 16:9</option><option value="9:16">竖屏 9:16</option><option value="9:20">竖屏 9:20</option><option value="20:9">横屏 20:9</option></select></label>
+  <div class="pair">
+   <label>分辨率<select name="resolution"><option value="native">屏幕原生</option><option value="1920">1080p 级</option><option value="2560">2K 级</option><option value="3840" selected>4K 级</option></select></label>
+   <label>帧率<select name="fps"><option value="30">30 fps</option><option value="60" selected>60 fps</option><option value="120">120 fps（需设备支持）</option></select></label>
+  </div>
+  <label id="videoSaveMode" hidden><input type="checkbox" name="saveFile"> 直接写入指定文件（长视频更省内存）</label>
+  <small id="videoEstimate"></small>
+  <progress id="videoProgress" max="1" value="0" hidden></progress>
+  <p id="videoStatus" role="status" aria-live="polite"></p>
+  <button id="videoStart" type="submit" class="primary">生成 MP4</button>
+  <button id="videoCancel" type="button">关闭</button>
+ </form>
+</dialog>
 <dialog id="detail" aria-labelledby="detailTitle">
  <header><button id="panelBack" aria-label="返回上一级" hidden><svg><use href="#back"/></svg></button><h2 id="detailTitle"></h2><button id="close" aria-label="关闭"><svg><use href="#plus"/></svg></button></header>
  <div id="detailBody"></div>
@@ -111,7 +128,7 @@
 <script src="../annual/land.js?v=borders-3"></script>
 <script src="../annual/terrain-hires/index.js?v=bmng200407-v1"></script>
 <script src="terrain/index.js?v=1"></script>
-<script src="../annual/globe.js?v=dispute-labels-1"></script>
-<script type="module" src="app.mjs?v=13"></script>
+<script src="../annual/globe.js?v=atlas-video-1"></script>
+<script type="module" src="app.mjs?v=14"></script>
 </body>
 </html>

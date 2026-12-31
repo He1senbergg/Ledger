@@ -14,7 +14,7 @@ export function controls(canvas){
 function clearances(s){
  const x=s.width/2,y=s.height/2-3;
  const room=[x,x,y,s.height-y];
- for(const r of controls(s.canvas)){
+ for(const r of s.exporting?[]:controls(s.canvas)){
   const gaps=[x-r.r,r.l-x,y-r.d,r.t-y];
   const gap=Math.max(...gaps),side=gaps.indexOf(gap);
   if(gap>0)room[side]=Math.min(room[side],gap);

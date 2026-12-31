@@ -1,8 +1,8 @@
 /* global globePoint, globeCameraMix, globeAngle, clamp */
 import {drawVehicle} from './vehicles.mjs?v=6';
-import {beforeLongFlight} from './motion.mjs?v=12';
+import {beforeLongFlight} from './motion.mjs?v=13';
 
-import {regions} from './regions.mjs?v=13';
+import {regions} from './regions.mjs?v=14';
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));
@@ -218,5 +218,6 @@ export function createPainter(stops,past){
   if(vehicle)drawVehicle(c,...vehicle);
  }
  paint.refreshCount=()=>layer?.refreshCount();
+ paint.regionsReady=()=>layer?.ready();
  return paint;
 }

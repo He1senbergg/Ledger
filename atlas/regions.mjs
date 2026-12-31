@@ -69,7 +69,7 @@ function outline(s,project,R,shape,city){
 export function regions(stops,past){
  const points=[...new Map([...past,...stops].filter(v=>v.kind!=='pass').map(v=>[v.id,v])).values()];
  const token=++seq;
- let matches={},shapes={},ready=false;
+ let matches={},shapes={},ready=false,failed=false;
  function refreshCount(){
   if(!ready||!footprintState?.client||footprintState.f.stops!==stops)return;
   const selected=new Set(stops.filter(v=>!v.carry&&v.kind!=='pass').map(v=>v.id));
@@ -86,6 +86,7 @@ export function regions(stops,past){
  }
  worker.onmessage=({data})=>{
   if(data.seq!==token)return;
+  failed=data.failed;
   if(data.failed)document.getElementById('lights').title='部分边界无法读取，请刷新重试';
   matches=data.matches;
   shapes=data.shapes;
@@ -156,5 +157,6 @@ export function regions(stops,past){
   c.restore();
  }
  draw.refreshCount=refreshCount;
+ draw.ready=()=>{if(failed)throw Error("点亮边界加载失败");return ready;};
  return draw;
 }

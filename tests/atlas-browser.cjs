@@ -28,10 +28,10 @@ async function run(browser,width,height){
  await click('#add');await fill('[name="name"]','Test Addition');await click('#mapPick');
  await click('#zoomIn');await click('#accept');
  await fill('[name="date"]','1982');await fill('[name="evidence"]','One');
- await click('button[type=submit]');await p.locator('[data-again]').waitFor();await click('[data-again]');
- await fill('[name="evidence"]','Two');await click('button[type=submit]');await p.locator('[data-again]').waitFor();
+ await click('#visit button[type=submit]');await p.locator('[data-again]').waitFor();await click('[data-again]');
+ await fill('[name="evidence"]','Two');await click('#visit button[type=submit]');await p.locator('[data-again]').waitFor();
  assert.equal(await p.locator('.entry').count(),2);
- await click('[data-edit]');await fill('[name="evidence"]','Three');await click('button[type=submit]');await p.locator('[data-again]').waitFor();
+ await click('[data-edit]');await fill('[name="evidence"]','Three');await click('#visit button[type=submit]');await p.locator('[data-again]').waitFor();
  assert.match(await p.locator('#detailBody').innerText(),/Three/);
  p.once('dialog',d=>d.accept());await click('[data-remove]'); await p.waitForFunction(()=>footprintState?.f.stops.length===1);
  assert.equal(await p.evaluate(()=>footprintState.f.stops.length),1);
@@ -39,7 +39,7 @@ async function run(browser,width,height){
  await click('#library');await click('[data-routes]');await click('[data-route="manual:Trip 2026"]');
  await click('[data-stop="1"]');
  await fill('[name="overviewName"]','District');
- await click('button[type=submit]');await click('[data-save-route]');
+ await click('#visit button[type=submit]');await click('[data-save-route]');
  await p.waitForFunction(()=>document.querySelector('#tripFilter').value==='manual:Trip 2026');
  assert.equal(await p.evaluate(()=>footprintState.f.stops.at(-1).name),'Demo E');
  await p.selectOption('#tripFilter','');

@@ -1,8 +1,8 @@
 /* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,globeFrame,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {createPainter} from './paint.mjs?v=13';
+import {createPainter} from './paint.mjs?v=14';
 import {overviewStops} from './overview.mjs?v=12';
-import {plan,travel,controls,reframe} from './motion.mjs?v=12';
+import {plan,travel,controls,reframe} from './motion.mjs?v=13';
 const canvas=document.getElementById('globeCanvas');
 const pointers=new Map();
 let state, onPlace, onPosition, onTap, origin, pendingTap;
@@ -66,8 +66,8 @@ export function setLighting(enabled){
  requestGlobeFrame();
 }
 
-function shade(ctx,x,y,r){
- if(r>Math.hypot(canvas.width,canvas.height)*.69)return;
+function shade(ctx,x,y,r,s){
+ if(r>Math.hypot(s?.exporting?s.width:canvas.width,s?.exporting?s.height:canvas.height)*.69)return;
  const shadow=ctx.createRadialGradient(x-.45*r,y-.5*r,.28*r,x-.2*r,y-.22*r,1.27*r);
  shadow.addColorStop(0,'#abbfff12');
  shadow.addColorStop(.55,'#0525390d');

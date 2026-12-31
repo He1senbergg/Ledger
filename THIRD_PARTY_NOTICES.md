@@ -7,6 +7,8 @@ Third-party components retain their own terms. This inventory does not grant red
 - **Codex.** The text on the homepage credits the development tool. Codex is a mark of OpenAI. No logo or endorsement is implied. See [OpenAI brand guidelines and usage terms](https://openai.com/brand/).
 - **Other resources.** The ledger SVGs, inline chart and UI paths, Android drawables, and two preview PNGs have no separately identified upstream license in this snapshot. No claim is made to any embedded third-party material, marks or fonts. The preview PNGs are not included in the APK. Confirm provenance before using artwork independently.
 
+- **mp4-muxer 5.2.2.** AtlasLedger includes [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) by Vanilagy under the MIT license. The full license is included in the header of `atlas/mp4-muxer.mjs`, which is also bundled in the Android app.
+
 ## Dependencies and services
 
 - The five sites use local modules, browser APIs and system fonts. The Android app uses Android APIs and the device WebView. The APK includes the [Kotlin standard library](https://github.com/JetBrains/kotlin), copyright JetBrains s.r.o. and Kotlin contributors, under Apache License 2.0. The Gradle Wrapper in the source tree is distributed by Gradle, Inc. under the same license. The license text appears below. The code does not bundle Android, WebView or system fonts.
