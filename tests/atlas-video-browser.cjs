@@ -11,7 +11,7 @@ const visits=[
  {uid:'local:export-b',name:'Export B',lat:30.27,lon:120.16,date:'2026-01-02',country:'中国',kind:'city',tripId:'manual:export',tripTitle:'Export demo',connectFromPrevious:true,transportFromPrevious:'highspeed'},
  {uid:'local:other',name:'Other year',lat:35.0,lon:135,date:'2025-01-01',country:'日本',kind:'city',connectFromPrevious:false}
 ];
-async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,single=false}){
+async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,single=false,failure=false}){
  const touch=width<800,ctx=await browser.newContext({viewport:{width,height},screen:{width,height},deviceScaleFactor:1,hasTouch:touch,isMobile:touch,acceptDownloads:true,serviceWorkers:'block'});
  const p=await ctx.newPage(),errors=[];
  const host=native?'atlas.test.appassets.androidplatform.net':'atlas.test';
@@ -56,18 +56,52 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  await p.selectOption('[name=fps]',String(fps));
  const size=await p.locator('#videoEstimate').innerText();
  const [w,h]=size.match(/(\d+) × (\d+)/).slice(1).map(Number);
+ if(failure){
+  let downloads=0;p.on('download',()=>downloads++);
+  await p.evaluate(()=>{window.realSupport=VideoEncoder.isConfigSupported;VideoEncoder.isConfigSupported=async()=>({supported:false});});
+  await p.locator('#videoStart').click();
+  await p.locator('#videoStatus').filter({hasText:'不支持此 H.264'}).waitFor();
+  await p.evaluate(()=>{VideoEncoder.isConfigSupported=window.realSupport;delete window.realSupport;});
+  await p.evaluate(({w,h})=>{
+   window.realContext=HTMLCanvasElement.prototype.getContext;
+   HTMLCanvasElement.prototype.getContext=function(type,...args){if(type==='2d'&&!this.isConnected&&this.width===w&&this.height===h)return null;return window.realContext.call(this,type,...args);};
+  },{w,h});
+  await p.locator('#videoStart').click();
+  await p.locator('#videoStatus').filter({hasText:'设备无法分配所选尺寸的画布'}).waitFor();
+  await p.evaluate(()=>{HTMLCanvasElement.prototype.getContext=window.realContext;delete window.realContext;});
+  assert.equal(downloads,0);assert.equal(await p.evaluate(()=>globeExporting),false);
+  await p.locator('#videoCancel').click();await p.locator('#globePlay').click();await p.waitForFunction(()=>footprintState.play);await p.locator('#globePlay').click();
+  assert.deepEqual(errors,[]);console.log('Codec and allocation failure restore playback PASS');await ctx.close();return;
+ }
  const result=native?nativeResult:p.waitForEvent('download',{timeout:900000}).then(async d=>{await d.saveAs(file);return 'download';});
  await p.locator('#videoStart').click();
  const timer=setInterval(async()=>{try{console.log('progress',width, height,await p.locator('#videoStatus').innerText());}catch{}},15000);
  const issue=p.locator('#videoStatus').filter({hasText:/导出未完成/}).waitFor({timeout:900000}).then(async()=>{throw Error(await p.locator('#videoStatus').innerText());});
  try{await Promise.race([result,issue]);}finally{clearInterval(timer);}
  await p.waitForFunction(()=>!document.querySelector('#videoStart').disabled);
- const info=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=codec_name,width,height,avg_frame_rate,duration,nb_read_frames','-count_frames','-of','json',file],{encoding:'utf8'})).streams[0];
+ const audit=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=codec_name,width,height,avg_frame_rate,duration,nb_read_frames:frame=best_effort_timestamp_time','-show_frames','-count_frames','-of','json',file],{encoding:'utf8',maxBuffer:4*1024*1024}));
+ const info=audit.streams[0];
  assert.equal(info.codec_name,'h264');assert.equal(info.width,w);assert.equal(info.height,h);
  const [n,d]=info.avg_frame_rate.split('/').map(Number);assert.ok(Math.abs(n/d-fps)<.05,JSON.stringify(info));
  assert.ok(Number(info.duration)>3);
  assert.equal(Number(info.nb_read_frames),Number(await p.locator('#videoProgress').getAttribute('max')));
  assert.ok(Math.abs(Number(info.duration)-Number(info.nb_read_frames)/fps)<.05);
+ const pts=audit.frames.map(frame=>Number(frame.best_effort_timestamp_time));
+ assert.equal(pts.length,Number(info.nb_read_frames));
+ assert.ok(pts.every((time,i)=>Math.abs(time-pts[0]-i/fps)<.002),'presentation timestamps must follow the requested cadence');
+ // Exercise actual consecutive moving frames, not a held final image.
+ const movingTime=await p.evaluate(async ({ratio,resolution,fps,single})=>{
+  const {dimensions}=await import('/atlas/video-export.mjs?v=1');
+  const canvas=document.getElementById('globeCanvas'),opts=dimensions(ratio,resolution,{screenWidth:screen.width,screenHeight:screen.height,devicePixelRatio:window.devicePixelRatio,viewWidth:canvas.clientWidth,viewHeight:canvas.clientHeight});
+  const live=footprintState,{phases}=globeExportPlan({...live,...live.client.initial,exporting:true,width:opts.logicalWidth,height:opts.height*opts.logicalWidth/opts.width},fps);
+  let t=0;for(const phase of phases){if(single?phase.kind==='focus':phase.kind==='fly')return (t+phase.ms*.4)/1000;t+=phase.ms;}
+  throw Error('Fixture lacks a moving phase');
+ },{ratio,resolution,fps,single});
+ const movingFrames=execFileSync('ffmpeg',['-v','error','-threads','2','-ss',String(movingTime),'-i',file,'-frames:v','8','-vf','scale=320:180','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:2*1024*1024});
+ const stride=320*180*3;assert.equal(movingFrames.length,8*stride);
+ let changed=0;for(let i=1;i<8;i++)if(!movingFrames.subarray((i-1)*stride,i*stride).equals(movingFrames.subarray(i*stride,(i+1)*stride)))changed++;
+ assert.ok(changed>=3,'moving phase must contain changing frames');
+ console.log('PTS and consecutive motion PASS',pts.length,changed);
  // Decode real early, middle, and final frames. Verify the map changes and is opaque/nonblank.
  const frames=[];
  for(const q of [.1,.5,.95]){
@@ -99,7 +133,9 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
    {width:390,height:844,ratio:'9:20',resolution:'native',fps:60},
    {width:1280,height:800,ratio:'16:9',resolution:'3840',fps:60},
    {width:320,height:640,ratio:'9:20',resolution:'native',fps:30,native:true},
-   {width:320,height:640,ratio:'9:20',resolution:'native',fps:120,single:true}
+   {width:320,height:640,ratio:'9:20',resolution:'native',fps:120,single:true},
+   {width:1280,height:800,ratio:'16:9',resolution:'3840',fps:60,single:true},
+   {width:320,height:640,ratio:'9:20',resolution:'native',fps:30,single:true,failure:true}
   ];
   for(const [i,v] of variants.entries())if(process.env.ATLAS_VIDEO_CASE==null||Number(process.env.ATLAS_VIDEO_CASE)===i)await run(browser,dir,v);
  }finally{await browser.close();await fs.rm(dir,{recursive:true,force:true});}

@@ -784,15 +784,16 @@ async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame})
   while(!test()){take();if(performance.now()>until)throw Error(message);await new Promise(r=>setTimeout(r,25));}
   take();
  };
- pausePlayback();cancelGlobeFrame();globeExporting=true;
  const stage=document.createElement('div'),canvas=document.createElement('canvas'),out=document.createElement('canvas'),background=document.createElement('canvas');
  stage.append(canvas);canvas.width=out.width=background.width=width;canvas.height=out.height=background.height=height;
  const renderScale=width/logicalWidth,W=logicalWidth,H=height/renderScale,ctx=canvas.getContext('2d'),output=out.getContext('2d',{alpha:false});
+ if(!ctx||!output){canvas.width=canvas.height=out.width=out.height=background.width=background.height=1;throw Error('设备无法分配所选尺寸的画布');}
  ctx.setTransform(renderScale,0,0,renderScale,0,0);
  const s={...live,...live.client.initial,canvas,ctx,width:W,height:H,renderScale,exporting:true,controls:[],earthLayers:null,
   index:0,showAll:false,mode:'sphere',play:true,player:null,preview:null,anim:null,flightPoint:null,
   cameraPhase:null,cameraChapter:null,terrainWaiting:false,markers:[],pastMarkers:[],lighting:null,routeProgress:1};
  let frozen;
+ pausePlayback();cancelGlobeFrame();globeExporting=true;
  try{
   take();
   if(live.earthLayers){
