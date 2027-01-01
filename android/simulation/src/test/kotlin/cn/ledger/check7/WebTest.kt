@@ -28,13 +28,15 @@ class WebTest {
         breakHooks: Boolean = false,
         ref: String = sha,
         legacyOnly: Boolean = false,
+        repository: String = "Ledger",
     ): ByteArray {
         val buf = ByteArrayOutputStream()
         ZipOutputStream(buf).use { out ->
             if (ref == "main") out.setComment(sha)
             for (name in files) {
                 if (name == skip || (legacyOnly && WebAssets.accepts("atlas", name))) continue
-                out.putNextEntry(ZipEntry("Ledger-$ref/$name"))
+                if (repository == "AtlasLedger" && !WebAssets.accepts("atlas", name)) continue
+                out.putNextEntry(ZipEntry("$repository-$ref/$name"))
                 val data = raw(name)
                 out.write(
                     if (breakHooks && name == "finance/app.mjs")
@@ -51,8 +53,27 @@ class WebTest {
     }
 
     @Test
+    fun atlasUsesItsOwnAnonymousTreeAndRawFiles() {
+        val calls = mutableListOf<String>()
+        val name = "annual/globe.js"
+        val bytes = raw(name)
+        val id = WebAssets.blob(bytes)
+        val remote = WebAssets.Remote("example", { url, limit ->
+            calls += url
+            WebAssets.fetchIndex("example", url, limit, { _, _ -> error("token leaked") }, { _, _ -> bytes })
+        }, { mapOf(name to id, "life/index.html" to id) })
+        assertEquals(mapOf(name to id), remote.ids("atlas"))
+        assertArrayEquals(bytes, remote.downloads(false).read(name, id))
+        assertEquals(listOf(
+            "https://api.github.com/repos/He1senbergg/AtlasLedger/git/trees/main?recursive=1",
+            "https://raw.githubusercontent.com/He1senbergg/AtlasLedger/main/$name",
+        ), calls)
+    }
+
+    @Test
     fun rateLimitFallsBackOnceAndChecksEveryOriginalBlob() {
-        val zip = fixture(ref = "main")
+        val zip = fixture(ref = "main", legacyOnly = true)
+        val atlasZip = fixture(ref = "main", repository = "AtlasLedger")
         val calls = mutableListOf<String>()
         val limited =
             WebAssets.Remote(
@@ -60,6 +81,8 @@ class WebTest {
                 { url, _ ->
                     calls += url
                     if (url.startsWith("https://api.github.com/")) throw IOException("status 403")
+                    if (url == "https://codeload.github.com/He1senbergg/AtlasLedger/zip/refs/heads/main")
+                        return@Remote atlasZip
                     assertEquals(
                         "https://codeload.github.com/example/Ledger/zip/refs/heads/main",
                         url,
@@ -79,7 +102,8 @@ class WebTest {
                 WebAssets.sync(key, ids, item, manifest, adapter, limited.downloads(false)),
             )
         }
-        assertEquals(calls.toString(), 2, calls.size)
+        assertEquals(calls.toString(), 4, calls.size)
+        assertTrue("https://api.github.com/repos/He1senbergg/AtlasLedger/git/trees/main?recursive=1" in calls)
         calls.clear()
         val mixed =
             WebAssets.Remote(
@@ -156,7 +180,7 @@ class WebTest {
             val failure = assertThrows(IOException::class.java) { broken.ids(key) }
             assertTrue(WebAssets.reason(failure).contains("限流"))
         }
-        assertEquals(calls.toString(), 2, calls.size)
+        assertEquals(calls.toString(), 4, calls.size)
         assertFalse(WebAssets.reason(IOException("sensitive")).contains("sensitive"))
     }
 
@@ -207,9 +231,8 @@ class WebTest {
                 assertFalse(cache.ready())
                 assertFalse(folder.resolve("download.tmp").exists())
                 val fetch = { url: String, dest: java.io.File, _: (Int) -> Unit ->
-                    assertEquals("https://codeload.github.com/He1senbergg/Ledger/zip/$revision", url)
-                    if (archive == null) dest.writeBytes(fixture(ref = revision))
-                    else FilePath.of(archive).toFile().copyTo(dest, overwrite = true)
+                    assertEquals("https://codeload.github.com/He1senbergg/AtlasLedger/zip/$revision", url)
+                    dest.writeBytes(fixture(ref = revision, repository = "AtlasLedger"))
                     Unit
                 }
                 cache.prepare({}, fetch)

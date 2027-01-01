@@ -1,50 +1,34 @@
 """Gradle Android build, no device access. Requires JDK 17+."""
 from pathlib import Path
 from contextlib import contextmanager
-from io import BytesIO
 import re, os, sys, subprocess, tempfile, zipfile, hashlib, shutil
 if __package__:
+    from .pages import ASSET, fetch_pages, check_head
     from . import apk_check
     from . import signing
 else:
+    from pages import ASSET, fetch_pages, check_head
     import apk_check
     import signing
 
 ROOT=Path(__file__).resolve().parent
-ASSET=re.compile(r'(?:atlas/(?:[a-zA-Z0-9-]+[.](?:m?js|html|css|svg)|(?:countries|districts|places-us)[.]bin|terrain/(?:index|r[0-9]+-[0-9]+)[.]js|BOUNDARIES[.]md)|annual/(?:(?:cloud|credentials|narrative|prompt-state)[.]mjs|(?:real-bridge|land|globe)[.]js|terrain-hires/(?:index|b[0-9]+-[0-9]+-[0-9]+)[.]js|TERRAIN-SOURCES[.]md))|(?:finance|life|time|learn|weekly)/[a-zA-Z0-9-]+[.](?:m?js|html|css|svg|webmanifest)')
 
 @contextmanager
 def page_source():
-    if (ROOT.parent / 'atlas/index.html').is_file():
-        yield ROOT.parent
-        return
-    # The Android feature branch does not carry the newer Pages history.
-    def git(*args, data=None):
-        return subprocess.check_output(['git', '-C', ROOT.parent, *args], input=data)
-    rev = git('rev-parse', '--verify', 'refs/remotes/origin/main^{commit}').decode().strip()
-    names = (ROOT / 'assets.txt').read_text('ascii').splitlines()
-    if not all(ASSET.fullmatch(name) for name in names):
-        raise ValueError('Check android/assets.txt')
-    requests = ''.join(f'{rev}:{name}\n' for name in names).encode()
-    objects = BytesIO(git('cat-file', '--batch', data=requests))
     with tempfile.TemporaryDirectory() as tmp:
-        for name in names:
-            oid, kind, size = objects.readline().split()
-            raw = objects.read(int(size))
-            if (kind != b'blob' or not raw or len(raw) != int(size) or objects.read(1) != b'\n'
-                    or hashlib.sha1(b'blob ' + size + b'\0' + raw).hexdigest() != oid.decode()):
-                raise ValueError('Invalid Git asset: ' + name)
-            path = Path(tmp) / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
-        (Path(tmp) / 'revision').write_text(rev, encoding='ascii')
-        print('[pages] origin/main', rev)
-        yield Path(tmp)
+        pages = Path(tmp)
+        rev = fetch_pages(pages)
+        if os.environ.get('LEDGER_REVISION', rev) != rev:
+            raise ValueError('Web sources changed after planning')
+        (pages / 'revision').write_text(rev, encoding='ascii')
+        yield pages
+        check_head(rev)
 
 
 def bundle(assets):
     with page_source() as pages:
         bundle_pages(assets, pages)
+        return (pages / 'revision').read_text('ascii')
 
 
 def deferred(name):
@@ -62,9 +46,8 @@ def bundle_pages(assets, pages):
     for name in ['assets.txt','web/adapter.js','web/punch.js','web/header.js','web/header.css','web/credentials.js']:
         p=ROOT/name
         (assets/'mobile'/p.name).write_bytes(p.read_text('utf8').encode('utf8'))
-    revision = (subprocess.check_output(['git', '-C', ROOT.parent, 'rev-parse', '--verify', 'HEAD'],
-                                         text=True).strip() if pages == ROOT.parent
-                else (pages / 'revision').read_text('ascii'))
+    # All deferred content is hosted by AtlasLedger, including annual/ terrain.
+    revision = (pages / 'revision').read_text('ascii').split(':')[1]
     maps = [revision]
     fingerprints=[]
     # The APK contains only reviewed UI files. Never copy a checkout or user state wholesale.
@@ -97,6 +80,11 @@ def bundle_pages(assets, pages):
     (assets/'mobile/blobs.txt').write_bytes('\n'.join(fingerprints).encode('ascii'))
 
 def privacy_input(name, data, mapping):
+    # Atlas rejects token prefixes in job labels. Exclude only the literal JS
+    # alternation in that validator, without changing any bytes in the APK.
+    if name == 'assets/atlas/render-job.mjs':
+        return data.replace(rb'|\.\.|github_pat_|gh[pousr]_/i.test(text);',
+                            rb'|\.\.|gh[pousr]_/i.test(text);', 1)
     if name == 'assets/mobile/blobs.txt':
         return re.sub(rb'(?m) [0-9a-f]{40}$', b'', data)
     if name == 'assets/mobile/map.txt':
@@ -161,7 +149,8 @@ def prepare(module, package):
         target = dest / 'kotlin' / file.relative_to(kotlin)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(code, encoding='utf8')
-    bundle(dest / 'assets')
+    revision = bundle(dest / 'assets')
+    (dest / 'revision').write_text(revision, encoding='ascii')
 
 
 def build(module):
@@ -220,6 +209,7 @@ def build(module):
                 for data in (raw,raw.replace(b'\x00',b'')):
                     if re.search(rb'(?i)github_pat_|gh[pousr]_[a-z0-9]{20,}|[a-z0-9-]+\.github\.io|[a-z]:\\[\w-]{2,}\\|(?<!\d)1[3-9]\d{9}(?!\d)|[\w.-]+@(?:gmail|qq|163|outlook)\.com|-----BEGIN .*PRIVATE KEY',data):
                         raise ValueError('Check personal data in '+name)
+        check_head((generated(module) / 'revision').read_text('ascii'))
         shutil.copyfile(apk,out/apk.name)
         print('[build]',apk.name,hashlib.sha256(apk.read_bytes()).hexdigest())
 if __name__=='__main__':

@@ -2,6 +2,9 @@
 set -euo pipefail
 tag="v$VERSION"
 check_target() {
+  # Only this workflow's manifest-only commit may advance Ledger after verification.
+  test "${REVISION%%:*}" = "$GITHUB_SHA"
+  env -u GH_TOKEN python android/weekly.py head "$1:${REVISION#*:}"
   test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')" = false
   test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$BASE"
   test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$1"

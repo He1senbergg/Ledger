@@ -25,9 +25,20 @@ private constructor(
         fun parse(data: ByteArray): Map<String, String>
     }
 
-    /** One GitHub snapshot per tap. Only the requested site can be installed. */
-    class Remote(user: String, private val http: Http, private val tree: Tree, private val allowArchive: Boolean = true) {
-        private val repo = "$user/Ledger"
+    /** One lazy index and archive per repository. Never send a ledger token to Atlas. */
+    class Remote(user: String, http: Http, tree: Tree, allowArchive: Boolean = true) {
+        private val ledger = Source("$user/Ledger", http, tree, allowArchive)
+        private val atlas = Source("He1senbergg/AtlasLedger", http, tree, allowArchive)
+
+        fun ids(key: String) = (if (key == "atlas") atlas else ledger).ids(key)
+
+        fun downloads(bulk: Boolean) = Download { name, id ->
+            val source = if (accepts("atlas", name)) atlas else ledger
+            source.download(name, id, bulk)
+        }
+    }
+
+    private class Source(private val repo: String, private val http: Http, private val tree: Tree, private val allowArchive: Boolean) {
         private var index: Map<String, String>? = null
         private var backup: Map<String, ByteArray>? = null
         private var archiveError: IOException? = null
@@ -44,7 +55,7 @@ private constructor(
                             "https://codeload.github.com/" + repo + "/zip/refs/heads/main",
                             ARCHIVE_LIMIT,
                         )
-                    backup = unzip(data, "main")
+                    backup = unzip(data, "main", repo.substringAfterLast('/'))
                 } catch (e: IOException) {
                     archiveError = e
                     throw e
@@ -88,9 +99,7 @@ private constructor(
             return checkNotNull(index).filterKeys { accepts(key, it) }
         }
 
-        fun downloads(bulk: Boolean) = Download { name, id -> download(name, id, bulk) }
-
-        private fun download(name: String, id: String, bulk: Boolean): ByteArray {
+        fun download(name: String, id: String, bulk: Boolean): ByteArray {
             // First update after installation lacks raw cache files. Avoid dozens of GETs.
             if (bulk && allowArchive && backup == null && archiveError == null) {
                 try {
@@ -397,7 +406,7 @@ private constructor(
         private fun ByteArray.shortLE(offset: Int): Int =
             (this[offset].toInt() and 255) or ((this[offset + 1].toInt() and 255) shl 8)
 
-        private fun unzip(archive: ByteArray, ref: String): Map<String, ByteArray> {
+        private fun unzip(archive: ByteArray, ref: String, repository: String = "Ledger"): Map<String, ByteArray> {
             if (archive.size < 22 || archive.size > ARCHIVE_LIMIT) throw IOException("archive")
             // GitHub archives have a central directory and an optional commit comment.
             var end = archive.size - 22
@@ -416,7 +425,7 @@ private constructor(
                     String(archive, end + 22, archive.size - end - 22, StandardCharsets.US_ASCII)
                 if (!commit.matches(revisionId)) throw IOException("invalid snapshot")
             }
-            val prefix = "Ledger-$ref/"
+            val prefix = "$repository-$ref/"
             val result = HashMap<String, ByteArray>()
             var count = 0
             var total = 0

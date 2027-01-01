@@ -9,10 +9,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import build
 import signing
 import weekly
+import pages
 from weekly import bump, changes, fingerprints, check_components
 
 
 class SigningTest(unittest.TestCase):
+    def test_atlas_validator_excludes_only_its_literal_prefix(self):
+        pattern = rb'|\.\.|github_pat_|gh[pousr]_/i.test(text);'
+        fixture = b'github_pat_example'
+        data = pattern + b'\n' + fixture
+        filtered = build.privacy_input('assets/atlas/render-job.mjs', data, None)
+        self.assertEqual(filtered.count(b'github_pat_'), 1)
+        self.assertTrue(filtered.endswith(fixture))
+        self.assertEqual(build.privacy_input('assets/other', data, None), data)
+
     def test_only_the_current_compiler_marker_is_excluded_from_privacy_scan(self):
         digest = b'a' * 64
         marker = b'~~R8{"pg-map-id":"' + digest + b'"}'
@@ -120,11 +130,69 @@ class WeeklyTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_components(bad, 30)
 
+    @mock.patch.dict(os.environ, GIT_CONFIG_COUNT="0")
+    def test_split_sources_pin_both_heads_and_reject_manifest_drift(self):
+        import subprocess
+        core = [k + '/index.html' for k in ('finance', 'life', 'time', 'learn', 'weekly')]
+        globe = ['atlas/index.html', 'annual/globe.js']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ledger, atlas = root / 'ledger', root / 'atlas'
+            manifest = root / 'assets.txt'
+            manifest.write_text('\n'.join(core + globe), 'ascii')
+
+            def commit(repo):
+                subprocess.run(['git', '-C', repo, 'add', '.'], check=True)
+                subprocess.run(['git', '-C', repo, '-c', 'user.name=Fixture', '-c',
+                                'user.email=test@example.invalid', 'commit', '-qm', 'sample'], check=True)
+
+            for repo in (ledger, atlas):
+                subprocess.run(['git', 'init', '-q', '-b', 'main', repo], check=True)
+                # Same names in both repositories must never cross the source boundary.
+                for path in core + globe:
+                    (repo/path).parent.mkdir(exist_ok=True)
+                    (repo/path).write_bytes(repo.name.encode())
+                (repo/'assets.txt').write_text('\n'.join(globe), 'ascii')
+                commit(repo)
+
+            with mock.patch.multiple(pages, PUBLIC=ledger.as_posix(), ATLAS=atlas.as_posix(), MANIFEST=manifest):
+                dest = root / 'out'
+                rev = pages.fetch_pages(dest)
+                pages.check_head(rev)
+                for name in core + globe:
+                    self.assertEqual((dest/name).read_bytes(), b'ledger' if name in core else b'atlas')
+                (atlas/'annual/globe.js').write_bytes(b'changed')
+                commit(atlas)
+                with self.assertRaises(ValueError):
+                    pages.check_head(rev)
+                updated = pages.fetch_pages(root/'new')
+                self.assertEqual(updated.split(':')[0], rev.split(':')[0])
+                self.assertNotEqual(updated.split(':')[1], rev.split(':')[1])
+                (ledger/core[0]).write_bytes(b'changed')
+                commit(ledger)
+                with self.assertRaises(ValueError):
+                    pages.check_head(updated)
+                (atlas/'assets.txt').write_text('atlas/index.html', 'ascii')
+                commit(atlas)
+                with self.assertRaises(ValueError):
+                    pages.fetch_pages(root/'invalid')
+
     def test_noop_and_changed(self):
+        atlas = {'atlas/index.html': 'old', 'annual/globe.js': 'same'}
+        self.assertEqual(changes(atlas, {**atlas, 'annual/globe.js': 'new'}), ['annual/globe.js'])
         old = {'finance/index.html': 'old', 'life/app.js': 'same'}
         self.assertEqual(changes(old, old.copy()), [])
         new = {**old, 'finance/index.html': 'new'}
         self.assertEqual(changes(old, new), ['finance/index.html'])
+
+    def test_reviewed_windows_module_only_from_121(self):
+        old = {'atlas/index.html': 'old', 'life/app.js': 'same'}
+        new = {**old, 'atlas/render-job.mjs': 'approved'}
+        self.assertEqual(changes(old, new, 'v1.2.1'), ['atlas/render-job.mjs'])
+        for tag, files in [('v1.2.2', new), ('v1.2.1', {**new, 'atlas/extra.js': 'unknown'}),
+                           ('v1.2.1', {'atlas/render-job.mjs': 'approved'})]:
+            with self.assertRaises(ValueError):
+                changes(old, files, tag)
 
     def test_manifest_review(self):
         for old, new in [({}, {'new': 'x'}), ({'removed': 'x'}, {}), ({'a': 'x'}, {'b': 'x'})]:

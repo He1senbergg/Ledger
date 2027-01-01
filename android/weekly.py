@@ -1,4 +1,4 @@
-"""Publish updates to the five bundled sites in the public Android app."""
+"""Publish updates to the five bundled sites and AtlasLedger in the public Android app."""
 import base64
 import hashlib
 import os
@@ -10,28 +10,12 @@ import tempfile
 import zipfile
 
 from signing import identity, sign_apk, check_components, package_info as public_package
-from build import ROOT, ASSET, bundle
+from build import ROOT, bundle
+from pages import check_head
 
 MANIFEST = ROOT / 'working/AndroidManifest.xml'
 VERSION = r'(\d+\.\d+\.)(\d+)'
 SITES = ('finance', 'life', 'time', 'learn', 'weekly', 'atlas')
-
-
-def snapshot():
-    """Compare the reviewed list to Git objects at the checked-out main revision."""
-    tree = subprocess.check_output(['git', 'ls-tree', '-r', 'HEAD', '--', *SITES, 'annual'], encoding='utf8')
-    blobs = {}
-    for entry in tree.splitlines():
-        meta, name = entry.split('\t', 1)
-        if ASSET.fullmatch(name) and not name.endswith('/sw.js'):
-            mode, kind, oid = meta.split()
-            if mode not in ('100644', '100755') or kind != 'blob':
-                raise ValueError('Unexpected Git entry: ' + name)
-            blobs[name] = oid
-    expected = (ROOT / 'assets.txt').read_text('ascii').splitlines()
-    if sorted(expected) != sorted(blobs) or not all(f'{key}/index.html' in blobs for key in SITES):
-        raise ValueError('Review android/assets.txt against main: ' + ', '.join(sorted(set(expected) ^ blobs.keys())))
-    return blobs
 
 
 def fingerprints(data):
@@ -44,7 +28,11 @@ def fingerprints(data):
     return result
 
 
-def changes(old, new):
+def changes(old, new, tag=None):
+    # The signed v1.2.1 predates the reviewed Windows export module.
+    # No other baseline or additions/deletions can take this one-time path.
+    if tag == 'v1.2.1' and 'atlas/render-job.mjs' not in old and new.keys() == old.keys() | {'atlas/render-job.mjs'}:
+        old = {**old, 'atlas/render-job.mjs': None}
     if old.keys() != new.keys():
         raise ValueError('File list changed. Review the manifest and release manually.')
     return sorted(name for name in new if old[name] != new[name])
@@ -72,16 +60,26 @@ def plan(apk, tag):
         raise ValueError('Release tag does not match APK')
     with zipfile.ZipFile(apk) as z:
         old = fingerprints(z.read('assets/mobile/blobs.txt'))
-    blobs = snapshot()
-    changed = changes(old, blobs)
+    with tempfile.TemporaryDirectory() as tmp:
+        assets = Path(tmp)
+        rev = bundle(assets)
+        blobs = fingerprints((assets / 'mobile/blobs.txt').read_bytes())
+    if os.environ.get('GITHUB_SHA', rev.split(':')[0]) != rev.split(':')[0]:
+        raise ValueError('Workflow checkout is not the selected Ledger main')
+    changed = changes(old, blobs, tag)
+    with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf8') as out:
+        print(f'revision={rev}', file=out)
     print(f'{tag}: {len(changed)} changed files out of {len(blobs)}', *changed, sep='\n')
     if not changed:
         return
     version, xml = bump(MANIFEST.read_text('utf8'), previous, code)
     MANIFEST.write_text(xml, encoding='utf8')
+    ledger, atlas = rev.split(':')
     notes = (f'下载 **Ledger-{version}.apk** 安装，支持 Android 10 及以上。沿用公开版签名，可直接覆盖升级。\n\n'
+             + f'[Ledger](https://github.com/He1senbergg/Ledger/commit/{ledger}) · '
+             + f'[AtlasLedger](https://github.com/He1senbergg/AtlasLedger/commit/{atlas})\n\n'
              + '### 内置网页更新\n\n' + '\n'.join('- ' + n for n in changed)
-             + f'\n\n五个账本共 {len(blobs)} 个资源已核验。versionCode {code+1}，上版 {tag}。\n\n'
+             + f'\n\n五个账本及足迹共 {len(blobs)} 个资源已核验。versionCode {code+1}，上版 {tag}。\n\n'
              + '本项目采用 MITNC-1.1 许可证，第三方资源遵循各自的许可。\n')
     Path(os.environ['RUNNER_TEMP'], 'notes.md').write_text(notes, encoding='utf8')
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf8') as out:
@@ -101,13 +99,14 @@ def sign(source, dest):
         sign_apk(source, dest, store, password)
 
 
-def verify(apk, version, code):
+def verify(apk, version, code, rev):
     if identity(apk) != (version, int(code)):
         raise ValueError('Unexpected version')
-    blobs = snapshot()
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(apk) as z:
         root = Path(tmp)
-        bundle(root)
+        if bundle(root) != rev:
+            raise ValueError('Web sources changed before verification')
+        blobs = fingerprints((root / 'mobile/blobs.txt').read_bytes())
         expected = {'assets/' + p.relative_to(root).as_posix(): p for p in root.rglob('*') if p.is_file()}
         actual = [n for n in z.namelist() if n.startswith('assets/') and not n.endswith('/')]
         if (z.testzip() or sorted(actual) != sorted(expected)
@@ -116,10 +115,11 @@ def verify(apk, version, code):
             raise ValueError('Bundled files do not match main')
         for site in SITES:
             print(site, sum(name.startswith(site + '/') for name in blobs), 'verified')
+    check_head(rev)
     digest = hashlib.sha256(Path(apk).read_bytes()).hexdigest()
     Path(str(apk) + '.sha256').write_bytes(f'{digest}  {Path(apk).name}\n'.encode('ascii'))
     print(version, code, digest)
 
 
 if __name__ == '__main__':
-    {'plan': plan, 'inspect': public_package, 'sign': sign, 'verify': verify}[sys.argv[1]](*sys.argv[2:])
+    {'plan': plan, 'inspect': public_package, 'sign': sign, 'verify': verify, 'head': check_head}[sys.argv[1]](*sys.argv[2:])

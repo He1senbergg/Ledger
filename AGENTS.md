@@ -27,6 +27,8 @@
 
 ## Android Release 发布前的网页核对
 
+- 足迹网页与地图另从公开仓 `He1senbergg/AtlasLedger` 的 main 获取，包括清单中的 atlas/ 及 annual/。只使用新仓的 assets.txt 与本版 android/assets.txt 共同核准的资源。构建、回归、签名复核和发布须分别锁定两个来源的版本，任一来源变化则停止并重跑。公开版的 mobile/map.txt 必须指向 AtlasLedger 的提交，核对按需资源摘要。交付时一并说明 AtlasLedger 提交和核验结果。
+
 - **每次发布或替换 APK 前，必须确认最终安装包内的五个账本均与公开仓 `He1senbergg/Ledger` 远端 `main` 的最新网页一致。** 即使只改了原生代码也要检查。新装后应直接使用发布时的最新网页，无需用户手动刷新。
 - 构建前读取远端 `main` 的最新提交 SHA，以同一提交核对 `finance/`、`life/`、`time/`、`learn/`、`weekly/` 的入口和运行依赖。检查新增、修改、删除及重命名的文件，同步打包快照和 `android/assets.txt`，保留各版本的原生适配与隐私处理。
 - 发布前重新确认远端 `main`，直接解包待发布的签名 APK。逐账本核对 `assets/mobile/assets.txt`、`assets/mobile/blobs.txt` 与远端文件清单及 Git blob ID，并按 `android/build.py` 的转换规则核验 `assets/` 下的实际网页内容。不得只看本地源码、旧清单或手机缓存。

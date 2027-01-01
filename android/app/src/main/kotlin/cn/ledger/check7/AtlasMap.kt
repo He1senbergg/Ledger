@@ -54,12 +54,12 @@ class AtlasMap(private val dir: File, manifest: String) {
             val pending = File(dir, "entry.tmp")
             try {
                 progress(0)
-                fetch("https://codeload.github.com/He1senbergg/Ledger/zip/$revision", archive, progress)
+                fetch("https://codeload.github.com/He1senbergg/AtlasLedger/zip/$revision", archive, progress)
                 progress(-1)
                 ZipFile(archive).use { zip ->
                     for (name in missing) {
                         progress(-1)
-                        val entry = zip.getEntry("Ledger-$revision/$name") ?: throw IOException("missing map")
+                        val entry = zip.getEntry("AtlasLedger-$revision/$name") ?: throw IOException("missing map")
                         val data = zip.getInputStream(entry).use { WebAssets.read(it, WebAssets.fileLimit(name)) }
                         if (!valid(name, data)) throw IOException("map integrity")
                         pending.writeBytes(data)
