@@ -216,4 +216,4 @@ main.preview .globe-stage{bottom:min(42dvh,300px)}
 
 #videoProgress{width:100%;accent-color:var(--amber)}
 #videoExport #videoStatus{min-height:3em}
-#videoSaveMode input{display:inline-block;width:auto;margin:0;vertical-align:middle;accent-color:var(--amber)}
+#videoOptions input[type=checkbox]{display:inline-block;width:auto;margin:0;vertical-align:middle;accent-color:var(--amber)}

@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const dialog=$('videoExport'),form=$('videoOptions'),start=$('videoStart'),cancel=$('videoCancel');
 const status=$('videoStatus'),progress=$('videoProgress');
 const appHost=/\.appassets\.androidplatform\.net$/.test(location.hostname);
-let port,sequence=0,controller,rendering=false;
+let port,sequence=0,controller;
 const pending=new Map();
 window.addEventListener('message',e=>{
  if(!appHost||e.data!=='ledger-atlas-video' || !e.ports[0] || port)return;
@@ -52,7 +52,7 @@ function download(blob,name){
 export function attachVideoExport(){
  $('exportVideo').onclick=()=>{
   if(!footprintState?.f.stops.length||controller)return;
-  pausePlayback();preview();status.textContent='按当前年份、行程和点亮状态导出；只保留地图画面。导出时请保持前台。';
+  pausePlayback();preview();status.textContent='按当前年份、行程和点亮状态导出，仅保留地图画面。切屏后可能减速或暂停，请勿关闭或刷新页面。';
   progress.hidden=true;dialog.showModal();
  };
 }
@@ -62,7 +62,6 @@ function setBusy(busy){
 }
 cancel.onclick=()=>controller?controller.abort():dialog.close();
 dialog.addEventListener('cancel',e=>{if(controller){e.preventDefault();controller.abort();}});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&rendering)controller?.abort();});
 async function codec(options){
  if(!globalThis.VideoEncoder||!globalThis.VideoFrame)throw Error('当前浏览器不支持逐帧视频编码，请使用新版 Chrome 或支持 WebCodecs 的浏览器。');
  const {width,height,fps}=options;
@@ -126,6 +125,25 @@ async function encodeVideo(opts,signal,name,fileHandle,tracker){
  const queue=[],parts=[];
  const native=!!port;
  if(appHost&&!native)throw Error('此版本 App 尚未提供视频保存接口，请更新 App 或使用手机浏览器。');
+ // Wait for capacity, not for the entire codec pipeline to empty.
+ let wake;
+ async function waitForCapacity(){
+  if(!('ondequeue' in encoder))return encoder.flush();
+  while(encoder.encodeQueueSize>=6&&!error){
+   signal.throwIfAborted();
+   await new Promise(resolve=>{
+    wake=()=>{
+     signal.removeEventListener('abort',wake);
+     encoder.removeEventListener('dequeue',wake);
+     wake=null;
+     resolve();
+    };
+    signal.addEventListener('abort',wake);
+    encoder.addEventListener('dequeue',wake);
+   });
+   signal.throwIfAborted();
+  }
+ }
  async function drain(){
   while(queue.length){
    signal.throwIfAborted();
@@ -148,17 +166,50 @@ async function encodeVideo(opts,signal,name,fileHandle,tracker){
    offset+=data.length;queue.push(data.slice());
   }});
   const muxer=new Muxer({target,video:{codec:'avc',width:opts.width,height:opts.height,frameRate:opts.fps},fastStart:'fragmented',minFragmentDuration:1});
-  encoder=new VideoEncoder({output:(chunk,meta)=>{
-   try{muxer.addVideoChunk(chunk,meta);}catch(e){error=e;}
-  },error:e=>{error=e;}});
-  encoder.configure(config);
+  let emitted=false;
+  function configure(settings){
+   encoder=new VideoEncoder({output:(chunk,meta)=>{
+    emitted=true;
+    try{muxer.addVideoChunk(chunk,meta);}catch(e){error=e;}
+    if(error)wake?.();
+   },error:e=>{error=e;wake?.();}});
+   encoder.configure(settings);
+  }
+  // Keep the selected AVC profile, level, bitrate and quality mode on both paths.
+  const preferred={...config,hardwareAcceleration:'prefer-hardware'};
+  let preferHardware=false;
+  if(opts.hardware){
+   try{preferHardware=(await VideoEncoder.isConfigSupported(preferred)).supported;}catch{}
+   signal.throwIfAborted();
+   if(!preferHardware)$('videoEstimate').textContent+=' · 硬编不可用，已改为自动选择';
+  }
   // Probe the selected codec with the actual first frame, then keep the queue bounded.
   await exportGlobeFrames({...opts,signal,onFrame:async(canvas,i,total)=>{
    signal.throwIfAborted();if(error)throw error;
    const timestamp=Math.round(i*1e6/opts.fps),duration=Math.round((i+1)*1e6/opts.fps)-timestamp;
    const frame=new VideoFrame(canvas,{timestamp,duration});
-   try{encoder.encode(frame,{keyFrame:i%opts.fps===0});}finally{frame.close();}
-   if(i===0||encoder.encodeQueueSize>=6||i%12===0){await encoder.flush();if(error)throw error;await drain();}
+   try{
+    if(i===0){
+     // A successful capability query does not guarantee codec allocation.
+     // Only retry before any output reaches the muxer.
+     try{
+      configure(preferHardware?preferred:config);
+      encoder.encode(frame,{keyFrame:true});await encoder.flush();
+      if(error)throw error;
+     }catch(e){
+      signal.throwIfAborted();
+      if(!preferHardware||emitted)throw e;
+      if(encoder&&encoder.state!=='closed')encoder.close();
+      error=null;
+      $('videoEstimate').textContent+=' · 硬编启动失败，已改为自动选择';
+      configure(config);
+      encoder.encode(frame,{keyFrame:true});await encoder.flush();
+     }
+    }else encoder.encode(frame,{keyFrame:i%opts.fps===0});
+   }finally{frame.close();}
+   if(encoder.encodeQueueSize>=6)await waitForCapacity();
+   if(error)throw error;
+   if(queue.length)await drain();
    progress.max=total;progress.value=i+1;
    tracker.frame(i+1,total);
   }});
@@ -182,17 +233,17 @@ form.addEventListener('submit',async e=>{
  status.textContent='正在准备地图及编码器…';
  let tracker;
  try{
-  const opts=options();
+  const opts={...options(),hardware:form.hardware.checked};
   const name='AtlasLedger-'+new Date().toISOString().replace(/[:.]/g,'-')+'.mp4';
   const fileHandle=!appHost&&form.saveFile.checked&&typeof window.showSaveFilePicker==='function'?
    await window.showSaveFilePicker({suggestedName:name,types:[{description:'MP4 视频',accept:{'video/mp4':['.mp4']}}]}):null;
   controller.signal.throwIfAborted();
-  rendering=true;tracker=trackExport();
+  tracker=trackExport();
   const result=await encodeVideo(opts,controller.signal,name,fileHandle,tracker);
   status.textContent=(result.native?'已保存到手机相册':result.localFile?'已保存到指定文件':'已生成视频，交由浏览器下载')+' · '+(result.bytes/1048576).toFixed(1)+' MiB';
  }catch(e){status.textContent=controller.signal.aborted||e.name==='AbortError'?'已取消导出。':'导出未完成：'+e.message;}
  finally{
   if(tracker)status.append('\n'+tracker.stop());
-  rendering=false;controller=null;setBusy(false);progress.hidden=true;preview();
+  controller=null;setBusy(false);progress.hidden=true;preview();
  }
 });

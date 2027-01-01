@@ -104,10 +104,45 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
   assert.deepEqual(errors,[]);
   console.log('Rotation and codec, allocation and terrain index failures PASS');await ctx.close();return;
  }
+ // Simulate a driver accepting the configuration but rejecting allocation.
+ // The real software encoder must still export from frame zero.
+ if(native){
+  await p.locator('[name=hardware]').check();
+  await p.evaluate(()=>{
+   const supported=VideoEncoder.isConfigSupported.bind(VideoEncoder),configure=VideoEncoder.prototype.configure;
+   VideoEncoder.isConfigSupported=opts=>opts.hardwareAcceleration==='prefer-hardware'?Promise.resolve({supported:true}):supported(opts);
+   VideoEncoder.prototype.configure=function(opts){
+    if(opts.hardwareAcceleration==='prefer-hardware'){
+     const {hardwareAcceleration,...base}=opts;
+     window.expectedConfig=JSON.stringify(base);
+     throw Error('test allocation failure');
+    }
+    window.sameConfig=JSON.stringify(opts)===window.expectedConfig;
+    return configure.call(this,opts);
+   };
+  });
+ }
+ // Headless shells may keep all tabs visible. Exercise the exact hidden/visible
+ // events during a real encode, and verify that the pipeline stays bounded.
+ await p.evaluate(()=>{
+  const {encode,flush}=VideoEncoder.prototype;
+  const stats=window.exportStats={frames:0,flushes:0,peak:0,hiddenFrames:0};
+  VideoEncoder.prototype.encode=function(...args){
+   encode.apply(this,args);
+   stats.peak=Math.max(stats.peak,this.encodeQueueSize);
+   if(++stats.frames===2||stats.frames===14){
+    if(stats.frames===2)Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    else delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+   }
+   if(document.hidden)stats.hiddenFrames++;
+  };
+  VideoEncoder.prototype.flush=function(){stats.flushes++;return flush.call(this);};
+ });
  const result=native?nativeResult:p.waitForEvent('download',{timeout:900000}).then(async d=>{await d.saveAs(file);return 'download';});
  await p.locator('#videoStart').click();
  const timer=setInterval(async()=>{try{console.log('progress',width, height,await p.locator('#videoStatus').innerText());}catch{}},15000);
- const issue=p.locator('#videoStatus').filter({hasText:/导出未完成/}).waitFor({timeout:900000}).then(async()=>{throw Error(await p.locator('#videoStatus').innerText());});
+ const issue=p.locator('#videoStatus').filter({hasText:/导出未完成|已取消导出/}).waitFor({timeout:900000}).then(async()=>{throw Error(await p.locator('#videoStatus').innerText());});
  try{await Promise.race([result,issue]);}finally{clearInterval(timer);}
  await p.waitForFunction(()=>!document.querySelector('#videoStart').disabled);
  assert.match(await p.locator('#videoStatus').innerText(),/已耗时 \d+:\d+/);
@@ -118,6 +153,12 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  const [n,d]=info.avg_frame_rate.split('/').map(Number);assert.ok(Math.abs(n/d-fps)<.05,JSON.stringify(info));
  assert.ok(Number(info.duration)>3);
  assert.equal(Number(info.nb_read_frames),Number(await p.locator('#videoProgress').getAttribute('max')));
+ const stats=await p.evaluate(()=>window.exportStats);
+ if(native)assert.equal(await p.evaluate(()=>window.sameConfig),true);
+ assert.equal(stats.frames,Number(info.nb_read_frames));
+ assert.ok(stats.hiddenFrames>=12);
+ assert.ok(stats.peak<=6);
+ assert.equal(stats.flushes,2);
  assert.ok(Math.abs(Number(info.duration)-Number(info.nb_read_frames)/fps)<.05);
  const pts=audit.frames.map(frame=>Number(frame.best_effort_timestamp_time));
  assert.equal(pts.length,Number(info.nb_read_frames));

@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>AtlasLedger · 足迹</title>
 <link rel="icon" href="atlas.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -79,6 +79,7 @@
    <label>分辨率<select name="resolution"><option value="native">屏幕原生</option><option value="1920">1080p 级</option><option value="2560">2K 级</option><option value="3840" selected>4K 级</option></select></label>
    <label>帧率<select name="fps"><option value="30">30 fps</option><option value="60" selected>60 fps</option><option value="120">120 fps（需设备支持）</option></select></label>
   </div>
+  <label><input type="checkbox" name="hardware"> 优先硬件编码（不可用时自动选择）</label>
   <label id="videoSaveMode" hidden><input type="checkbox" name="saveFile"> 直接写入指定文件（长视频更省内存）</label>
   <small id="videoEstimate"></small>
   <progress id="videoProgress" max="1" value="0" hidden></progress>
@@ -128,7 +129,7 @@
 <script src="../annual/land.js?v=borders-3"></script>
 <script src="../annual/terrain-hires/index.js?v=bmng200407-v1"></script>
 <script src="terrain/index.js?v=2"></script>
-<script src="../annual/globe.js?v=atlas-video-2"></script>
-<script type="module" src="app.mjs?v=16"></script>
+<script src="../annual/globe.js?v=atlas-video-3"></script>
+<script type="module" src="app.mjs?v=17"></script>
 </body>
 </html>

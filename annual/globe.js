@@ -793,7 +793,16 @@ async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame})
  const s={...live,...live.client.initial,canvas,ctx,width:W,height:H,renderScale,exporting:true,controls:[],earthLayers:null,
   index:0,showAll:false,mode:'sphere',play:true,player:null,preview:null,anim:null,flightPoint:null,
   cameraPhase:null,cameraChapter:null,terrainWaiting:false,markers:[],pastMarkers:[],lighting:null,routeProgress:1};
- let frozen;
+ let frozen,yieldChannel;
+ // Yield to input without relying on timers throttled in hidden tabs.
+ function yieldToBrowser(){
+  if(globalThis.scheduler?.yield)return globalThis.scheduler.yield();
+  yieldChannel??=new MessageChannel();
+  return new Promise(resolve=>{
+   yieldChannel.port1.onmessage=resolve;
+   yieldChannel.port2.postMessage(null);
+  });
+ }
  pausePlayback();cancelGlobeFrame();globeExporting=true;
  try{
   take();
@@ -850,9 +859,10 @@ async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame})
    }
    await onFrame(out,i,total);take();
    // Let cancel, progress and input events run even when the encoder is fast.
-   if(i%4===0)await new Promise(r=>setTimeout(r,0));
+   if(i%4===0)await yieldToBrowser();
   }
  }finally{
+  yieldChannel?.port1.close();yieldChannel?.port2.close();
   removeEarthLayers(s);canvas.width=canvas.height=out.width=out.height=background.width=background.height=1;
   if(frozen){frozen.remove();frozen.width=frozen.height=1;}
   pinnedTerrain.clear();if(earthSurface){earthSurface.last=null;earthSurface.atlasKey=null;}
