@@ -31,7 +31,10 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
   await p.addInitScript(()=>{
    addEventListener('DOMContentLoaded',()=>{
     const pair=new MessageChannel();
-    pair.port1.onmessage=async({data})=>{const request=JSON.parse(data);try{await window.testVideoSave(request);pair.port1.postMessage(JSON.stringify({id:request.id,ok:true}));}catch(e){pair.port1.postMessage(JSON.stringify({id:request.id,error:e.message}));}};
+    let dropBegin=true;
+    pair.port1.onmessage=async({data})=>{const request=JSON.parse(data);try{await window.testVideoSave(request);
+     if(dropBegin&&request.action==='begin'){dropBegin=false;return;}
+     pair.port1.postMessage(JSON.stringify({id:request.id,ok:true}));}catch(e){pair.port1.postMessage(JSON.stringify({id:request.id,error:e.message}));}};
     window.postMessage('ledger-atlas-video',location.origin,[pair.port2]);
    });
   });
@@ -44,7 +47,9 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
   return r.fulfill({contentType:types[path.extname(file)],body:await fs.readFile(file)});
  });
  await p.goto('https://'+host+'/atlas/');
- await p.evaluate(visits=>localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits})),single?[visits[0],visits[2]]:visits);
+ // The fractional duration of this leg rounds down when subtracting its start time.
+ const route=native?[visits[0],{...visits[1],lon:120.18},visits[2]]:visits;
+ await p.evaluate(visits=>localStorage.setItem('atlasledger.visits.v1',JSON.stringify({schema:1,visits})),single?[visits[0],visits[2]]:route);
  await p.reload();
  await p.waitForFunction(()=>footprintState?.lighting?.ready&&footprintState.showAll);
  await p.selectOption('#yearFilter','2026');
@@ -56,7 +61,18 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  await p.selectOption('[name=fps]',String(fps));
  const size=await p.locator('#videoEstimate').innerText();
  const [w,h]=size.match(/(\d+) × (\d+)/).slice(1).map(Number);
+ if(native){
+  await p.locator('#videoStart').click();
+  await p.locator('#videoStatus').filter({hasText:'手机保存响应超时'}).waitFor({timeout:40000});
+  await assert.rejects(fs.access(file+'.pending'),{code:'ENOENT'});
+ }
  if(failure){
+  await p.selectOption('[name=ratio]','native');
+  await p.setViewportSize({width:height,height:width});
+  await p.locator('#videoEstimate').filter({hasText:height+' × '+width}).waitFor();
+  await p.setViewportSize({width,height});
+  await p.locator('#videoEstimate').filter({hasText:width+' × '+height}).waitFor();
+  await p.selectOption('[name=ratio]',ratio);
   let downloads=0;p.on('download',()=>downloads++);
   await p.evaluate(()=>{window.realSupport=VideoEncoder.isConfigSupported;VideoEncoder.isConfigSupported=async()=>({supported:false});});
   await p.locator('#videoStart').click();
@@ -71,7 +87,20 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
   await p.evaluate(()=>{HTMLCanvasElement.prototype.getContext=window.realContext;delete window.realContext;});
   assert.equal(downloads,0);assert.equal(await p.evaluate(()=>globeExporting),false);
   await p.locator('#videoCancel').click();await p.locator('#globePlay').click();await p.waitForFunction(()=>footprintState.play);await p.locator('#globePlay').click();
-  assert.deepEqual(errors,[]);console.log('Codec and allocation failure restore playback PASS');await ctx.close();return;
+  assert.deepEqual(errors,[]);
+  for(const index of ['/atlas/terrain/index.js','/annual/terrain-hires/index.js']){
+   await p.route('**'+index+'?*',r=>r.abort());
+   await p.reload();
+   await p.locator('#exportVideo:enabled').click();
+   await p.selectOption('[name=resolution]','native');
+   await p.selectOption('[name=fps]','30');
+   await p.locator('#videoStart').click();
+   await p.locator('#videoStatus').filter({hasText:'高清地形索引加载失败'}).waitFor();
+   await p.unroute('**'+index+'?*');
+   assert.equal(downloads,0);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('Rotation and codec, allocation and terrain index failures PASS');await ctx.close();return;
  }
  const result=native?nativeResult:p.waitForEvent('download',{timeout:900000}).then(async d=>{await d.saveAs(file);return 'download';});
  await p.locator('#videoStart').click();
@@ -91,7 +120,8 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  assert.ok(pts.every((time,i)=>Math.abs(time-pts[0]-i/fps)<.002),'presentation timestamps must follow the requested cadence');
  // Exercise actual consecutive moving frames, not a held final image.
  const movingTime=await p.evaluate(async ({ratio,resolution,fps,single})=>{
-  const {dimensions}=await import('/atlas/video-export.mjs?v=1');
+  const moduleURL=performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname==='/atlas/video-export.mjs').name;
+  const {dimensions}=await import(moduleURL);
   const canvas=document.getElementById('globeCanvas'),opts=dimensions(ratio,resolution,{screenWidth:screen.width,screenHeight:screen.height,devicePixelRatio:window.devicePixelRatio,viewWidth:canvas.clientWidth,viewHeight:canvas.clientHeight});
   const live=footprintState,{phases}=globeExportPlan({...live,...live.client.initial,exporting:true,width:opts.logicalWidth,height:opts.height*opts.logicalWidth/opts.width},fps);
   let t=0;for(const phase of phases){if(single?phase.kind==='focus':phase.kind==='fly')return (t+phase.ms*.4)/1000;t+=phase.ms;}
