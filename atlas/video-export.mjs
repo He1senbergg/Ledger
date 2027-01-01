@@ -80,7 +80,46 @@ function bytes64(bytes){
  let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
  return btoa(text);
 }
-async function encodeVideo(opts,signal,name,fileHandle){
+function durationLabel(seconds){
+ const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;
+ return (hours?[hours,minutes,seconds%60]:[minutes,seconds%60]).map(n=>String(n).padStart(2,'0')).join(':');
+}
+function trackExport(){
+ const started=performance.now(),message=document.createTextNode('正在准备地图及编码器…');
+ const timing=document.createElement('span');
+ timing.setAttribute('role','timer');
+ timing.setAttribute('aria-live','off');
+ status.replaceChildren(message,'\n',timing);
+ let firstFrame,completed=0,total=0;
+ const elapsed=()=> '已耗时 '+durationLabel(Math.floor((performance.now()-started)/1000));
+ function update(){
+  const now=performance.now();
+  let remaining='正在估算剩余时间…';
+  if(completed){
+   const pct=Math.floor(completed*100/total);
+   const label='正在生成 '+completed+' / '+total+' 帧 · '+pct+'%';
+   if(message.data!==label)message.data=label;
+   // Exclude one-time map setup and the codec probe from the measured frame rate.
+   if(completed===total)remaining='正在保存…';
+   else if(completed>1&&now-firstFrame>=1000){
+    const seconds=(now-firstFrame)/1000*(total-completed)/(completed-1);
+    remaining='预计剩余 '+durationLabel(Math.ceil(seconds));
+   }
+  }
+  timing.textContent=elapsed()+' · '+remaining;
+ }
+ update();
+ const timer=setInterval(update,1000);
+ return {
+  frame(done,count){
+   completed=done;total=count;
+   if(done===1)firstFrame=performance.now();
+   if(done===1||done===count)update();
+  },
+  stop(){clearInterval(timer);return elapsed();}
+ };
+}
+async function encodeVideo(opts,signal,name,fileHandle,tracker){
  const config=await codec(opts);signal.throwIfAborted();
  const {Muxer,StreamTarget}=await import('./mp4-muxer.mjs?v=5.2.2');signal.throwIfAborted();
  let encoder,error,needsAbort=false,offset=0,buffered=0,file;
@@ -120,9 +159,8 @@ async function encodeVideo(opts,signal,name,fileHandle){
    const frame=new VideoFrame(canvas,{timestamp,duration});
    try{encoder.encode(frame,{keyFrame:i%opts.fps===0});}finally{frame.close();}
    if(i===0||encoder.encodeQueueSize>=6||i%12===0){await encoder.flush();if(error)throw error;await drain();}
-   const pct=Math.floor((i+1)*100/total),old=Math.floor(progress.value*100/progress.max);
    progress.max=total;progress.value=i+1;
-   if(i===0||pct!==old)status.textContent='正在生成 '+(i+1)+' / '+total+' 帧 · '+pct+'%';
+   tracker.frame(i+1,total);
   }});
   await encoder.flush();if(error)throw error;signal.throwIfAborted();muxer.finalize();if(error)throw error;await drain();
   if(!offset)throw Error('没有生成视频数据');
@@ -142,14 +180,19 @@ form.addEventListener('submit',async e=>{
  e.preventDefault();if(controller)return;
  controller=new AbortController();setBusy(true);progress.value=0;progress.hidden=false;
  status.textContent='正在准备地图及编码器…';
+ let tracker;
  try{
   const opts=options();
   const name='AtlasLedger-'+new Date().toISOString().replace(/[:.]/g,'-')+'.mp4';
   const fileHandle=!appHost&&form.saveFile.checked&&typeof window.showSaveFilePicker==='function'?
    await window.showSaveFilePicker({suggestedName:name,types:[{description:'MP4 视频',accept:{'video/mp4':['.mp4']}}]}):null;
-  rendering=true;
-  const result=await encodeVideo(opts,controller.signal,name,fileHandle);
+  controller.signal.throwIfAborted();
+  rendering=true;tracker=trackExport();
+  const result=await encodeVideo(opts,controller.signal,name,fileHandle,tracker);
   status.textContent=(result.native?'已保存到手机相册':result.localFile?'已保存到指定文件':'已生成视频，交由浏览器下载')+' · '+(result.bytes/1048576).toFixed(1)+' MiB';
  }catch(e){status.textContent=controller.signal.aborted||e.name==='AbortError'?'已取消导出。':'导出未完成：'+e.message;}
- finally{rendering=false;controller=null;setBusy(false);progress.hidden=true;preview();}
+ finally{
+  if(tracker)status.append('\n'+tracker.stop());
+  rendering=false;controller=null;setBusy(false);progress.hidden=true;preview();
+ }
 });

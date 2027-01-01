@@ -77,6 +77,8 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
   await p.evaluate(()=>{window.realSupport=VideoEncoder.isConfigSupported;VideoEncoder.isConfigSupported=async()=>({supported:false});});
   await p.locator('#videoStart').click();
   await p.locator('#videoStatus').filter({hasText:'不支持此 H.264'}).waitFor();
+  assert.match(await p.locator('#videoStatus').innerText(),/已耗时 \d+:\d+/);
+  assert.equal(await p.locator('#videoStatus [role=timer]').count(),0);
   await p.evaluate(()=>{VideoEncoder.isConfigSupported=window.realSupport;delete window.realSupport;});
   await p.evaluate(({w,h})=>{
    window.realContext=HTMLCanvasElement.prototype.getContext;
@@ -108,6 +110,8 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  const issue=p.locator('#videoStatus').filter({hasText:/导出未完成/}).waitFor({timeout:900000}).then(async()=>{throw Error(await p.locator('#videoStatus').innerText());});
  try{await Promise.race([result,issue]);}finally{clearInterval(timer);}
  await p.waitForFunction(()=>!document.querySelector('#videoStart').disabled);
+ assert.match(await p.locator('#videoStatus').innerText(),/已耗时 \d+:\d+/);
+ assert.equal(await p.locator('#videoStatus [role=timer]').count(),0);
  const audit=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=codec_name,width,height,avg_frame_rate,duration,nb_read_frames:frame=best_effort_timestamp_time','-show_frames','-count_frames','-of','json',file],{encoding:'utf8',maxBuffer:4*1024*1024}));
  const info=audit.streams[0];
  assert.equal(info.codec_name,'h264');assert.equal(info.width,w);assert.equal(info.height,h);
@@ -144,9 +148,11 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  let downloads=0;p.on('download',()=>downloads++);
  await p.locator('#videoStart').click();
  await p.waitForFunction(()=>Number(document.querySelector('#videoProgress').value)>0,null,{timeout:60000});
+ assert.match(await p.locator('#videoStatus [role=timer]').innerText(),/已耗时 .*剩余/);
  await p.locator('#videoCancel').click();
  await p.waitForFunction(()=>!document.querySelector('#videoStart').disabled);
  assert.match(await p.locator('#videoStatus').innerText(),/已取消/);assert.equal(downloads,0);if(native)await assert.rejects(fs.access(file+'.pending'));
+ assert.equal(await p.locator('#videoStatus [role=timer]').count(),0);
  await p.locator('#videoCancel').click();
  await p.locator('#globePlay').click();await p.waitForFunction(()=>footprintState.play);await p.locator('#globePlay').click();
  assert.deepEqual(errors,[]);
