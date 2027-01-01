@@ -114,20 +114,57 @@ function reconciliation(account, asOf, reported, ledger){
   if (!account || !ownDate || r===null || l===null) throw Error('请选择账户和对账日，并填写有效的账单账户余额。');
   return {asOf:ownDate,accountId:account.id,reported:r/100,ledger:l/100,difference:(r-l)/100,currency:acctCurrency(account)};
 }
+function mountTransfer(node,adapter,draft){
+  const accounts=()=>adapter.getTransferAccounts?.()??adapter.getAccounts();
+  const form=document.createElement('form');
+  form.dataset.tool='transfer';
+  form.innerHTML='<div class="flab-tool-grid"><label>转出账户<select name="from" required></select></label><label>转入账户<select name="to" required></select></label>'+
+  '<label>金额<input name="amount" type="text" inputmode="decimal" placeholder="0.00" required></label><label>手续费（可选）<input name="fee" type="text" inputmode="decimal" placeholder="0.00"></label>'+
+  '<label>日期<input name="date" type="date" required></label><label>备注（可选）<input name="description" maxlength="150"></label></div>'+
+  '<p class="flab-tools-hint">同币种内部转账不改变总资产，也不计入收支；实际手续费单列为支出。</p>'+
+  (draft?'':'<button type="submit">保存转账</button>')+'<p role="status" data-msg></p>';
+  const choices=accounts();
+  for(const name of ['from','to']){
+    const select=form.elements[name];
+    select.add(new Option('请选择',''));
+    for(const a of choices)select.add(new Option(nameOf(a)+' · '+acctCurrency(a),a.id));
+    select.value=draft?.[name]||'';
+  }
+  form.elements.date.value=draft?.date||today();
+  for(const name of ['amount','fee','description'])form.elements[name].value=draft?.[name]??'';
+  const submit=adapter.submit||form.querySelector('button'),status=form.querySelector('[data-msg]');
+  if(draft)form.id=submit.getAttribute('form');
+  let group;
+  form.addEventListener('input',()=>{group=undefined;status.textContent='';});
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    submit.disabled=true;
+    try {
+      const {from,to,...values}=Object.fromEntries(new FormData(form));
+      group ||= draft?.group||uid();
+      const available=accounts();
+      const rows=buildTransfer({...values,from:available.find(a=>String(a.id)===from),to:available.find(a=>String(a.id)===to),group});
+      await adapter.commit(rows);
+      if(draft)return;
+      for(const field of ['amount','fee','description'])form.elements[field].value='';
+      group=undefined;
+      status.classList.remove('flab-error');
+      status.textContent=rows.length===3?'已保存 1 笔转账及手续费。':'已保存 1 笔转账。';
+    }catch(err){status.classList.add('flab-error');status.textContent=err.message;}
+    finally{submit.disabled=false;}
+  });
+  node.append(form);
+}
 function mount(node, adapter){
   if(!node || !adapter) throw new TypeError('Container and adapter required');
   node.classList.add('flab-tools');
   const esc = x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   const fmt=adapter.formatMoney||((value,currency='CNY')=>new Intl.NumberFormat('zh-CN',{style:'currency',currency,useGrouping:false}).formatToParts(value).map(p=>p.type==='integer'?p.value.replace(/\B(?=(\d{4})+(?!\d))/g,','):p.value).join(''));
   const options=(accounts=adapter.getAccounts())=>'<option value="">请选择</option>'+accounts.map(a=>'<option value="'+esc(a.id)+'">'+esc(nameOf(a))+' · '+esc(acctCurrency(a))+'</option>').join('');
-  const getTransferAccounts=()=>adapter.getTransferAccounts?.()??adapter.getAccounts();
   const day = today();
   node.innerHTML='<div class="flab-tools-panels">'+
-  '<details id="lab-transfer"><summary>账户转账 <small>成对记录</small></summary><form data-tool="transfer">'+
-  '<div class="flab-tool-grid"><label>转出账户<select name="from" required>'+options(getTransferAccounts())+'</select></label><label>转入账户<select name="to" required>'+options(getTransferAccounts())+'</select></label>'+
-  '<label>金额<input name="amount" type="text" inputmode="decimal" placeholder="0.00" required></label><label>手续费（可选）<input name="fee" type="text" inputmode="decimal" placeholder="0.00"></label>'+
-  '<label>日期<input name="date" type="date" value="'+day+'" required></label><label>备注（可选）<input name="description" maxlength="150"></label></div>'+
-  '<p class="flab-tools-hint">同币种内部转账不改变总资产，也不计入收支；实际手续费单列为支出。</p><button type="submit">保存转账</button><p role="status" data-msg></p></form></details>'+
+  '<details id="lab-transfer"><summary>账户转账 <small>成对记录</small></summary></details>'+
   '<details id="lab-import"><summary>导入 CSV <small>先预览，再写入</small></summary><form data-tool="csv">'+
   '<div class="flab-tool-grid"><label>入账账户<select name="account" required>'+options()+'</select></label><label>账单来源<input name="source" placeholder="例如：手工账单" required maxlength="50"></label>'+
   '<label>CSV 文件<input type="file" name="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required></label><label>编码<select name="encoding"><option value="utf-8">UTF-8（默认）</option><option value="gb18030">GB18030（常见于中文导出）</option></select></label></div>'+
@@ -143,26 +180,7 @@ function mount(node, adapter){
     const m=el.querySelector('[data-msg]');
     m.textContent=result; m.classList.toggle('flab-error',fail);
   }
-  let group;
-  const transfer=node.querySelector('[data-tool=transfer]');
-  transfer.addEventListener('input',()=>{group=undefined;});
-  transfer.addEventListener('submit',async e=>{
-    e.preventDefault(); const button=e.submitter;
-    if(button.disabled)return;
-    button.disabled=true;
-    try {
-      const {from,to,...values}=Object.fromEntries(new FormData(transfer));
-      group ||= uid();
-      const accounts=getTransferAccounts();
-      const rows=buildTransfer({...values,from:accounts.find(a=>String(a.id)===String(from)),to:accounts.find(a=>String(a.id)===String(to)),group});
-      await adapter.commit(rows);
-      transfer.elements.amount.value='';
-      transfer.elements.fee.value='';
-      transfer.elements.description.value='';
-      group=undefined;
-      message(transfer,rows.length===3?'已保存 1 笔转账及手续费。':'已保存 1 笔转账。');
-    } catch(err){message(transfer,err.message,true);} finally{button.disabled=false;}
-  });
+  mountTransfer(node.querySelector('#lab-transfer'),adapter);
   const form=node.querySelector('[data-tool=csv]'), preview=node.querySelector('[data-preview]');
   form.querySelector('[data-template]').addEventListener('click',()=>{
     const template='\uFEFF日期,收支,金额,备注,交易单号,币种,分类\n'+day+',支出,18.00,测试地铁费,demo-001,CNY,交通\n'+day+',收入,100.00,模拟返款,demo-002,CNY,其他收入\n';
@@ -224,7 +242,7 @@ function mount(node, adapter){
   });
   return {open(key){ const item=[...node.querySelectorAll('details')].find(d=>d.id==='lab-'+key); if(item){if(key==='reconcile'){const sel=rec.elements.account,old=sel.value;sel.innerHTML=options(adapter.getReconcileAccounts?.());sel.value=old;}item.open=true;item.scrollIntoView({block:'start'});} }};
 }
-const api={parseCSV,buildTransfer,importPreview,classifyPreview,reconciliation,mount};
+const api={parseCSV,buildTransfer,importPreview,classifyPreview,reconciliation,mountTransfer,mount};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else root.FinanceLedgerTools=api;
 })(globalThis);

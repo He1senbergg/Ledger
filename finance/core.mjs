@@ -1,5 +1,5 @@
-import {refundLinks,refundTargetIds,canLinkRefund} from './refunds.mjs';
-import {fxPurchaseAllocations} from './overview-fx.mjs';
+import {refundLinks,refundTargetIds,canLinkRefund,isOriginalExpense} from './refunds.mjs';
+import {fxPurchaseAllocations,fxPurchaseLots} from './overview-fx.mjs';
 import {validateProducts} from './products.mjs';
 import {isInvestment,isValuation,assetOf,accountOfAsset,kindLabel} from './finance.mjs';
 export const KINDS=['支出','收入','其它','-','投资支出','投资余额','国债支出','国债余额','历史净额','未分类'];
@@ -9,6 +9,7 @@ export const accountName=name=>{const normalized=name.replace(/\s*\(\$\)/g,'').t
 export const accountKey=(name,currency)=>JSON.stringify([accountName(name),currency]);
 export const canonicalAccountName=name=>accountName(name)==='莫奈卡'?'莫奈卡':name;
 export function normalizeAccountRecord(record){
+ if(record.dayOrder&&record.dayOrder.date!==record.date){record={...record};delete record.dayOrder;}
  const name=canonicalAccountName(record.account);
  return record.account!==name?{...record,account:name}:record;
 }
@@ -22,6 +23,62 @@ export function normalizeAccountAliases(ledger){
  if(!recordsChanged&&!snapshotsChanged)return ledger;
  return {...ledger,...(recordsChanged?{records}:{}),...(snapshotsChanged?{snapshots}:{})};
 }
+// Display order must not change the order used to allocate refunds, FX or investment costs.
+function displayPosition(r){
+ return r.dayOrder?.date===r.date?r.dayOrder:{row:r.source?.row??0,at:r.orderAt||r.updatedAt||'',offset:0};
+}
+export function compareDisplayRows(a,b){
+ if(a.date!==b.date)return b.date.localeCompare(a.date);
+ if(!a.id||!b.id)return Number(!a.id)-Number(!b.id);
+ const x=displayPosition(a),y=displayPosition(b);
+ return y.row-x.row||y.at.localeCompare(x.at)||x.offset-y.offset;
+}
+export function sameMoveGroup(a,b){
+ return a.id===b.id||!!a.transferGroup&&a.transferGroup===b.transferGroup||
+  !!a.provident?.group&&a.provident.group===b.provident?.group;
+}
+export function queueLedgerMove(state,seen,{id,date,targetId,after=false}){
+ const records=visibleRecords(state.ledger,state.pending),source=seen.find(r=>r.id===id);
+ const stale=()=>{throw Error('流水已有变化，请刷新后重新移动。');};
+ if(!source)stale();
+ const moving=records.filter(r=>sameMoveGroup(source,r)).sort(compareDisplayRows);
+ const previous=seen.filter(r=>sameMoveGroup(source,r));
+ if(!moving.length||moving.length!==previous.length||moving.some(r=>!previous.some(old=>old.id===r.id&&old.version===r.version)))stale();
+ if(source.transferGroup)transferParts(moving);
+ if(source.provident?.group&&(moving.length!==(source.provident.action==='withdraw'?2:1)||moving.some(r=>r.date!==source.date)))throw Error('公积金记录不完整，请先核对。');
+ if(date!==source.date&&(source.investment||isInvestment(source)||isValuation(source)))throw Error('投资和估值改日期需重新核对持仓，请点击流水编辑。');
+ const day=records.filter(r=>r.date===date).sort(compareDisplayRows);
+ const rest=day.filter(r=>!sameMoveGroup(source,r));
+ let index=after?rest.length:0;
+ if(targetId){
+  const target=day.find(r=>r.id===targetId);
+  if(!target||!seen.some(r=>r.id===targetId&&r.version===target.version))stale();
+  if(sameMoveGroup(source,target))return state;
+  index=after?rest.findLastIndex(r=>sameMoveGroup(target,r))+1:rest.findIndex(r=>sameMoveGroup(target,r));
+ }
+ const ordered=[...rest.slice(0,index),...moving,...rest.slice(index)];
+ if(ordered.every((r,i)=>day[i]===r))return state;
+ // Anchor to an existing display slot. Only shift neighbours that tie at that slot.
+ const anchor=displayPosition(rest[index]||rest[index-1]||source);
+ const {row,at}=anchor,changes=[],updatedAt=new Date().toISOString();
+ let offset=anchor.offset+(index===rest.length?1:-moving.length);
+ if(index){
+  const left=displayPosition(rest[index-1]);
+  if(left.row===row&&left.at===at)offset=Math.max(offset,left.offset+1);
+ }
+ for(let i=index;i<ordered.length;i++){
+  const old=ordered[i],pos=displayPosition(old);
+  if(i>=index+moving.length&&(pos.row!==row||pos.at!==at||pos.offset>=offset))break;
+  changes.push({old,record:{...old,date,dayOrder:{date,row,at,offset:offset++},updatedAt,version:crypto.randomUUID()}});
+ }
+ const next=queueRecordBatch(state,changes);
+ if(date!==source.date){
+  const before=fxPurchaseLots(records),newLots=fxPurchaseLots(visibleRecords(next.ledger,next.pending));
+  for(const [key,lot] of before)if(JSON.stringify(lot.sourceIds)!==JSON.stringify(newLots.get(key)?.sourceIds))throw Error('移动会拆开购汇收付款配对，请先核对关联。');
+ }
+ return next;
+}
+
 export const compareAccountRecord=(a,b)=>a.date.localeCompare(b.date)||(a.source?.row??1e9)-(b.source?.row??1e9)||(a.orderAt||a.updatedAt||'').localeCompare(b.orderAt||b.updatedAt||'')||a.id.localeCompare(b.id);
 export function validateRecord(r){
  if(!r || typeof r.id!=='string'||!r.id||typeof r.version!=='string')throw Error('记录缺少编号或版本');
@@ -30,6 +87,10 @@ export function validateRecord(r){
  if(!['CNY','USD','JPY','GBP','HKD','EUR'].includes(r.currency))throw Error('币种无效');
  for(const k of ['kind','category','description','account'])if(typeof r[k]!=='string'||r[k].length>10000)throw Error('字段无效：'+k);
  for(const key of ['updatedAt','orderAt'])if(r[key]!==undefined&&typeof r[key]!=='string')throw Error('排序字段无效：'+key);
+ if(r.dayOrder!==undefined){
+  const o=r.dayOrder;
+  if(!o||typeof o.date!=='string'||!Number.isSafeInteger(o.row)||typeof o.at!=='string'||!Number.isSafeInteger(o.offset))throw Error('流水显示顺序无效');
+ }
  if(r.source?.row!==undefined&&(!Number.isSafeInteger(r.source.row)||r.source.row<0))throw Error('来源行号无效');
  if(r.fxPurchaseIds!==undefined&&(!Array.isArray(r.fxPurchaseIds)||!r.fxPurchaseIds.length||r.fxPurchaseIds.length>1000||new Set(r.fxPurchaseIds).size!==r.fxPurchaseIds.length||r.fxPurchaseIds.some(id=>typeof id!=='string'||!id||id===r.id||id.length>10000)||r.currency==='CNY'||r.kind!=='支出'||r.amount<=0))throw Error('购汇关联无效');
  if(r.fxPurchaseIncludeLater!==undefined&&(typeof r.fxPurchaseIncludeLater!=='boolean'||!r.fxPurchaseIds?.length))throw Error('购汇日期选项无效');
@@ -88,6 +149,7 @@ export function mergePending(remote,pending){
   if((current?.version??null)!==op.baseVersion){conflicts.push({id:op.record.id,local:op.record,remote:current??null,baseVersion:op.baseVersion});continue;}
   records.set(op.record.id,normalizeAccountRecord(op.record));applied.push(op.record.id);
  }
+ if(conflicts.some(c=>c.local.transferGroup||c.remote?.transferGroup))return {ledger:remote,conflicts,applied:[]};
  const next=[...records.values()];
  if(!conflicts.length&&applied.length){
   const broken=newInvalidRelations(remote.records,next);
@@ -156,6 +218,83 @@ export function csv(records){
  const safe=v=>{let s=String(v??'');if(/^[=+@\t\r]/.test(s)||(/^\-/.test(s)&&Number.isNaN(Number(s))))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
  const rows=[['日期','类型','类1','类2 / 备注','账户','币种','原始金额（支出正、入账负）','来源文件','来源月份','来源行','标签','投资资产','投资动作','卖出后估值'],...records.filter(r=>!r.deleted).map(r=>[r.date,kindLabel(r.kind),r.category,r.description,normalizeAccountRecord(r).account,r.currency,r.amount,r.source?.file,r.source?.sheet,r.source?.row,(r.tags||[]).join('，'),r.investment?.asset,r.investment?.action,r.investment?.remainingValue])];
  return '\ufeff'+rows.map(r=>r.map(safe).join(',')).join('\r\n');
+}
+
+export function transferParts(rows){
+ const out=rows.find(r=>r.kind==='-'&&r.amount>0);
+ const incoming=rows.find(r=>r.kind==='-'&&r.amount<0);
+ const fee=rows.find(r=>r.kind==='支出');
+ if(!out?.transferGroup||!incoming||rows.length!==(fee?3:2)||out.amount!==-incoming.amount||
+    accountKey(out.account,out.currency)===accountKey(incoming.account,incoming.currency)||
+    rows.some(r=>r.deleted||r.transferGroup!==out.transferGroup||r.date!==out.date||r.currency!==out.currency)||
+    (fee&&(fee.amount<=0||accountName(fee.account)!==accountName(out.account)))){
+  throw Error('转账两侧或手续费不匹配，请先核对整组流水。');
+ }
+ return {out,incoming,fee};
+}
+
+export function queueTransfer(state,originals,records){
+ const group=originals[0].transferGroup;
+ const current=new Map(state.ledger.records.map(r=>[r.id,r]));
+ for(const {record} of state.pending)current.set(record.id,record);
+ if(originals.some(r=>current.get(r.id)?.version!==r.version)||
+    (group&&[...current.values()].filter(r=>r.transferGroup===group&&!r.deleted).length!==originals.length)){
+  throw Error('流水已在其他窗口或设备修改，请重新打开。');
+ }
+ const changes=[],additions=[];
+ const remove=old=>changes.push({old,record:{...old,deleted:true,version:crypto.randomUUID(),updatedAt:new Date().toISOString()}});
+ if(!records.length){
+  if(!group)throw Error('请选择整组转账。');
+  originals.forEach(remove);
+ }else{
+  const before=group?transferParts(originals):{out:originals[0]};
+  if(!group&&(!isOriginalExpense(before.out)||originals.length!==1))throw Error('只能将普通支出改为转账。');
+  if(!group&&before.out.fxPurchaseIds?.length)throw Error('请先取消这笔支出的购汇关联并保存。');
+  const after=transferParts(records);
+  if(group&&after.out.transferGroup!==group)throw Error('转账组已变化，请重新打开。');
+  for(const key of ['out','incoming','fee']){
+   const next=after[key];
+   let old=before[key];
+   if(!next){if(old)remove(old);continue;}
+   if(!old){
+    const prior=current.get(next.id)||(key==='fee'&&group&&[...current.values()].find(r=>r.transferGroup===group&&r.kind==='支出'&&r.deleted));
+    if(!prior){additions.push(next);continue;}
+    if(key!=='fee'||!prior.deleted||prior.transferGroup!==group||prior.kind!=='支出')throw Error('流水编号冲突，请重新打开。');
+    old=prior;
+   }
+   const record={...old,...next,id:old.id};
+   delete record.deleted;
+   changes.push({old,record});
+  }
+ }
+ validateLedger({schema:1,records:[...changes.map(c=>c.record),...additions]});
+ return additions.reduce((s,r)=>queueRecord(s,r),queueRecordBatch(state,changes));
+}
+
+export function resolveTransferConflict(state,conflict,choice){
+ const group=conflict.local.transferGroup;
+ const remote=new Map(state.ledger.records.map(r=>[r.id,r]));
+ const matching=op=>op.record.id===conflict.id||!!group&&op.record.transferGroup===group;
+ const local=state.pending.filter(matching);
+ if(local.find(p=>p.record.id===conflict.id)?.record.version!==conflict.local.version||
+    remote.get(conflict.id)?.version!==conflict.remote?.version)throw Error('流水已变化，请重新同步后选择。');
+ const pending=state.pending.filter(p=>!matching(p));
+ if(choice==='remote')return {...state,pending};
+ if(choice!=='local'||conflict.remote?.transferGroup&&conflict.remote.transferGroup!==group){
+  throw Error('云端已将这笔账改为另一组转账，请保留云端版本后再编辑。');
+ }
+ const updatedAt=new Date().toISOString();
+ for(const {record} of local){
+  pending.push({baseVersion:remote.get(record.id)?.version??null,record:{...record,version:crypto.randomUUID(),updatedAt}});
+ }
+ // A fee added only on the other device has no local operation to rebase.
+ if(local.filter(op=>op.record.kind==='-').length===2&&!local.some(op=>op.record.kind==='支出')){
+  const fee=state.ledger.records.find(r=>!r.deleted&&r.transferGroup===group&&r.kind==='支出');
+  if(fee)pending.push({baseVersion:fee.version,record:{...fee,deleted:true,version:crypto.randomUUID(),updatedAt}});
+ }
+ const merged=visibleRecords(state.ledger,pending).filter(r=>r.transferGroup===group);
+ if(merged.length)transferParts(merged);
+ return {...state,pending};
 }
 
 // Validate the entire batch before returning a new state; preserve original sync bases.

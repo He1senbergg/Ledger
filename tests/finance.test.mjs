@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {portfolio,buildPlatformValuations,plotProfitHistory,seriesNames} from '../finance/investment-engine.mjs';
 import {valuationRows,checkPrincipal} from '../finance/products.mjs';
-import {validateLedger} from '../finance/core.mjs';
+import {validateLedger,queueLedgerMove,compareDisplayRows,compareAccountRecord,visibleRecords,mergePending,acknowledge} from '../finance/core.mjs';
 import {splitStockBalances} from '../finance/finance.mjs';
 import {eventAsset} from '../finance/investment-events.mjs';
 import {milestoneDates} from '../finance/finance-ui.mjs';
@@ -327,4 +327,58 @@ test('account tool accepts four-digit formatted amounts and preserves legacy inp
  assert.equal(tools.reconciliation(account,'2026-12-27','1,2345.67','12,345.67').difference,0);
  assert.equal(tools.reconciliation(account,'2026-12-27','-1,2345,6789.12','-123456789.12').difference,0);
  assert.throws(()=>tools.reconciliation(account,'2026-12-27','1,234,5678.90','0'),/有效/);
+});
+
+const ordinary=(id,extra={})=>({id,version:'v-'+id,date,amount:20,kind:'支出',currency:'CNY',account:'现金',category:id,description:'',updatedAt:'2025-01-03T08:00:00Z',...extra});
+const sortable=records=>({ledger:{schema:1,records},pending:[],pendingMeta:{}});
+const displayIds=state=>visibleRecords(state.ledger,state.pending).sort(compareDisplayRows).map(r=>r.id);
+
+test('display order survives serialisation and sync without changing imported or accounting order',()=>{
+ const rows=[ordinary('a',{source:{row:21}}),ordinary('b',{source:{row:20}}),ordinary('c'),ordinary('d')];
+ const state=sortable(rows);
+ const first=queueLedgerMove(state,rows,{id:'b',date,targetId:'a'});
+ assert.deepEqual(displayIds(first),['b','a','c','d']);
+ assert.deepEqual(first.pending.map(op=>op.record.id),['b']);
+ const moved=queueLedgerMove(first,visibleRecords(first.ledger,first.pending),{id:'b',date,targetId:'c',after:true});
+ assert.deepEqual(displayIds(moved),['a','c','b','d']);
+ const ops=JSON.parse(JSON.stringify(moved.pending));
+ assert.equal(ops.find(o=>o.record.id==='b').baseVersion,'v-b');
+ const result=mergePending(state.ledger,ops);
+ assert.deepEqual(result.conflicts,[]);
+ const synced=acknowledge(moved,result.ledger,ops,{},'2025-01-03T08:01:00Z');
+ assert.deepEqual(synced.pending,[]);
+ assert.deepEqual(displayIds(synced),['a','c','b','d']);
+ const b=synced.ledger.records.find(r=>r.id==='b');
+ assert.deepEqual(b.source,{row:20});
+ assert.equal(b.orderAt,rows[1].updatedAt);
+ assert.deepEqual([...synced.ledger.records].sort(compareAccountRecord).map(r=>r.id),['b','a','c','d']);
+ assert.equal(queueLedgerMove(synced,synced.ledger.records,{id:'b',date,targetId:'d'}),synced);
+});
+
+test('moving a filtered fee moves both transfer legs and rejects stale or incomplete groups',()=>{
+ const prior='2025-01-02';
+ const rows=[ordinary('out',{kind:'-',transferGroup:'t'}),ordinary('in',{kind:'-',amount:-20,account:'微信',transferGroup:'t'}),
+  ordinary('fee',{amount:1,transferGroup:'t'}),ordinary('previous',{date:prior})];
+ const move={id:'fee',date:prior,targetId:'previous',after:true};
+ const state=queueLedgerMove(sortable(rows),rows,move);
+ assert.deepEqual(displayIds(state),['previous','out','in','fee']);
+ assert.deepEqual(state.pending.map(({record:r})=>[r.id,r.date,r.amount]),[['out',prior,20],['in',prior,-20],['fee',prior,1]]);
+ assert.throws(()=>queueLedgerMove(state,rows,move),/变化/);
+ const broken=rows.slice(1);
+ assert.throws(()=>queueLedgerMove(sortable(broken),broken,move),/转账/);
+ assert.equal(rows[2].date,date);
+});
+
+test('date moves respect FX purchase dates, linked payments, provident groups and investment valuation checks',()=>{
+ const prior='2025-01-02',move=id=>({id,date:prior});
+ const rows=[ordinary('debit'),ordinary('credit',{kind:'其它',currency:'USD',amount:-3,fxPurchaseDebitIds:['debit']}),
+  ordinary('linked',{currency:'USD',amount:3,fxPurchaseIds:['credit']}),ordinary('anchor',{date:prior}),trade('buy','cn',20,{},date)];
+ for(const id of ['debit','credit','linked'])assert.throws(()=>queueLedgerMove(sortable(rows),rows,move(id)),/购汇/);
+ assert.throws(()=>queueLedgerMove(sortable(rows),rows,move('buy')),/持仓/);
+ const pair=[ordinary('pf',{kind:'-',account:'公积金',provident:{group:'p',action:'withdraw',side:0}}),
+  ordinary('bank',{kind:'-',amount:-20,provident:{group:'p',action:'withdraw',side:1}})];
+ const moved=queueLedgerMove(sortable(pair),pair,move('bank'));
+ assert.deepEqual(moved.pending.map(o=>[o.record.id,o.record.date]),[['pf',prior],['bank',prior]]);
+ const implicit=[ordinary('cny',{category:'购汇',description:'购汇'}),ordinary('usd',{category:'购汇',description:'购汇',currency:'USD',amount:-3})];
+ assert.throws(()=>queueLedgerMove(sortable(implicit),implicit,move('usd')),/配对/);
 });
