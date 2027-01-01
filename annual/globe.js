@@ -935,7 +935,7 @@ function globeExportLength({width,height,logicalWidth,fps}){
  return globeExportPlan({...s,...s.client.initial,exporting:true,width:logicalWidth,height:height*logicalWidth/width},fps).total/fps;
 }
 // Export uses a separate camera and clock, but the same terrain and painter.
-async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame}){
+async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame,compose}){
  const live=footprintState;if(!live?.client||!live.f.stops.length||globeExporting)throw Error('当前没有可导出的足迹');
  if(typeof TERRAIN_HIRES_INDEX==='undefined'||!Object.values(TERRAIN_HIRES_INDEX).some(name=>name.startsWith('r')))throw Error('高清地形索引加载失败，请刷新重试');
  const take=()=>signal.throwIfAborted();
@@ -1011,10 +1011,13 @@ async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame})
     drawGlobe(s);
     if(surface?.g&&(surface.g.isContextLost()||surface.g.drawingBufferWidth!==width||surface.g.drawingBufferHeight!==height))throw Error('GPU 未完成原始尺寸渲染，请降低分辨率后重试');
     rendered=scene;
-    output.setTransform(renderScale,0,0,renderScale,0,0);
-    output.drawImage(background,0,0,W,H);
-    if(s.earthLayers){output.drawImage(s.earthLayers.backdrop,0,0,W,H);output.drawImage(s.earthLayers.surface,0,0,W,H);}
-    output.drawImage(canvas,0,0,W,H);
+    if(compose)compose(background,s.earthLayers,canvas,surface);
+    else{
+     output.setTransform(renderScale,0,0,renderScale,0,0);
+     output.drawImage(background,0,0,W,H);
+     if(s.earthLayers){output.drawImage(s.earthLayers.backdrop,0,0,W,H);output.drawImage(s.earthLayers.surface,0,0,W,H);}
+     output.drawImage(canvas,0,0,W,H);
+    }
    }
    await onFrame(out,i,total);take();
    // Let cancel, progress and input events run even when the encoder is fast.

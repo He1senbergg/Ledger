@@ -1,6 +1,6 @@
 /* global v3, drawOffshore, requestGlobeFrame, footprintState */
 // Load public boundaries while the ledger connection is being established.
-const worker=new Worker(new URL('./boundary-worker.mjs?v=12',import.meta.url),{type:'module'});
+const worker=typeof Worker!=='undefined'&&new Worker(new URL('./boundary-worker.mjs?v=13',import.meta.url),{type:'module'});
 let seq=0;
 const vectors=new Map();
 
@@ -66,10 +66,18 @@ function outline(s,project,R,shape,city){
  return path;
 }
 
-export function regions(stops,past){
- const points=[...new Map([...past,...stops].filter(v=>v.kind!=='pass').map(v=>[v.id,v])).values()];
+export function regionPoints(stops,past){
+ const visits=new Map([...past,...stops].filter(v=>v.kind!=='pass').map(v=>[v.id,v]));
+ return [...visits.values()].map(v=>{
+  const {id,lat,lon,country}=v.original||v;
+  return {id,lat,lon,country};
+ });
+}
+
+export function regions(stops,past,resolved){
  const token=++seq;
- let matches={},shapes={},ready=false,failed=false;
+ let {matches,shapes}=resolved||{matches:{},shapes:{}};
+ let ready=!!resolved,failed=false;
  function refreshCount(){
   if(!ready||!footprintState?.client||footprintState.f.stops!==stops)return;
   const selected=new Set(stops.filter(v=>!v.carry&&v.kind!=='pass').map(v=>v.id));
@@ -84,7 +92,7 @@ export function regions(stops,past){
   }
   footprintState.client.regionCount({cities:cities.size,countries:countries.size,unmatched,countryOnly});
  }
- worker.onmessage=({data})=>{
+ function receive({data}){
   if(data.seq!==token)return;
   failed=data.failed;
   if(data.failed)document.getElementById('lights').title='部分边界无法读取，请刷新重试';
@@ -96,8 +104,11 @@ export function regions(stops,past){
    footprintState.forceFrame=true;
    requestGlobeFrame();
   }
- };
- worker.postMessage({seq:token,points:points.map(v=>{const {id,lat,lon,country}=v.original||v;return {id,lat,lon,country};})});
+ }
+ if(!resolved){
+  worker.onmessage=receive;
+  worker.postMessage({seq:token,points:regionPoints(stops,past)});
+ }
  // A fixed camera can reuse the projected coastlines between arrivals.
  const outlines=new Map();
  let frame;

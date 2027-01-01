@@ -1,8 +1,7 @@
-/* global initGlobe,disposeGlobe,requestGlobeFrame,stopPlayback,
+/* global disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,globeFrame,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {createPainter} from './paint.mjs?v=14';
-import {overviewStops} from './overview.mjs?v=12';
-import {plan,travel,controls,reframe} from './motion.mjs?v=13';
+import {initAtlas} from './paint.mjs?v=15';
+import {controls,reframe} from './motion.mjs?v=13';
 const canvas=document.getElementById('globeCanvas');
 const pointers=new Map();
 let state, onPlace, onPosition, onTap, origin, pendingTap;
@@ -46,13 +45,7 @@ export function showWorld(stops,update,select,position,past,tap,regionCount,ligh
  onPlace=select;
  onPosition=position;
  onTap=tap;
- const groups=new Map();
- if(summary)past=overviewStops(past,groups);
- stops=overviewStops(stops,groups,summary);
- window.setAnnualRealFootprint(0,{year:0,real:true,stops,canceled:[]});
- const first=stops.find(p=>p.kind!=='pass')||stops[0];
- const initial={lat:first?.lat??26,lon:first?.lon??108,zoom:1.04,showAll:true};
- state=initGlobe(0,{initial,update,shade,plan,travel,regionCount,past,summary,lit:lighting,paint:createPainter(stops,past)});
+ state=initAtlas({stops,past,summary,lit:lighting},{update,regionCount});
  state.controls=controls(canvas);
 }
 
@@ -64,22 +57,6 @@ export function setLighting(enabled){
  state.lighting=null;
  state.forceFrame=true;
  requestGlobeFrame();
-}
-
-function shade(ctx,x,y,r,s){
- if(r>Math.hypot(s?.exporting?s.width:canvas.width,s?.exporting?s.height:canvas.height)*.69)return;
- const shadow=ctx.createRadialGradient(x-.45*r,y-.5*r,.28*r,x-.2*r,y-.22*r,1.27*r);
- shadow.addColorStop(0,'#abbfff12');
- shadow.addColorStop(.55,'#0525390d');
- shadow.addColorStop(1,'#0006139a');
- ctx.fillStyle=shadow;
- ctx.fillRect(x-r,y-r,r*2,r*2);
- const rim=ctx.createRadialGradient(x,y,r*.84,x,y,r);
- rim.addColorStop(0,'transparent');
- rim.addColorStop(.83,'#558cff2c');
- rim.addColorStop(1,'#b4fcffac');
- ctx.fillStyle=rim;
- ctx.fillRect(x-r,y-r,r*2,r*2);
 }
 
 export function overview(){

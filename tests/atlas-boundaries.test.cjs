@@ -2,7 +2,6 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const vm=require('node:vm');
 const {gunzipSync}=require('node:zlib');
 
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file));
@@ -14,9 +13,8 @@ function layer(key){
  const prefix='const TERRAIN_'+key+'_LINES=';
  return JSON.parse(land.find(l=>l.startsWith(prefix)).slice(prefix.length,-1));
 }
-// Exercise the exact worker lookup without starting network requests.
-const worker={fetch:()=>new Promise(()=>{}),self:{}};
-vm.runInNewContext(read('atlas/boundary-worker.mjs').toString(),worker);
+let worker;
+test.before(async()=>{worker=await import('../atlas/boundary-worker.mjs');});
 const find=(lon,lat,country)=>worker.locate({lon,lat,country},world,areas);
 
 test('US Census places require containment, including airport sites outside a city',()=>{

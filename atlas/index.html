@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>AtlasLedger · 足迹</title>
 <link rel="icon" href="atlas.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -86,6 +86,11 @@
   <progress id="videoProgress" max="1" value="0" hidden></progress>
   <p id="videoStatus" role="status" aria-live="polite"></p>
   <button id="videoStart" type="submit" class="primary">生成 MP4</button>
+  <section id="videoWindows" hidden>
+   <small id="videoWindowsSize"></small>
+   <small id="videoJobHelp">解压 <a href="https://github.com/He1senbergg/Ledger/releases/tag/atlas-windows-v0.1.0" target="_blank" rel="noopener noreferrer">Windows 渲染器</a>，将 .atlas-job 拖到 Atlas.exe，用 NVIDIA NVENC 离线生成视频。任务含地名、坐标、年份和路线，可能包含历史地点。请妥善保管，用后删除。</small>
+   <button id="videoJob" type="button" aria-describedby="videoJobHelp">下载 Windows 后台渲染任务</button>
+  </section>
   <button id="videoCancel" type="button">关闭</button>
  </form>
 </dialog>
@@ -130,7 +135,7 @@
 <script src="../annual/land.js?v=borders-3"></script>
 <script src="../annual/terrain-hires/index.js?v=bmng200407-v1"></script>
 <script src="terrain/index.js?v=2"></script>
-<script src="../annual/globe.js?v=atlas-video-4"></script>
-<script type="module" src="app.mjs?v=18"></script>
+<script src="../annual/globe.js?v=atlas-video-5"></script>
+<script type="module" src="app.mjs?v=19"></script>
 </body>
 </html>

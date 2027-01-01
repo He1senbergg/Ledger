@@ -1,3 +1,5 @@
+import {createJob,windowsBitrate} from './render-job.mjs?v=1';
+
 const $=id=>document.getElementById(id);
 const dialog=$('videoExport'),form=$('videoOptions'),start=$('videoStart'),cancel=$('videoCancel');
 const status=$('videoStatus'),progress=$('videoProgress');
@@ -40,6 +42,8 @@ function rate({width,height,fps}){return Math.round(Math.max(4e6,Math.min(65e6,w
 function preview(){
  const opts=options(),{width,height,fps}=opts,seconds=globeExportLength(opts),mb=Math.round(rate(opts)*seconds/8e6);
  const hevcMode=$('videoHevcMode');
+ const size=$('videoWindowsSize');
+ if(size)size.textContent='独立渲染约 '+Math.ceil(windowsBitrate(opts)*seconds/8e6)+' MB，按高画质目标码率估算。';
  if(hevcMode)hevcMode.hidden=appHost||!form.hardware.checked;
  $('videoSaveMode').hidden=appHost||typeof window.showSaveFilePicker!=='function';
  $('videoEstimate').textContent=width+' × '+height+' · '+fps+' fps · 约 '+Math.ceil(seconds)+' 秒 / '+mb+' MB（码率估算）'+(!appHost&&!form.saveFile.checked&&mb>640?'；长视频建议指定文件或使用 App。':'');
@@ -52,14 +56,30 @@ function download(blob,name){
  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 export function attachVideoExport(){
+ const windows=/Windows NT/i.test(navigator.userAgent)&&!navigator.userAgentData?.mobile&&
+  !/Mobile|Android|Windows Phone/i.test(navigator.userAgent);
+ if(!appHost&&windows){
+  $('videoWindows').hidden=false;
+  $('videoJob').onclick=()=>{
+   if(controller||!footprintState?.f.stops.length)return;
+   try{
+    const job=createJob(footprintState,options());
+    const name='AtlasLedger-'+new Date().toISOString().replace(/[:.]/g,'-')+'.atlas-job';
+    download(new Blob([JSON.stringify(job)],{type:'application/json'}),name);
+    status.textContent='已请求下载任务文件。把它拖到 Windows 渲染器即可开始，渲染时可关闭网页。';
+   }catch(e){status.textContent='任务下载失败：'+e.message;}
+  };
+ }
  $('exportVideo').onclick=()=>{
   if(!footprintState?.f.stops.length||controller)return;
-  pausePlayback();preview();status.textContent='按当前年份、行程和点亮状态导出，仅保留地图画面。切屏后可能减速或暂停，请勿关闭或刷新页面。';
+  pausePlayback();preview();status.textContent='按当前年份、行程和点亮状态导出，仅保留地图画面。'+
+   (windows&&!appHost?'在网页中生成 MP4 时，请保持本页打开并置于前台。':'切屏后可能减速或暂停，请勿关闭或刷新页面。');
   progress.hidden=true;dialog.showModal();
  };
 }
 function setBusy(busy){
  for(const el of form.querySelectorAll('select,input'))el.disabled=busy;
+ $('videoJob').disabled=busy;
  start.disabled=busy;cancel.textContent=busy?'取消导出':'关闭';
 }
 cancel.onclick=()=>controller?controller.abort():dialog.close();

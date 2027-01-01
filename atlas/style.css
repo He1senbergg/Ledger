@@ -215,5 +215,6 @@ main.preview .globe-stage{bottom:min(42dvh,300px)}
 }
 
 #videoProgress{width:100%;accent-color:var(--amber)}
+#videoJobHelp{margin-bottom:8px;color:var(--muted)}
 #videoExport #videoStatus{min-height:3em}
 #videoOptions input[type=checkbox]{display:inline-block;width:auto;margin:0;vertical-align:middle;accent-color:var(--amber)}

@@ -4,22 +4,13 @@ async function read(name){
  if(!response.ok)throw Error(name);
  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
 }
-const world={},areas={};
-let request,loaded=0,failed=false;
-for(const name of ['countries','districts','places-us']){
- read(name).then(rows=>{
-  if(name==='countries')Object.assign(world,rows);
-  else if(name==='districts')Object.assign(areas,rows);
-  else areas.USA=rows;
- },()=>{failed=true;}).then(()=>{loaded++;resolvePoints();});
-}
 const aliases={'中国':'CHN','中国香港':'CHN','香港':'CHN','中国澳门':'CHN','澳门':'CHN','台湾':'CHN','中国台湾':'CHN','美国':'USA','英国':'GBR','爱尔兰':'IRL','日本':'JPN','韩国':'KOR','越南':'VNM','马来西亚':'MYS','新加坡':'SGP'};
 
 // Census files group territories with the reporting country. Keep their map codes separate.
 const districtSource={PRI:'USA',GUM:'USA',ASM:'USA',VIR:'USA',MNP:'USA',IOA:'AUS'};
 
 // Even-odd ring containment with a small shoreline tolerance for coarse maps.
-function distance([left,bottom,right,top,rings],x,y,limit){
+export function distance([left,bottom,right,top,rings],x,y,limit){
  if(x<left-limit||x>right+limit||y<bottom-limit||y>top+limit)return Infinity;
  let inside=false,best=Infinity;
  for(const ring of rings){
@@ -34,7 +25,7 @@ function distance([left,bottom,right,top,rings],x,y,limit){
  }
  return inside?0:Math.sqrt(best);
 }
-function locate(v,world,areas){
+export function locate(v,world,areas){
  const x=v.lon*1e4,y=v.lat*1e4;
  // An exact hit always wins over a nearby coast or a manually entered label.
  const hint=aliases[v.country];
@@ -62,9 +53,8 @@ function locate(v,world,areas){
  }
  return {iso,city,name,code};
 }
-function resolvePoints(){
- if(!request||!loaded)return;
- const {seq,points}=request,shapes={},matches={};
+export function matchRegions(points,world,areas){
+ const shapes={},matches=Object.create(null);
  for(const v of points){
   const {iso,city,name,code}=locate(v,world,areas);
   if(world[iso])shapes[iso]=world[iso];
@@ -72,6 +62,21 @@ function resolvePoints(){
   if(city)shapes[code]=city;
   matches[v.id]={iso:world[iso]?iso:null,code,name};
  }
- self.postMessage({seq,matches,shapes,ready:loaded===3,failed});
+ return {matches,shapes};
 }
-self.onmessage=({data})=>{request=data;resolvePoints();};
+if(typeof WorkerGlobalScope!=='undefined'){
+ const world={},areas={};
+ let request,loaded=0,failed=false;
+ function resolvePoints(){
+  if(!request||!loaded)return;
+  self.postMessage({seq:request.seq,...matchRegions(request.points,world,areas),ready:loaded===3,failed});
+ }
+ for(const name of ['countries','districts','places-us']){
+  read(name).then(rows=>{
+   if(name==='countries')Object.assign(world,rows);
+   else if(name==='districts')Object.assign(areas,rows);
+   else areas.USA=rows;
+  },()=>{failed=true;}).then(()=>{loaded++;resolvePoints();});
+ }
+ self.onmessage=({data})=>{request=data;resolvePoints();};
+}

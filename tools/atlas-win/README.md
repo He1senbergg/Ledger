@@ -1,0 +1,31 @@
+# AtlasLedger Windows 本地渲染器
+
+1. 将整个压缩包解压到本地独立目录。需要 Windows 10 或 11 x64、带 H.264 NVENC 的 NVIDIA 显卡和兼容 Video Codec SDK 12.2 的驱动。4K120 还取决于显卡的编码规格和可用显存。运行无需另外安装 Node、CUDA Toolkit 或 FFmpeg。
+2. 在 Windows 浏览器打开 [AtlasLedger](https://he1senbergg.github.io/Ledger/atlas/)，选择路线、点亮设置、画面比例、分辨率和帧率，再点「下载 Windows 后台渲染任务」。网页里的硬编、HEVC 和文件直写选项只影响网页导出。
+3. 将下载的 `.atlas-job` 拖到 `Atlas.exe`，或双击程序选择任务。MP4 写到任务旁边，不覆盖已有文件。需要重跑时可先给任务换名。若双显卡电脑选择了集显，请在 Windows 图形设置中为随包的 `runtime/node.exe` 选择 NVIDIA 显卡。
+4. 可以关闭网页、切换应用和最小化渲染窗口。请保持电脑唤醒。按 Ctrl+C 正常取消，直接关掉程序、注销、休眠或断电可能中断任务并留下同目录下的 `.atlas-*` 临时文件，当前版本不能断点续传。
+
+任务含地名、经纬度、年份、交通方式和可能用于点亮或分组的历史地点。路线编号已重排，不含连接配置、令牌、账本原文或完整日期。请使用本地非同步目录，妥善保管任务和视频。渲染器读取随包地图，全程离线，不监听端口。
+
+### 输出和限制
+
+- 复用网页的地球着色器、地图数据、镜头、路线和播放时间轴。Windows 用 Skia 绘制标注，采用微软雅黑 UI，字体度量和抗锯齿可能与浏览器有差异。支持 30、60、120 fps，最长边 3840，最多 4096 个地点记录，任务最大 4 MiB。
+- 逐帧渲染，输出 H.264 High、8 位 4:2:0、可变码率、无声 MP4。120 fps 表示成片帧率。以 3840×2160、120 fps 为例，目标约 159 Mbps，实际大小随画面变化。建议预留估算大小三倍的空间。播放器也要支持相应规格。
+- OpenGL 离屏合成，CUDA 在显存中复制到编码缓冲，NVENC P5 HQ 编码。没有整帧 CPU 回读。CPU 负责脚本、矢量路径、瓦片解码、提交和 MP4 封装。遇到硬件不支持会明确失败，不自动降低规格。仍可使用网页端导出。
+- 分发包未做 Windows 代码签名。请从项目 Release 下载并核对 SHA-256。项目许可见 LICENSE，地形和边界来源见 annual/TERRAIN-SOURCES.md 和 atlas/BOUNDARIES.md。Node.js、SkiaSharp 的许可在 runtime，Koffi 的许可在 node_modules/koffi，NVENC 头文件许可在 tools/atlas-win。
+
+### 从源码构建及验证
+
+在仓库根目录使用 Windows x64、Python 3.10+、CUDA Toolkit 12.8 和系统 .NET Framework 4.x 编译器。运行以下命令，打包步骤会校验依赖散列值，输出文件须不存在。
+
+```powershell
+python -m pip install ziglang==0.14.1
+python tools/atlas-win/build-encoder.py build
+python tools/atlas-win/package.py build/encoder.dll Atlas-win-x64.zip
+Expand-Archive Atlas-win-x64.zip -DestinationPath build
+$env:NODE_PATH = (Resolve-Path build/Atlas/node_modules).Path
+build/Atlas/runtime/node.exe tools/atlas-win/test-canvas.cjs build/Atlas/runtime/libSkiaSharp.dll
+build/Atlas/runtime/node.exe tools/atlas-win/test-encoder.cjs build/Atlas/runtime/encoder.dll ffmpeg.exe
+```
+
+编码集成测试需要另外提供 FFmpeg。可从命令行运行 `Atlas.exe 路径.atlas-job`，成功返回 0，进度和耗时写到控制台。

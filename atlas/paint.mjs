@@ -1,8 +1,34 @@
-/* global globePoint, globeCameraMix, globeAngle, clamp */
+/* global initGlobe, globePoint, globeCameraMix, globeAngle, clamp */
 import {drawVehicle} from './vehicles.mjs?v=6';
-import {beforeLongFlight} from './motion.mjs?v=13';
+import {beforeLongFlight,plan,travel} from './motion.mjs?v=13';
+import {overviewStops} from './overview.mjs?v=12';
+import {regions} from './regions.mjs?v=15';
 
-import {regions} from './regions.mjs?v=14';
+export function initAtlas({stops,past,summary,lit},{update,regionCount,resolved}){
+ const groups=new Map();
+ if(summary)past=overviewStops(past,groups);
+ stops=overviewStops(stops,groups,summary);
+ window.setAnnualRealFootprint(0,{year:0,real:true,stops,canceled:[]});
+ const first=stops.find(p=>p.kind!=='pass')||stops[0];
+ const initial={lat:first?.lat??26,lon:first?.lon??108,zoom:1.04,showAll:true};
+ return initGlobe(0,{initial,update,shade,plan,travel,regionCount,past,summary,lit,paint:createPainter(stops,past,resolved)});
+}
+
+function shade(ctx,x,y,r,s){
+ if(r>Math.hypot(s.exporting?s.width:s.canvas.width,s.exporting?s.height:s.canvas.height)*.69)return;
+ const shadow=ctx.createRadialGradient(x-.45*r,y-.5*r,.28*r,x-.2*r,y-.22*r,1.27*r);
+ shadow.addColorStop(0,'#abbfff12');
+ shadow.addColorStop(.55,'#0525390d');
+ shadow.addColorStop(1,'#0006139a');
+ ctx.fillStyle=shadow;
+ ctx.fillRect(x-r,y-r,r*2,r*2);
+ const rim=ctx.createRadialGradient(x,y,r*.84,x,y,r);
+ rim.addColorStop(0,'transparent');
+ rim.addColorStop(.83,'#558cff2c');
+ rim.addColorStop(1,'#b4fcffac');
+ ctx.fillStyle=rim;
+ ctx.fillRect(x-r,y-r,r*2,r*2);
+}
 
 function track(a,b){
  const count=Math.max(6,Math.ceil(globeAngle(a,b)*40));
@@ -66,14 +92,14 @@ function label(ctx,name,x,y,focus,boxes,s){
   break;
  }
 }
-export function createPainter(stops,past){
+function createPainter(stops,past,resolved){
  const vectors=stops.map(globePoint),paths=[];
  // Show the departure city while arriving there, before a long flight
  // pulls the camera away. Only the label is anticipatory, never the fill.
  const departures=stops.map((_,i)=>beforeLongFlight(stops,i));
  const routeKeys=stops.map((v,i)=>i&&JSON.stringify([v.id,stops[i-1].id].sort()));
  const history=new Map(past?.map(v=>[v.id,{point:globePoint(v),visit:v}]));
- const layer=stops.length?regions(stops,past):null;
+ const layer=stops.length?regions(stops,past,resolved):null;
  function paint(s,c,project,R){
   const lighting=s.client.lit&&layer;
   const end=s.showAll?stops.length-1:s.index;

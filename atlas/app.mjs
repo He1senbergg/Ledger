@@ -1,6 +1,6 @@
 import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=9';
-import {attachVideoExport} from './video-export.mjs?v=5';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy,previewCanceled} from './camera.mjs?v=14';
+import {attachVideoExport} from './video-export.mjs?v=6';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy,previewCanceled} from './camera.mjs?v=15';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;

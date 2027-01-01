@@ -153,6 +153,7 @@ atlas/overview.mjs
 atlas/paint.mjs
 atlas/places-us.bin
 atlas/regions.mjs
+atlas/render-job.mjs
 atlas/style.css
 atlas/terrain/index.js
 atlas/terrain/r22-3.js
