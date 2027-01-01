@@ -13,7 +13,7 @@ import java.util.*
 import java.io.*
 import java.nio.charset.StandardCharsets
 
-open class Ledger : Activity() {
+open class Ledger : LedgerActivity() {
     private lateinit var theme: AppTheme
     private var web: WebView? = null
     private lateinit var webDialogs: LedgerWebDialogs
@@ -59,7 +59,6 @@ open class Ledger : Activity() {
         super.onCreate(b)
         theme = AppTheme.of(this)
         theme.apply(this)
-        AppRotation.restore(this)
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         root = column()
         root.setBackgroundColor(theme.surface)

@@ -1,6 +1,5 @@
 package cn.ledger.check7
 
-import android.app.Activity
 import android.content.*
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -10,7 +9,7 @@ import android.text.*
 import android.view.*
 import android.widget.*
 
-class IconStudio : Activity() {
+class IconStudio : LedgerActivity() {
     private lateinit var theme: AppTheme
     private lateinit var body: LinearLayout
     private var busy: Boolean = false

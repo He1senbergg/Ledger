@@ -32,8 +32,7 @@ object AppRotation {
         return mode(context) != ActivityInfo.SCREEN_ORIENTATION_SENSOR
     }
 
-    // Only the activity that hosts the ledger WebViews opts in. The shortcut has no window.
-    fun restore(activity: Ledger) {
+    fun restore(activity: LedgerActivity) {
         val desired: Int = mode(activity)
         if (activity.getRequestedOrientation() != desired) activity.setRequestedOrientation(desired)
     }

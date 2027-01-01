@@ -63,6 +63,11 @@ class ThemeButton : View {
         gear.addCircle(0f, 0f, 8f, Path.Direction.CW)
     }
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) syncLock()
+    }
+
     private fun syncLock() {
         locked = AppRotation.locked(context)
         val state = if (locked) "方向已锁定" else "自动旋转"

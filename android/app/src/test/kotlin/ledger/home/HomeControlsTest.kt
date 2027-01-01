@@ -70,6 +70,17 @@ class HomeControlsTest {
         send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP)
     }
 
+    @Test fun existingHomeRefreshesLockWhenFocusReturns() {
+        val activity = home()
+        val key = activity.button()
+        assertTrue(key.contentDescription.contains("方向已锁定"))
+        key.onWindowFocusChanged(false)
+        activity.getSharedPreferences("ledger_display", 0).edit()
+            .putInt("screen_rotation", ActivityInfo.SCREEN_ORIENTATION_SENSOR).commit()
+        key.onWindowFocusChanged(true)
+        assertTrue(key.contentDescription.contains("自动旋转"))
+    }
+
     @Test fun doubleTapOnlyChangesRotationAndSingleTapKeepsLock() {
         val activity = home()
         val key = activity.button()
