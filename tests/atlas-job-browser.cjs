@@ -29,6 +29,8 @@ async function check(browser,{width,height,userAgent,android=false,windows=false
  await page.click('#exportVideo');
  const dialog=page.locator('#videoExport'),button=page.locator('#videoJob');
  assert.equal(await button.isVisible(),windows);
+ const choice=page.locator('#videoWindowsCodec');
+ assert.equal(await choice.isVisible(),windows);
  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
  assert.ok(await page.locator('#videoStart').isEnabled());
  if(windows){
@@ -36,22 +38,29 @@ async function check(browser,{width,height,userAgent,android=false,windows=false
   await page.selectOption('[name=fps]','120');
   const help=await page.locator('#videoJobHelp').innerText();
   assert.match(help,/Atlas\.exe/);assert.match(help,/坐标/);
-  assert.match(await page.locator('#videoJobHelp a').getAttribute('href'),/releases\/tag\/atlas-windows-v0\.1\.0$/);
+  assert.match(await page.locator('#videoJobHelp a').getAttribute('href'),/releases\/tag\/atlas-windows-v0\.2\.0$/);
+  assert.equal(await choice.inputValue(),'avc');
+  const webEstimate=await page.locator('#videoEstimate').innerText();
   await context.setOffline(true);
-  const [file]=await Promise.all([page.waitForEvent('download'),button.click()]);
-  assert.match(file.suggestedFilename(),/^AtlasLedger-.*\.atlas-job$/);
-  const payload=await fs.readFile(await file.path(),'utf8');
-  assert.doesNotMatch(payload,/secret|2026-01|https:|token|storage/i);
   const {validateJob}=await import('../atlas/render-job.mjs');
-  const job=validateJob(JSON.parse(payload));
-  assert.deepEqual(job.stops.map(v=>v.name),['上海','杭州']);
-  assert.deepEqual(job.past.map(v=>v.name),['东京']);
-  const {width:w,height:h,fps}=job.options;
-  assert.deepEqual([w,h,fps,job.summary,job.lit],[3840,2160,120,true,true]);
-  assert.equal(await page.evaluate(opts=>globeExportLength(opts)*opts.fps,job.options),674);
-  assert.match(await page.locator('#videoStatus').innerText(),/已请求下载/);
-  assert.equal(await page.evaluate(()=>globeExporting),false);
-  await file.delete();
+  for(const codec of ['avc','avc-fast','hevc','av1']){
+   await choice.selectOption(codec);
+   assert.equal(await page.locator('#videoEstimate').innerText(),webEstimate);
+   assert.match(await page.locator('#videoWindowsSize').innerText(),['avc-fast','av1'].includes(codec)?/238\.9 Mbps · 预计 168 MB/:/159\.3 Mbps · 预计 112 MB/);
+   const [file]=await Promise.all([page.waitForEvent('download'),button.click()]);
+   assert.match(file.suggestedFilename(),/^AtlasLedger-.*\.atlas-job$/);
+   const payload=await fs.readFile(await file.path(),'utf8');
+   assert.doesNotMatch(payload,/secret|2026-01|https:|token|storage/i);
+   const job=validateJob(JSON.parse(payload));
+   assert.deepEqual(job.stops.map(v=>v.name),['上海','杭州']);
+   assert.deepEqual(job.past.map(v=>v.name),['东京']);
+   const {width:w,height:h,fps}=job.options;
+   assert.deepEqual([w,h,fps,job.options.codec,job.summary,job.lit],[3840,2160,120,codec,true,true]);
+   assert.equal(await page.evaluate(opts=>globeExportLength(opts)*opts.fps,job.options),674);
+   assert.match(await page.locator('#videoStatus').innerText(),/已请求下载/);
+   assert.equal(await page.evaluate(()=>globeExporting),false);
+   await file.delete();
+  }
  }
  await page.click('#videoCancel');
  assert.ok(!await dialog.isVisible());

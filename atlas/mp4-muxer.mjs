@@ -494,7 +494,9 @@ var vpcC = (track) => {
     // Codec initialization data size
   ]);
 };
-var av1C = () => {
+var av1C = (track) => {
+  const config = track.info.decoderConfig?.description;
+  if (config) return box("av1C", [new Uint8Array(config)]);
   let marker = 1;
   let version = 1;
   let firstByte = (marker << 7) + version;

@@ -19,6 +19,21 @@ const colors = [
   [0,0,255], [255,0,255], [0,255,255], [255,255,255]
 ];
 
+function draw(g,texture,submit) {
+  g.bindTexture(g.TEXTURE_2D,texture);
+  g.texSubImage2D(g.TEXTURE_2D,0,0,0,width,height,g.RGBA,g.UNSIGNED_BYTE,Buffer.alloc(width*height*4));
+  const tiles=colors.map(rgb=>Buffer.alloc(360*270*4,Buffer.from([...rgb,255])));
+  function tile(x,y,color) {
+    g.texSubImage2D(g.TEXTURE_2D,0,(x-1)*120,y*135,360,270,g.RGBA,g.UNSIGNED_BYTE,tiles[color]);
+  }
+  colors.forEach((_,i)=>tile(4+(i%4)*8,i<4?4:12,i));
+  for (let i=0;i<count;i++) {
+    for (let bit=0;bit<8;bit++) tile(4*bit+2,0,(i>>bit)&1?7:0);
+    assert.equal(g.getError(),g.NO_ERROR);
+    submit(i);
+  }
+}
+
 function encode(file) {
   const gl=openGL(width,height);
   const {g,texture}=gl;
@@ -31,18 +46,7 @@ function encode(file) {
     fs.unlinkSync(file);
     assert.equal(start(),0,error());
     try {
-      g.bindTexture(g.TEXTURE_2D,texture);
-      g.texSubImage2D(g.TEXTURE_2D,0,0,0,width,height,g.RGBA,g.UNSIGNED_BYTE,Buffer.alloc(width*height*4));
-      const tiles=colors.map(rgb=>Buffer.alloc(360*270*4,Buffer.from([...rgb,255])));
-      function tile(x,y,color) {
-        g.texSubImage2D(g.TEXTURE_2D,0,(x-1)*120,y*135,360,270,g.RGBA,g.UNSIGNED_BYTE,tiles[color]);
-      }
-      colors.forEach((_,i)=>tile(4+(i%4)*8,i<4?4:12,i));
-      for (let i=0;i<count;i++) {
-        for (let bit=0;bit<8;bit++) tile(4*bit+2,0,(i>>bit)&1?7:0);
-        assert.equal(g.getError(),g.NO_ERROR);
-        assert.equal(frame(),0,error());
-      }
+      draw(g,texture,()=>assert.equal(frame(),0,error()));
     } finally {
       assert.equal(close(),0,error());
     }
@@ -72,14 +76,19 @@ function verify(file) {
   const ticks=Number(trace.stderr.match(/num_units_in_tick.*= (\d+)/)?.[1]);
   const scale=Number(trace.stderr.match(/time_scale.*= (\d+)/)?.[1]);
   assert.equal(scale/(2*ticks),fps);
+  verifyDecoded(file,'h264');
+}
+
+function verifyDecoded(file,codec) {
   const result=spawnSync(ffmpeg,[
-    '-hide_banner','-r','120','-i',file,'-vf','scale=32:16:flags=neighbor',
+    '-hide_banner','-xerror',...(file.endsWith('.h264')?['-r','120']:[]),'-i',file,'-vf','scale=32:16:flags=neighbor',
     '-pix_fmt','rgb24','-fps_mode','passthrough','-f','rawvideo','pipe:1'
   ]);
   if(result.error) throw result.error;
   const log=result.stderr.toString();
   assert.equal(result.status,0,log);
-  assert.match(log,/h264 \(High\).*bt709\/bt709\/iec61966-2-1.*3840x2160/);
+  assert.ok(log.includes('Video: '+codec));
+  assert.match(log,/bt709\/bt709\/iec61966-2-1.*3840x2160/);
   assert.equal(result.stdout.length,count*32*16*3);
   for (let i=0;i<count;i++) {
     const index=(x,y)=>((16*i+y)*32+x)*3;
@@ -95,12 +104,38 @@ function verify(file) {
   console.log('125 frames passed at 3840x2160p120');
 }
 
-const temp=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-nvenc-test-'));
-const file=path.join(temp,'色彩.h264');
-try {
-  encode(file);
-  verify(file);
-} finally {
-  fs.rmSync(file,{force:true});
-  fs.rmdirSync(temp);
+async function testPipe(temp,codec) {
+  const {videoPipe}=await import('./pipe.mjs');
+  const {nvenc}=await import('./main.mjs');
+  const file=path.join(temp,codec+'.mp4');
+  const format=codec==='avc-fast'?'avc':codec;
+  const gl=openGL(width,height);
+  let pipe;
+  try {
+    pipe=await videoPipe(file,{width,height,fps,codec:format});
+    const sink=nvenc(path.dirname(path.resolve(dll)),pipe.writer,{width,height,fps,codec},()=>{});
+    sink.open(gl);
+    try { draw(gl.g,gl.texture,i=>sink.frame(gl,i,count)); }
+    finally { sink.close(); }
+    await pipe.finish(count);
+    verifyDecoded(file,format==='avc'?'h264':format);
+  } finally {
+    await pipe?.finish();
+    gl.close();
+    fs.rmSync(file,{force:true});
+  }
 }
+
+async function test() {
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-nvenc-test-'));
+  const file=path.join(temp,'色彩.h264');
+  try {
+    encode(file);
+    verify(file);
+    for(const codec of ['avc','avc-fast','hevc','av1'])await testPipe(temp,codec);
+  } finally {
+    fs.rmSync(file,{force:true});
+    fs.rmdirSync(temp);
+  }
+}
+test().catch(error=>{console.error(error);process.exitCode=1;});

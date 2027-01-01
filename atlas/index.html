@@ -87,8 +87,14 @@
   <p id="videoStatus" role="status" aria-live="polite"></p>
   <button id="videoStart" type="submit" class="primary">生成 MP4</button>
   <section id="videoWindows" hidden>
+   <label>Windows 后台编码<select id="videoWindowsCodec" name="windowsCodec">
+    <option value="avc" selected>H.264（兼容性好）</option>
+    <option value="avc-fast">H.264（快速，高码率）</option>
+    <option value="hevc">HEVC / H.265（需播放器支持）</option>
+    <option value="av1">AV1（高码率，需显卡和播放器支持）</option>
+   </select></label>
    <small id="videoWindowsSize"></small>
-   <small id="videoJobHelp">解压 <a href="https://github.com/He1senbergg/Ledger/releases/tag/atlas-windows-v0.1.0" target="_blank" rel="noopener noreferrer">Windows 渲染器</a>，将 .atlas-job 拖到 Atlas.exe，用 NVIDIA NVENC 离线生成视频。任务含地名、坐标、年份和路线，可能包含历史地点。请妥善保管，用后删除。</small>
+   <small id="videoJobHelp">解压 <a href="https://github.com/He1senbergg/Ledger/releases/tag/atlas-windows-v0.2.0" target="_blank" rel="noopener noreferrer">Windows 渲染器</a>，将 .atlas-job 拖到 Atlas.exe，用 NVIDIA NVENC 离线生成视频。任务含地名、坐标、年份和路线，可能包含历史地点。请妥善保管，用后删除。</small>
    <button id="videoJob" type="button" aria-describedby="videoJobHelp">下载 Windows 后台渲染任务</button>
   </section>
   <button id="videoCancel" type="button">关闭</button>
@@ -136,6 +142,6 @@
 <script src="../annual/terrain-hires/index.js?v=bmng200407-v1"></script>
 <script src="terrain/index.js?v=2"></script>
 <script src="../annual/globe.js?v=atlas-video-5"></script>
-<script type="module" src="app.mjs?v=19"></script>
+<script type="module" src="app.mjs?v=20"></script>
 </body>
 </html>

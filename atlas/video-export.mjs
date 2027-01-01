@@ -1,4 +1,4 @@
-import {createJob,windowsBitrate} from './render-job.mjs?v=1';
+import {createJob,windowsBitrate} from './render-job.mjs?v=2';
 
 const $=id=>document.getElementById(id);
 const dialog=$('videoExport'),form=$('videoOptions'),start=$('videoStart'),cancel=$('videoCancel');
@@ -43,7 +43,10 @@ function preview(){
  const opts=options(),{width,height,fps}=opts,seconds=globeExportLength(opts),mb=Math.round(rate(opts)*seconds/8e6);
  const hevcMode=$('videoHevcMode');
  const size=$('videoWindowsSize');
- if(size)size.textContent='独立渲染约 '+Math.ceil(windowsBitrate(opts)*seconds/8e6)+' MB，按高画质目标码率估算。';
+ if(size&&form.windowsCodec){
+  const bitrate=windowsBitrate({...opts,codec:form.windowsCodec.value});
+  size.textContent='目标码率 '+(bitrate/1e6).toFixed(1)+' Mbps · 预计 '+Math.ceil(bitrate*seconds/8e6)+' MB';
+ }
  if(hevcMode)hevcMode.hidden=appHost||!form.hardware.checked;
  $('videoSaveMode').hidden=appHost||typeof window.showSaveFilePicker!=='function';
  $('videoEstimate').textContent=width+' × '+height+' · '+fps+' fps · 约 '+Math.ceil(seconds)+' 秒 / '+mb+' MB（码率估算）'+(!appHost&&!form.saveFile.checked&&mb>640?'；长视频建议指定文件或使用 App。':'');
@@ -63,7 +66,7 @@ export function attachVideoExport(){
   $('videoJob').onclick=()=>{
    if(controller||!footprintState?.f.stops.length)return;
    try{
-    const job=createJob(footprintState,options());
+    const job=createJob(footprintState,{...options(),codec:form.windowsCodec.value});
     const name='AtlasLedger-'+new Date().toISOString().replace(/[:.]/g,'-')+'.atlas-job';
     download(new Blob([JSON.stringify(job)],{type:'application/json'}),name);
     status.textContent='已请求下载任务文件。把它拖到 Windows 渲染器即可开始，渲染时可关闭网页。';
@@ -183,7 +186,7 @@ function trackExport(){
 }
 async function encodeVideo(opts,signal,name,fileHandle,tracker){
  const candidates=await codecCandidates(opts);signal.throwIfAborted();
- const {Muxer,StreamTarget}=await import('./mp4-muxer.mjs?v=5.2.2');signal.throwIfAborted();
+ const {Muxer,StreamTarget}=await import('./mp4-muxer.mjs?v=5.2.2-1');signal.throwIfAborted();
  let encoder,error,needsAbort=false,offset=0,buffered=0,file;
  const queue=[],parts=[];
  const native=!!port;

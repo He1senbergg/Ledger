@@ -4,7 +4,7 @@ import {mkdtemp,readFile,writeFile,unlink,rmdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runInThisContext} from 'node:vm';
-import {createJob,validateJob} from '../atlas/render-job.mjs';
+import {createJob,validateJob,windowsBitrate} from '../atlas/render-job.mjs';
 import {initJob,readJob} from '../tools/atlas-win/job.mjs';
 import {overviewStops} from '../atlas/overview.mjs';
 
@@ -25,6 +25,23 @@ test('job keeps only route fields, shared anchors and visible history',()=>{
  assert.deepEqual(job.stops.map(v=>[v.id,v.tripId,v.date,v.carry]),[[1,1,'2025',true],[2,1,'2026',false]]);
  assert.deepEqual(job.past.map(v=>v.name),['上海','东京']);
  assert.deepEqual(createJob(scene(false),opts).past.map(v=>v.name),['上海']);
+});
+
+test('Windows jobs keep codec choice and default to AVC for earlier files',()=>{
+ const legacy=createJob(scene(),opts);
+ assert.equal(legacy.options.codec,'avc');
+ delete legacy.options.codec;
+ assert.equal(validateJob(legacy).options.codec,'avc');
+ for(const codec of ['avc','avc-fast','hevc','av1']){
+  const job=createJob(scene(),{...opts,codec});
+  const decoded=validateJob(JSON.parse(JSON.stringify(job)));
+  assert.equal(decoded.options.codec,codec);
+  assert.equal(windowsBitrate(decoded.options),['avc-fast','av1'].includes(codec)?238878720:159252480);
+ }
+ for(const codec of [null,'','auto','h264','../av1',['avc'],{},42]){
+  assert.throws(()=>validateJob({...legacy,options:{...legacy.options,codec}}),/任务编码格式无效/);
+ }
+ assert.throws(()=>validateJob({...legacy,options:{...legacy.options,bitrate:1}}),/任务格式不正确/);
 });
 
 test('unexpected keys, paths, scripts and invalid parameters are rejected',async()=>{
@@ -54,8 +71,11 @@ test('offline job uses the globe clock, grouped names and packaged city boundari
  }
  const dir=await mkdtemp(join(tmpdir(),'atlas-job-')),path=join(dir,'route.atlas-job');
  try{
-  await writeFile(path,JSON.stringify(createJob(scene(),opts)),{flag:'wx'});
+  const legacy=createJob(scene(),opts);
+  delete legacy.options.codec;
+  await writeFile(path,JSON.stringify(legacy),{flag:'wx'});
   const job=await readJob(path);
+  assert.equal(job.options.codec,'avc');
   const state=await initJob(job);
   assert.equal(state.client.paint.regionsReady(),true);
   assert.equal(state.f.stops[0].anchor,state.client.past[0].anchor);
