@@ -83,7 +83,7 @@ async function render(job,bin,sink,signal) {
     if(await sink.open(gl)===false)return;
     gl.graphics();
     await globalThis.exportGlobeFrames({...job.options,signal,
-      lane:sink.lane,
+      lane:sink.lane,segment:sink.segment,
       // Decoding is synchronous here. Let the queued onload callbacks run.
       waitForTerrain:()=>new Promise(resolve=>setImmediate(resolve)),
       compose(sky,layers,labels,surface) {

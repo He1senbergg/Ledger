@@ -1,6 +1,6 @@
 /* global disposeGlobe,requestGlobeFrame,stopPlayback,
           setGlobeIndex,globeFrame,clamp,deg,rad,GLOBE_MAX_ZOOM */
-import {initAtlas} from './paint.mjs?v=15';
+import {initAtlas} from './paint.mjs?v=16';
 import {controls,reframe} from './motion.mjs?v=13';
 const canvas=document.getElementById('globeCanvas');
 const pointers=new Map();

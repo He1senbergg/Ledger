@@ -5,6 +5,8 @@ import {performance} from 'node:perf_hooks';
 import {readJob} from './job.mjs';
 import {windowsBitrate,windowsPreset} from '../../atlas/render-job.mjs';
 import {videoPipe} from './pipe.mjs';
+import {render} from './render.cjs';
+import {segmented,capacity} from './segment.mjs';
 import {renderVideo} from './parallel.mjs';
 const koffi=createRequire(import.meta.url)('koffi');
 
@@ -15,13 +17,13 @@ export function nvenc(bin,file,{width,height,fps,codec='avc'},progress) {
   const frame=dll.func('int atlas_frame()'), close=dll.func('int atlas_close()');
   const error=dll.func('str atlas_error()');
   const bitrate=windowsBitrate({width,height,fps,codec});
-  const format=['avc','hevc','av1'].indexOf(codec==='avc-fast'?'avc':codec),preset=windowsPreset(codec);
+  const format=['avc','hevc','av1'].indexOf(codec==='avc-fast'?'avc':codec==='av1-fast'?'av1':codec),preset=windowsPreset(codec);
   let active=false;
   const check=result=>{if(result)throw Error('NVENC '+error());};
   return {
     share:dll.func('int atlas_share()'),
     open(gl) {
-      console.log(gl.renderer+' | NVENC '+['H.264','HEVC','AV1'][format]+' P'+preset+' HQ | '+width+'×'+height+' '+fps+' fps | '+(bitrate/1e6).toFixed(1)+' Mbps');
+      console.error(gl.renderer+' | NVENC '+['H.264','HEVC','AV1'][format]+' P'+preset+' HQ | '+width+'×'+height+' '+fps+' fps | '+(bitrate/1e6).toFixed(1)+' Mbps');
       check(open(file,gl.texture,width,height,fps,bitrate,...(typeof file==='string'?[]:[format,preset])));
       active=true;
     },
@@ -46,7 +48,6 @@ async function main() {
   process.once('SIGINT',cancel);
   let pipe,frames=0,reported=0,last=0;
   try {
-    pipe=await videoPipe(temp,{...job.options,codec:job.options.codec==='avc-fast'?'avc':job.options.codec});
     const progress=(n,total)=>{
       frames=total;
       const now=performance.now(),seconds=(now-start)/1000;
@@ -55,11 +56,21 @@ async function main() {
         console.log(n+'/'+total+' 帧 · 已耗时 '+seconds.toFixed(1)+' 秒 · 预计剩余 '+(n>15?Math.ceil(seconds*(total-n)/n)+' 秒':'计算中'));
       }
     };
-    const sink=nvenc(bin,pipe.writer,job.options,progress);
-    await renderVideo(job,bin,sink,controller.signal);
-    if(frames>reported)progress(frames,frames);
-    console.log('正在封装 MP4…');
-    await pipe.finish(frames);
+    const fast=job.options.codec==='av1-fast';
+    const count=fast?capacity(job):1;
+    if(count>1){
+      console.log(count+' 个进程并行绘制 · NVENC AV1 P1 HQ · 按关键帧分段');
+      await segmented(job,temp,count,progress,controller.signal);
+    }else{
+      const codec=fast?'av1':job.options.codec==='avc-fast'?'avc':job.options.codec;
+      pipe=await videoPipe(temp,{...job.options,codec});
+      const sink=nvenc(bin,pipe.writer,job.options,progress);
+      if(fast)console.log('单进程导出 · 保持 AV1 极速编码参数');
+      await (fast?render:renderVideo)(job,bin,sink,controller.signal);
+      if(frames>reported)progress(frames,frames);
+      console.log('正在封装 MP4…');
+      await pipe.finish(frames);
+    }
     controller.signal.throwIfAborted();
     try {fs.linkSync(temp,output);}
     catch(e){

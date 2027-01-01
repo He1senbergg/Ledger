@@ -2,7 +2,7 @@
 import {drawVehicle} from './vehicles.mjs?v=6';
 import {beforeLongFlight,plan,travel} from './motion.mjs?v=13';
 import {overviewStops} from './overview.mjs?v=12';
-import {regions} from './regions.mjs?v=15';
+import {regions} from './regions.mjs?v=16';
 
 export function initAtlas({stops,past,summary,lit},{update,regionCount,resolved}){
  const groups=new Map();

@@ -37,6 +37,7 @@ struct Session {
     HANDLE file;
     bool framed;
     unsigned width, height;
+    unsigned capacity;
     Slot slots[depth];
     uint64_t submitted, written;
     uint64_t queued;
@@ -152,7 +153,10 @@ int start(unsigned texture, unsigned fps, unsigned bitrate, Codec codec, int spe
     init.encodeConfig = &config;
     NV(nvEncInitializeEncoder(s.encoder, &init));
 
-    for (Slot &slot : s.slots) {
+    // Independent AV1 workers each own a ring and only need two spare slots.
+    s.capacity = codec == AV1 && speed == 1 ? 5 : depth;
+    for (unsigned i = 0; i < s.capacity; ++i) {
+        Slot &slot = s.slots[i];
         CUDA(cuEventCreate(&slot.copied, CU_EVENT_DISABLE_TIMING | CU_EVENT_BLOCKING_SYNC));
         CUDA(cuMemAllocPitch(&slot.pixels, &slot.pitch, s.width * 4, s.height, 16));
         NV_ENC_REGISTER_RESOURCE reg = {};
@@ -174,7 +178,7 @@ int start(unsigned texture, unsigned fps, unsigned bitrate, Codec codec, int spe
 }
 
 int drain(Session &s) {
-    Slot &slot = s.slots[s.written % depth];
+    Slot &slot = s.slots[s.written % s.capacity];
     NV_ENC_LOCK_BITSTREAM lock = {};
     lock.version = NV_ENC_LOCK_BITSTREAM_VER;
     lock.outputBitstream = slot.output;
@@ -196,7 +200,7 @@ int drain(Session &s) {
 }
 
 int submit(Session &s) {
-    Slot &slot = s.slots[s.submitted % depth];
+    Slot &slot = s.slots[s.submitted % s.capacity];
     CUDA(cuEventSynchronize(slot.copied));
 
     NV_ENC_MAP_INPUT_RESOURCE input = {};
@@ -239,7 +243,6 @@ int pump(Session &s) {
         if (result == WAIT_OBJECT_0 + 1) return 0;
         if (result != WAIT_OBJECT_0) return fail("Wait for input", GetLastError());
         if (submit(s)) return -1;
-        // Leave seven slots available for render work while waiting for the oldest packet.
         if (s.submitted - s.written >= 3) {
             if (drain(s)) return -1;
             if (!ReleaseSemaphore(s.space, 1, nullptr)) return fail("Return encoder slot", GetLastError());
@@ -319,8 +322,8 @@ static int openSession(const wchar_t *path, HANDLE stream, unsigned texture, int
         release();
         return -1;
     }
-    s.ready = CreateSemaphoreW(nullptr, 0, depth, nullptr);
-    if (s.ready) s.space = CreateSemaphoreW(nullptr, depth, depth, nullptr);
+    s.ready = CreateSemaphoreW(nullptr, 0, s.capacity, nullptr);
+    if (s.ready) s.space = CreateSemaphoreW(nullptr, s.capacity, s.capacity, nullptr);
     if (s.space) s.stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (s.stop) s.worker = CreateThread(nullptr, 0, encode, &s, 0, nullptr);
     if (!s.worker) {
@@ -401,7 +404,7 @@ static int enqueue(Session &s, CUgraphicsResource texture) {
     DWORD resultWait = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
     if (resultWait == WAIT_OBJECT_0) return fail("Encoder thread stopped", 0, s.workerError);
     if (resultWait != WAIT_OBJECT_0 + 1) return fail("Wait for free encoder slot", GetLastError());
-    Slot &slot = s.slots[s.queued % depth];
+    Slot &slot = s.slots[s.queued % s.capacity];
     // Map and unmap order the CUDA copy between WGL draws to this shared texture.
     CUDA(cuGraphicsMapResources(1, &texture, s.stream));
     CUDA_MEMCPY2D copy = {};

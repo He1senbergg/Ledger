@@ -4,10 +4,10 @@ const fields=['id','tripId','name','overviewName','country','date','lat','lon','
  'connectFromPrevious','confirmed','carry'];
 const maxVisits=4096;
 const videoFields=['width','height','logicalWidth','fps'];
-const codecs=['avc','avc-fast','hevc','av1'];
-export const windowsPreset=codec=>codec==='avc-fast'||codec==='av1'?4:5;
+const codecs=['avc','avc-fast','hevc','av1','av1-fast'];
+export const windowsPreset=codec=>codec==='av1-fast'?1:codec==='avc-fast'||codec==='av1'?4:5;
 export const windowsBitrate=({width,height,fps,codec})=>
- Math.max(8000000,Math.round(width*height*fps*(windowsPreset(codec)===4 ? .24 : .16)));
+ Math.max(8000000,Math.round(width*height*fps*(codec==='av1-fast'?400e6/(3840*2160*120):windowsPreset(codec)===4 ? .24 : .16)));
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&
  Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 const label=text=>typeof text==='string'&&text.length<=100&&

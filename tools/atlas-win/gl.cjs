@@ -156,6 +156,7 @@ function openGL(width, height) {
         g.bindTexture(g.TEXTURE_2D,tex);
       });
       g.drawArrays(g.TRIANGLE_STRIP,0,4);
+      flush();
       g.useProgram(earthProgram);
       bindFbo(36160,earth.buffer);
       check();

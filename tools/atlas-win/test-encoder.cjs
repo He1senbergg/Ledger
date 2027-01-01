@@ -108,7 +108,7 @@ async function testPipe(temp,codec) {
   const {videoPipe}=await import('./pipe.mjs');
   const {nvenc}=await import('./main.mjs');
   const file=path.join(temp,codec+'.mp4');
-  const format=codec==='avc-fast'?'avc':codec;
+  const format=codec==='avc-fast'?'avc':codec==='av1-fast'?'av1':codec;
   const gl=openGL(width,height);
   let pipe;
   try {
@@ -132,7 +132,7 @@ async function test() {
   try {
     encode(file);
     verify(file);
-    for(const codec of ['avc','avc-fast','hevc','av1'])await testPipe(temp,codec);
+    for(const codec of ['avc','avc-fast','hevc','av1','av1-fast'])await testPipe(temp,codec);
   } finally {
     fs.rmSync(file,{force:true});
     fs.rmdirSync(temp);

@@ -33,12 +33,12 @@ function outline(s,project,R,shape,city){
  const {paths,center,radius}=shape;
  const [cx,cy,z]=project(center),ox=s.width/2,oy=s.height/2-3;
  if(z< -radius||cx< -radius*R||cy< -radius*R||cx>s.width+radius*R||cy>s.height+radius*R)return;
- const path=new Path2D();
+ const path=new Path2D(),tmp=[];
  for(const {path:ring,spans} of paths){
-  if(spans.length>1&&!spans.some(part=>project(part.center)[2]>=-part.radius))continue;
+  if(spans.length>1&&!spans.some(part=>project(part.center,tmp)[2]>=-part.radius))continue;
   let first=true,px,py;
   function vertex(i){
-   let [x,y,d]=project(ring[i]);
+   const p=project(ring[i],tmp);let x=p[0],y=p[1],d=p[2];
    // Collapse the hidden part of a crossing ring onto the globe limb.
    if(d<0){
     const scale=R/(Math.hypot(x-ox,y-oy)||1);
@@ -50,7 +50,7 @@ function outline(s,project,R,shape,city){
    first=false;px=x;py=y;
   }
   for(const {center,radius,start,end} of spans){
-   const [x,y,d]=project(center),margin=radius*R+2;
+   const p=project(center,tmp),x=p[0],y=p[1],d=p[2],margin=radius*R+2;
    if(spans.length===1&&d< -radius)break;
    // Outside one viewport edge, the chord preserves the winding of the
    // polygon. Retain both endpoints and never shortcut a limb crossing.

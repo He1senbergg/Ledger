@@ -38,15 +38,15 @@ async function check(browser,{width,height,userAgent,android=false,windows=false
   await page.selectOption('[name=fps]','120');
   const help=await page.locator('#videoJobHelp').innerText();
   assert.match(help,/Atlas\.exe/);assert.match(help,/坐标/);
-  assert.match(await page.locator('#videoJobHelp a').getAttribute('href'),/releases\/tag\/atlas-windows-v0\.3\.0$/);
+  assert.match(await page.locator('#videoJobHelp a').getAttribute('href'),/releases\/tag\/atlas-windows-v0\.4\.0$/);
   assert.equal(await choice.inputValue(),'avc');
   const webEstimate=await page.locator('#videoEstimate').innerText();
   await context.setOffline(true);
   const {validateJob}=await import('../atlas/render-job.mjs');
-  for(const codec of ['avc','avc-fast','hevc','av1']){
+  for(const codec of ['avc','avc-fast','hevc','av1','av1-fast']){
    await choice.selectOption(codec);
    assert.equal(await page.locator('#videoEstimate').innerText(),webEstimate);
-   assert.match(await page.locator('#videoWindowsSize').innerText(),['avc-fast','av1'].includes(codec)?/238\.9 Mbps · 预计 168 MB/:/159\.3 Mbps · 预计 112 MB/);
+   assert.match(await page.locator('#videoWindowsSize').innerText(),codec==='av1-fast'?/400\.0 Mbps · 预计 281 MB/:['avc-fast','av1'].includes(codec)?/238\.9 Mbps · 预计 168 MB/:/159\.3 Mbps · 预计 112 MB/);
    const [file]=await Promise.all([page.waitForEvent('download'),button.click()]);
    assert.match(file.suggestedFilename(),/^AtlasLedger-.*\.atlas-job$/);
    const payload=await fs.readFile(await file.path(),'utf8');

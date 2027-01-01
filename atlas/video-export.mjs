@@ -1,4 +1,4 @@
-import {createJob,windowsBitrate} from './render-job.mjs?v=2';
+import {createJob,windowsBitrate} from './render-job.mjs?v=3';
 
 const $=id=>document.getElementById(id);
 const dialog=$('videoExport'),form=$('videoOptions'),start=$('videoStart'),cancel=$('videoCancel');

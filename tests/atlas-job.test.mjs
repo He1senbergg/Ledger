@@ -7,6 +7,7 @@ import {runInThisContext} from 'node:vm';
 import {createJob,validateJob,windowsBitrate} from '../atlas/render-job.mjs';
 import {initJob,readJob} from '../tools/atlas-win/job.mjs';
 import {overviewStops} from '../atlas/overview.mjs';
+import {fixture} from '../tools/atlas-win/benchmark-140.cjs';
 
 const opts={width:3840,height:2160,logicalWidth:1280,fps:120,token:'secret'};
 function scene(lit=true){
@@ -32,11 +33,11 @@ test('Windows jobs keep codec choice and default to AVC for earlier files',()=>{
  assert.equal(legacy.options.codec,'avc');
  delete legacy.options.codec;
  assert.equal(validateJob(legacy).options.codec,'avc');
- for(const codec of ['avc','avc-fast','hevc','av1']){
+ for(const codec of ['avc','avc-fast','hevc','av1','av1-fast']){
   const job=createJob(scene(),{...opts,codec});
   const decoded=validateJob(JSON.parse(JSON.stringify(job)));
   assert.equal(decoded.options.codec,codec);
-  assert.equal(windowsBitrate(decoded.options),['avc-fast','av1'].includes(codec)?238878720:159252480);
+  assert.equal(windowsBitrate(decoded.options),codec==='av1-fast'?400000000:['avc-fast','av1'].includes(codec)?238878720:159252480);
  }
  for(const codec of [null,'','auto','h264','../av1',['avc'],{},42]){
   assert.throws(()=>validateJob({...legacy,options:{...legacy.options,codec}}),/任务编码格式无效/);
@@ -86,6 +87,9 @@ test('offline job uses the globe clock, grouped names and packaged city boundari
   state.client.regionCount=x=>count=x;
   state.client.paint.refreshCount();
   assert.deepEqual(count,{cities:1,countries:1,unmatched:0,countryOnly:0});
+  const sample=validateJob(fixture('av1-fast'));
+  await initJob(sample);
+  assert.equal(globeExportLength(sample.options)*120,16800);
   await writeFile(path,'{"secret":');
   await assert.rejects(readJob(path),{message:'无法解析任务文件，请从 Atlas 重新下载。'});
  }finally{

@@ -2,7 +2,7 @@ import {open,readFile} from 'node:fs/promises';
 import {gunzipSync} from 'node:zlib';
 import {validateJob} from '../../atlas/render-job.mjs';
 import {initAtlas} from '../../atlas/paint.mjs';
-import {regionPoints} from '../../atlas/regions.mjs?v=15';
+import {regionPoints} from '../../atlas/regions.mjs?v=16';
 import {matchRegions} from '../../atlas/boundary-worker.mjs';
 
 export async function readJob(path){

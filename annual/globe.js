@@ -103,7 +103,9 @@ function hiresTile(key){
 }
 // A projected tile can bow past its corners. Bound the interpolation error
 // on each axis by (angular step)^2 / 8, plus one raster pixel.
+let lastVis;
 function visibleHires(s,R,W,H){
+ if(lastVis&&lastVis.index===TERRAIN_HIRES_INDEX&&lastVis.lat===s.lat&&lastVis.lon===s.lon&&lastVis.R===R&&lastVis.W===W&&lastVis.H===H)return lastVis.cells;
  const L=rad(s.lon),B=rad(s.lat),sinB=Math.sin(B),cosB=Math.cos(B);
  const pad=rad(2.5)**2/4+1/R,xMax=W/(2*R)+pad,yMax=(H/2+3)/R+pad;
  const cells=[];
@@ -125,6 +127,7 @@ function visibleHires(s,R,W,H){
    cells.push(key);
   }
  }
+ lastVis={index:TERRAIN_HIRES_INDEX,lat:s.lat,lon:s.lon,R,W,H,cells};
  return cells;
 }
 function hiresKeys(s,R,W,H,rect){
@@ -944,7 +947,7 @@ function globeExportLength({width,height,logicalWidth,fps}){
  return globeExportPlan({...s,...s.client.initial,exporting:true,width:logicalWidth,height:height*logicalWidth/width},fps).total/fps;
 }
 // Export uses a separate camera and clock, but the same terrain and painter.
-async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame,compose,waitForTerrain,lane}){
+async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame,compose,waitForTerrain,lane,segment}){
  const live=footprintState;if(!live?.client||!live.f.stops.length||globeExporting)throw Error('当前没有可导出的足迹');
  if(typeof TERRAIN_HIRES_INDEX==='undefined'||!Object.values(TERRAIN_HIRES_INDEX).some(name=>name.startsWith('r')))throw Error('高清地形索引加载失败，请刷新重试');
  const take=()=>signal.throwIfAborted();
@@ -1010,7 +1013,11 @@ async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame,c
    for(let px=dx*x;px<W;px+=dx)for(let py=dy*y;py<H;py+=dy){bg.beginPath();bg.arc(px,py,r,0,Math.PI*2);bg.fill();}
   }
   let rendered;
+  segment?.begin(total);
   for(let i=0;i<total;i++){
+   // Each offline process visits its own GOPs. The loop below still advances
+   // through every camera phase boundary when jumping to the next GOP.
+   if(segment&&Math.floor(i/segment.block)%segment.count!==segment.id)continue;
    take();const t=i*1000/fps;
    // Visit every phase boundary, even when it falls between video frames.
    while(s.play&&s.player){
@@ -1060,7 +1067,7 @@ function drawGlobe(s){
  // are still accepted, and image completion repaints the latest camera.
  if(!s.play&&!cameraTerrainReady(s,s))return;
  let R=Math.min(W*.414,H*.43)*s.zoom,cx=W/2,cy=H/2-3,L=rad(s.lon),B=rad(s.lat),sinL=Math.sin(L),cosL=Math.cos(L),sinB=Math.sin(B),cosB=Math.cos(B);
- function project(v){let [x,y,z]=v,h=-x*sinL+z*cosL,d=x*cosL*cosB+y*sinB+z*sinL*cosB,vert=-x*cosL*sinB+y*cosB-z*sinL*sinB;return [cx+R*h,cy-R*vert,d]}
+ function project(v,out=[]){let x=v[0],y=v[1],z=v[2],h=-x*sinL+z*cosL,d=x*cosL*cosB+y*sinB+z*sinL*cosB,vert=-x*cosL*sinB+y*cosB-z*sinL*sinB;out[0]=cx+R*h;out[1]=cy-R*vert;out[2]=d;return out}
  if(ctx.traceGlobeLine)project.trace=vectors=>ctx.traceGlobeLine(vectors,cx,cy,R,sinL,cosL,sinB,cosB);
  ctx.clearRect(0,0,W,H);const back=earthBackdrop(s);if(back!==ctx)back.clearRect(0,0,W,H);
  if(!s.client||R<Math.hypot(cx,H-cy)){
