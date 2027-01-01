@@ -38,7 +38,7 @@ async function check(browser,{width,height,userAgent,android=false,windows=false
   await page.selectOption('[name=fps]','120');
   const help=await page.locator('#videoJobHelp').innerText();
   assert.match(help,/Atlas\.exe/);assert.match(help,/坐标/);
-  assert.match(await page.locator('#videoJobHelp a').getAttribute('href'),/releases\/tag\/atlas-windows-v0\.2\.0$/);
+  assert.match(await page.locator('#videoJobHelp a').getAttribute('href'),/releases\/tag\/atlas-windows-v0\.3\.0$/);
   assert.equal(await choice.inputValue(),'avc');
   const webEstimate=await page.locator('#videoEstimate').innerText();
   await context.setOffline(true);

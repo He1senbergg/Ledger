@@ -464,7 +464,7 @@ function earthBackdrop(s){
  const {backdrop:back,ctx}=s.earthLayers;if(back.width!==s.canvas.width||back.height!==s.canvas.height){back.width=s.canvas.width;back.height=s.canvas.height;const d=s.renderScale||Math.min(2,window.devicePixelRatio||1);ctx.setTransform(d,0,0,d,0,0)}
  return ctx;
 }
-function drawEarth(s,R,cx,cy,rect=null,direct=false){
+function drawEarth(s,R,cx,cy,rect=null,direct=false,prepareOnly=false){
  if(!prepareEarth())return false;
  const a=earthSurface,{canvas:c}=a,W=s.width,H=s.height,dpr=s.renderScale||Math.min(2,window.devicePixelRatio||1);
  // Bound the moving terrain raster independently of the full-resolution
@@ -492,6 +492,8 @@ function drawEarth(s,R,cx,cy,rect=null,direct=false){
     }
     if(budget?.pending){a.atlasKey=a.last=null;s.forceFrame=true;requestGlobeFrame();}
    }
+   // The other lane owns this frame. Multi-page uploads still need every pass.
+   if(prepareOnly&&hi.length<=a.hires.capacity){a.last=null;return true;}
    g.uniform1f(u.isAtlas,atlas?1:0);
    g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(a.p);g.uniform2f(u.size,w,h);g.uniform2f(u.center,cx*sx,cy*sy);g.uniform2f(u.geo,L,B);g.uniform1f(u.radius,R*sx);g.uniform1f(u.isFlat,rect?1:0);g.uniform1f(u.detailMix,detail);g.uniform1f(u.maskMix,maskMix);g.uniform1f(u.hiresMix,hiMix);g.uniform4f(u.rect,rect?rect[0]*sx:0,rect?rect[1]*sy:0,rect?rect[2]*sx:1,rect?rect[3]*sy:1);g.drawArrays(g.TRIANGLE_STRIP,0,4);
    if(hi.length>a.hires.capacity){
@@ -782,10 +784,14 @@ const geographyIndex=new WeakMap(),geographyVectors=new WeakMap();
 const geoBand=lat=>clamp(Math.floor((lat+90)/10),0,17);
 function geographicRows(rows,lat,reach){
  if(reach>=180)return rows;
- let bands=geographyIndex.get(rows);if(!bands){bands=Array.from({length:18},()=>[]);rows.forEach(([box],i)=>{for(let j=geoBand(box[1]);j<=geoBand(box[3]);j++)bands[j].push(i)});geographyIndex.set(rows,bands)}
- const first=geoBand(lat-reach),last=geoBand(lat+reach);if(first===last)return bands[first].map(i=>rows[i]);
+ const first=geoBand(lat-reach),last=geoBand(lat+reach);
  if(last-first>=15)return rows;
- const ids=new Set();for(let j=first;j<=last;j++)for(const i of bands[j])ids.add(i);return [...ids].sort((a,b)=>a-b).map(i=>rows[i]);
+ const prior=geographyIndex.get(rows);
+ if(prior&&prior.first===first&&prior.last===last)return prior.selected;
+ // Camera motion often stays in the same latitude bands. Keep one ordered selection per layer.
+ const selected=rows.filter(([box])=>geoBand(box[1])<=last&&geoBand(box[3])>=first);
+ geographyIndex.set(rows,{first,last,selected});
+ return selected;
 }
 function geographicVectors(points,R){
  let levels=geographyVectors.get(points);
@@ -813,17 +819,20 @@ function globeGridVectors(){return globeGrid??=Array.from({length:5},(_,i)=>Arra
 function geographyPen(s,ctx,project,R,flat){
  const W=s.width,H=s.height,zoom=flat?1:s.zoom;
  const reach=flat||zoom<2?180:deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,1)))+5;
+ const margin=reach/Math.max(.09,Math.cos(rad(Math.min(89.9,Math.abs(s.lat)+reach))));
  const near=([x0,y0,x1,y1])=>{
   if(y1<s.lat-reach||y0>s.lat+reach)return false;
   if(reach>=90)return true;
-  const mid=(x0+x1)/2,d=Math.abs(((mid-s.lon+540)%360+360)%360-180),margin=reach/Math.max(.09,Math.cos(rad(Math.min(89.9,Math.abs(s.lat)+reach))));
+  const mid=(x0+x1)/2,d=Math.abs(((mid-s.lon+540)%360+360)%360-180);
   return d<margin+(x1-x0)/2;
  };
  return (rows,color,width,minExtent=0,dash=[])=>{
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();
   for(const [box,points] of geographicRows(rows,s.lat,reach)){
    if(Math.max(box[2]-box[0],box[3]-box[1])<minExtent||!near(box))continue;
-   let prior=null;for(const vector of geographicVectors(points,!flat&&rows===TERRAIN_COUNTRY_LINES?R:0)){
+   const vectors=geographicVectors(points,!flat&&rows===TERRAIN_COUNTRY_LINES?R:0);
+   if(!flat&&project.trace){project.trace(vectors);continue}
+   let prior=null;for(const vector of vectors){
     const p=project(vector);if(p[2]<0){prior=null;continue}
     if(prior&&(!flat||Math.abs(p[0]-prior[0])<W*.48))ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);prior=p;
    }
@@ -935,13 +944,17 @@ function globeExportLength({width,height,logicalWidth,fps}){
  return globeExportPlan({...s,...s.client.initial,exporting:true,width:logicalWidth,height:height*logicalWidth/width},fps).total/fps;
 }
 // Export uses a separate camera and clock, but the same terrain and painter.
-async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame,compose}){
+async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame,compose,waitForTerrain,lane}){
  const live=footprintState;if(!live?.client||!live.f.stops.length||globeExporting)throw Error('当前没有可导出的足迹');
  if(typeof TERRAIN_HIRES_INDEX==='undefined'||!Object.values(TERRAIN_HIRES_INDEX).some(name=>name.startsWith('r')))throw Error('高清地形索引加载失败，请刷新重试');
  const take=()=>signal.throwIfAborted();
  const wait=async(test,message)=>{
   const until=performance.now()+TERRAIN_WAIT_MS+2000;
-  while(!test()){take();if(performance.now()>until)throw Error(message);await new Promise(r=>setTimeout(r,25));}
+  while(!test()){
+   take();if(performance.now()>until)throw Error(message);
+   if(waitForTerrain)await waitForTerrain();
+   else await new Promise(r=>setTimeout(r,25));
+  }
   take();
  };
  const stage=document.createElement('div'),canvas=document.createElement('canvas'),out=document.createElement('canvas'),background=document.createElement('canvas');
@@ -1007,6 +1020,13 @@ async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame,c
    }
    await wait(()=>cameraTerrainReady(s,s),'高清地形加载超时');
    const scene=[s.lat,s.lon,s.zoom,s.index,s.showAll,s.cameraPhase,s.routeProgress,!!s.flightPoint,terrainRevision].join(',');
+   // Each offline renderer advances the same terrain atlas in the same order.
+   // Only the owner of the frame paints overlays and submits it for encoding.
+   if(lane!==undefined&&i%2!==lane){
+    if(scene!==rendered)drawEarth(s,Math.min(W*.414,H*.43)*s.zoom,W/2,H/2-3,null,true,true);
+    if(i%4===0)await yieldToBrowser();
+    continue;
+   }
    if(scene!==rendered){
     drawGlobe(s);
     if(surface?.g&&(surface.g.isContextLost()||surface.g.drawingBufferWidth!==width||surface.g.drawingBufferHeight!==height))throw Error('GPU 未完成原始尺寸渲染，请降低分辨率后重试');
@@ -1041,6 +1061,7 @@ function drawGlobe(s){
  if(!s.play&&!cameraTerrainReady(s,s))return;
  let R=Math.min(W*.414,H*.43)*s.zoom,cx=W/2,cy=H/2-3,L=rad(s.lon),B=rad(s.lat),sinL=Math.sin(L),cosL=Math.cos(L),sinB=Math.sin(B),cosB=Math.cos(B);
  function project(v){let [x,y,z]=v,h=-x*sinL+z*cosL,d=x*cosL*cosB+y*sinB+z*sinL*cosB,vert=-x*cosL*sinB+y*cosB-z*sinL*sinB;return [cx+R*h,cy-R*vert,d]}
+ if(ctx.traceGlobeLine)project.trace=vectors=>ctx.traceGlobeLine(vectors,cx,cy,R,sinL,cosL,sinB,cosB);
  ctx.clearRect(0,0,W,H);const back=earthBackdrop(s);if(back!==ctx)back.clearRect(0,0,W,H);
  if(!s.client||R<Math.hypot(cx,H-cy)){
  const glow=back.createRadialGradient(cx,cy,R*.82,cx,cy,R*1.15);glow.addColorStop(0,'rgba(75,178,180,.21)');glow.addColorStop(.64,'rgba(45,133,145,.06)');glow.addColorStop(1,'rgba(25,84,93,0)');back.fillStyle=glow;back.fillRect(0,0,W,H);

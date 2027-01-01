@@ -340,7 +340,61 @@ EXPORT int atlas_open_pipe(HANDLE pipe, unsigned texture, int width, int height,
     return openSession(nullptr, pipe, texture, width, height, fps, bitrate, codec, preset);
 }
 
-EXPORT int atlas_frame() {
+// The CLI owns one export per process. The second WGL thread borrows the
+// session while holding a shared lock, registering only its own GL texture.
+static SRWLOCK lifetime = SRWLOCK_INIT;
+static Session *shared;
+thread_local CUgraphicsResource peerTexture;
+thread_local bool attached;
+
+EXPORT int atlas_share() {
+    size_t available = 0, total = 0;
+    if (!s.encoder || cuMemGetInfo(&available, &total) != CUDA_SUCCESS ||
+        available < 2ull * 1024 * 1024 * 1024) return 0;
+    AcquireSRWLockExclusive(&lifetime);
+    shared = &s;
+    ReleaseSRWLockExclusive(&lifetime);
+    return 1;
+}
+
+EXPORT int atlas_attach(unsigned texture) {
+    error[0] = 0;
+    if (attached || !texture) return fail("Invalid peer texture");
+    AcquireSRWLockShared(&lifetime);
+    if (!shared) {
+        ReleaseSRWLockShared(&lifetime);
+        return fail("No active export");
+    }
+    CUresult result = cuCtxPushCurrent(shared->context);
+    if (result == CUDA_SUCCESS) {
+        result = cuGraphicsGLRegisterImage(&peerTexture, texture, GL_TEXTURE_2D,
+                                           CU_GRAPHICS_REGISTER_FLAGS_READ_ONLY);
+        if (result == CUDA_SUCCESS) {
+            attached = true;
+            return 0;
+        }
+        CUcontext context;
+        cuCtxPopCurrent(&context);
+    }
+    ReleaseSRWLockShared(&lifetime);
+    return cudaError("Register peer texture", result);
+}
+
+EXPORT int atlas_detach() {
+    if (!attached) return 0;
+    CUresult sync = cuStreamSynchronize(shared->stream);
+    CUresult detach = cuGraphicsUnregisterResource(peerTexture);
+    CUcontext context;
+    CUresult pop = cuCtxPopCurrent(&context);
+    peerTexture = nullptr;
+    attached = false;
+    ReleaseSRWLockShared(&lifetime);
+    if (sync != CUDA_SUCCESS) return cudaError("Finish peer copy", sync);
+    if (detach != CUDA_SUCCESS) return cudaError("Release peer texture", detach);
+    return pop == CUDA_SUCCESS ? 0 : cudaError("Release peer context", pop);
+}
+
+static int enqueue(Session &s, CUgraphicsResource texture) {
     if (!s.encoder) return fail("Encoder not open");
     if (error[0]) return -1;
     HANDLE handles[] = {s.worker, s.space};
@@ -349,7 +403,7 @@ EXPORT int atlas_frame() {
     if (resultWait != WAIT_OBJECT_0 + 1) return fail("Wait for free encoder slot", GetLastError());
     Slot &slot = s.slots[s.queued % depth];
     // Map and unmap order the CUDA copy between WGL draws to this shared texture.
-    CUDA(cuGraphicsMapResources(1, &s.texture, s.stream));
+    CUDA(cuGraphicsMapResources(1, &texture, s.stream));
     CUDA_MEMCPY2D copy = {};
     copy.srcMemoryType = CU_MEMORYTYPE_ARRAY;
     copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
@@ -357,9 +411,9 @@ EXPORT int atlas_frame() {
     copy.dstPitch = slot.pitch;
     copy.WidthInBytes = s.width * 4;
     copy.Height = s.height;
-    CUresult result = cuGraphicsSubResourceGetMappedArray(&copy.srcArray, s.texture, 0, 0);
+    CUresult result = cuGraphicsSubResourceGetMappedArray(&copy.srcArray, texture, 0, 0);
     if (result == CUDA_SUCCESS) result = cuMemcpy2DAsync(&copy, s.stream);
-    CUDA(cuGraphicsUnmapResources(1, &s.texture, s.stream));
+    CUDA(cuGraphicsUnmapResources(1, &texture, s.stream));
     if (result != CUDA_SUCCESS) return cudaError("Copy WGL texture to CUDA", result);
     CUDA(cuEventRecord(slot.copied, s.stream));
     ++s.queued;
@@ -367,7 +421,16 @@ EXPORT int atlas_frame() {
     return 0;
 }
 
+
+// The JS frame counter hands off exclusive access to enqueue in display order.
+EXPORT int atlas_frame() {
+    return attached ? enqueue(*shared, peerTexture) : enqueue(s, s.texture);
+}
+
 EXPORT int atlas_close() {
+    AcquireSRWLockExclusive(&lifetime);
+    if (shared == &s) shared = nullptr;
+    ReleaseSRWLockExclusive(&lifetime);
     if (s.worker) {
         if (!SetEvent(s.stop) || WaitForSingleObject(s.worker, INFINITE) != WAIT_OBJECT_0)
             return fail("Join encoder thread", GetLastError());

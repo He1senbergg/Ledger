@@ -167,8 +167,21 @@ class Path2D {
     this.xy[this.end++] = x;
     this.xy[this.end++] = y;
   }
+  traceGlobeLine(vectors, cx, cy, R, sinL, cosL, sinB, cosB) {
+    this.finish(false);
+    for (let i = 0; i < vectors.length; i++) {
+      const v = vectors[i], x = v[0], y = v[1], z = v[2];
+      if (x * cosL * cosB + y * sinB + z * sinL * cosB < 0) {
+        this.finish(false);
+        continue;
+      }
+      const h = -x * sinL + z * cosL, vert = -x * cosL * sinB + y * cosB - z * sinL * sinB;
+      this.lineTo(cx + R * h, cy - R * vert);
+    }
+  }
   finish(closed) {
-    if (this.end > this.start) this.parts.push([this.start, this.end, closed]);
+    // Consecutive contours share offsets. Negative ends mark closed contours.
+    if (this.end > this.start) this.parts.push(closed ? -this.end : this.end);
     this.start = this.end;
   }
   closePath() { this.finish(true); }
@@ -186,12 +199,17 @@ class Path2D {
     sk.sk_path_rewind(path);
     if (this.svg && !sk.sk_path_parse_svg_string(path, this.svg)) throw new Error('交通工具路径无效');
     this.finish(false);
-    for (const [a, b, c, r] of this.parts) {
-      if (a === 'circle') sk.sk_path_add_circle(path, b, c, r, 0);
-      else if (a === 'rect') sk.sk_path_add_rounded_rect(path, b, c, c, 0);
-      else if (!bounds || c || b - a < 10)
-        sk.sk_path_add_poly(path, this.xy.subarray(a, b), (b - a) / 2, c);
-      else this.addVisibleLines(sk, path, a, b, bounds);
+    let start = 0;
+    for (const part of this.parts) {
+      if (typeof part !== 'number') {
+        if (part[0] === 'circle') sk.sk_path_add_circle(path, part[1], part[2], part[3], 0);
+        else sk.sk_path_add_rounded_rect(path, part[1], part[2], part[2], 0);
+        continue;
+      }
+      const end = Math.abs(part);
+      if (bounds && part > 0 && end - start >= 10) this.addVisibleLines(sk, path, start, end, bounds);
+      else sk.sk_path_add_poly(path, this.xy.subarray(start, end), (end - start) / 2, part < 0);
+      start = end;
     }
   }
   addVisibleLines(sk, path, start, end, [left, top, right, bottom]) {
@@ -409,7 +427,7 @@ function createCanvasKit(dllPath) {
         }
       }
     };
-    for (const name of ['moveTo', 'lineTo', 'closePath', 'arc', 'rect', 'roundRect'])
+    for (const name of ['traceGlobeLine', 'moveTo', 'lineTo', 'closePath', 'arc', 'rect', 'roundRect'])
       ctx[name] = current[name].bind(current);
     return canvas;
   }
@@ -418,10 +436,10 @@ function createCanvasKit(dllPath) {
     decodeImage(bytes, gray = false) { return decodeImage(sk, bytes, gray); },
     layers(...canvases) {
       const textures = canvases.map(canvas => target(canvas).id[0]);
-      // Reprojected coastlines create new GPU paths every frame. Wait for old
-      // draws before purging scratch buffers, retaining the live render targets.
+      // Reprojected coastlines create new GPU paths every frame. Drop unused
+      // scratch buffers without blocking CPU submission on every purge.
       const purge = ++draws % 30 === 0;
-      sk.gr_direct_context_flush_and_submit(gpu, purge);
+      sk.gr_direct_context_flush_and_submit(gpu, false);
       if (purge) sk.gr_direct_context_free_gpu_resources(gpu);
       return textures;
     },

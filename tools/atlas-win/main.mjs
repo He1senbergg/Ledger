@@ -5,7 +5,7 @@ import {performance} from 'node:perf_hooks';
 import {readJob} from './job.mjs';
 import {windowsBitrate,windowsPreset} from '../../atlas/render-job.mjs';
 import {videoPipe} from './pipe.mjs';
-import {render} from './render.cjs';
+import {renderVideo} from './parallel.mjs';
 const koffi=createRequire(import.meta.url)('koffi');
 
 export function nvenc(bin,file,{width,height,fps,codec='avc'},progress) {
@@ -19,6 +19,7 @@ export function nvenc(bin,file,{width,height,fps,codec='avc'},progress) {
   let active=false;
   const check=result=>{if(result)throw Error('NVENC '+error());};
   return {
+    share:dll.func('int atlas_share()'),
     open(gl) {
       console.log(gl.renderer+' | NVENC '+['H.264','HEVC','AV1'][format]+' P'+preset+' HQ | '+width+'×'+height+' '+fps+' fps | '+(bitrate/1e6).toFixed(1)+' Mbps');
       check(open(file,gl.texture,width,height,fps,bitrate,...(typeof file==='string'?[]:[format,preset])));
@@ -43,18 +44,20 @@ async function main() {
   const controller=new AbortController();
   const cancel=()=>controller.abort(Error('已取消'));
   process.once('SIGINT',cancel);
-  let pipe,frames=0,last=0;
+  let pipe,frames=0,reported=0,last=0;
   try {
     pipe=await videoPipe(temp,{...job.options,codec:job.options.codec==='avc-fast'?'avc':job.options.codec});
-    const sink=nvenc(bin,pipe.writer,job.options,(n,total)=>{
+    const progress=(n,total)=>{
       frames=total;
       const now=performance.now(),seconds=(now-start)/1000;
       if(n===total||now-last>=1000||n===1){
-        last=now;
+        last=now;reported=n;
         console.log(n+'/'+total+' 帧 · 已耗时 '+seconds.toFixed(1)+' 秒 · 预计剩余 '+(n>15?Math.ceil(seconds*(total-n)/n)+' 秒':'计算中'));
       }
-    });
-    await render(job,bin,sink,controller.signal);
+    };
+    const sink=nvenc(bin,pipe.writer,job.options,progress);
+    await renderVideo(job,bin,sink,controller.signal);
+    if(frames>reported)progress(frames,frames);
     console.log('正在封装 MP4…');
     await pipe.finish(frames);
     controller.signal.throwIfAborted();

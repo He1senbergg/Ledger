@@ -73,7 +73,7 @@ def package(encoder, out, cache):
     files.extend('atlas/' + name + '.mjs' for name in [
         'paint', 'render-job', 'boundary-worker', 'regions', 'motion', 'overview', 'vehicles', 'mp4-muxer'])
     files.extend('tools/atlas-win/' + name for name in [
-        'LICENSE-NVENC.txt', 'job.mjs', 'main.mjs', 'render.cjs', 'gl.cjs', 'canvas.cjs', 'mux.mjs', 'pipe.mjs', 'codecs.mjs'])
+        'LICENSE-NVENC.txt', 'job.mjs', 'main.mjs', 'render.cjs', 'gl.cjs', 'canvas.cjs', 'mux.mjs', 'pipe.mjs', 'parallel.mjs', 'codecs.mjs'])
     assets = (ROOT / 'android/assets.txt').read_text('ascii').splitlines()
     files.extend(f for f in assets if f.startswith(('annual/terrain-hires/', 'atlas/terrain/')) and f.endswith('.js'))
     for name in files:

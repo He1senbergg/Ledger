@@ -72,7 +72,7 @@ function install(gl,kit) {
 async function render(job,bin,sink,signal) {
   const {width,height}=job.options;
   const gl=openGL(width,height);
-  let kit;
+  let kit, completed=false;
   try {
     gl.graphics();
     kit=require('./canvas.cjs').createCanvasKit(path.join(bin,'libSkiaSharp.dll'));
@@ -80,9 +80,12 @@ async function render(job,bin,sink,signal) {
     const {initJob}=await import('./job.mjs');
     await initJob(job);
     gl.terrain();
-    sink.open(gl);
+    if(await sink.open(gl)===false)return;
     gl.graphics();
     await globalThis.exportGlobeFrames({...job.options,signal,
+      lane:sink.lane,
+      // Decoding is synchronous here. Let the queued onload callbacks run.
+      waitForTerrain:()=>new Promise(resolve=>setImmediate(resolve)),
       compose(sky,layers,labels,surface) {
         if(!layers||!surface.g)throw Error('地形未能在 GPU 完成渲染');
         gl.compose(...kit.layers(sky,layers.backdrop,labels),surface.p);
@@ -93,10 +96,11 @@ async function render(job,bin,sink,signal) {
         try {await sink.frame(gl,index,total);}finally{if(fresh)gl.finishFrame();else gl.graphics();}
       }
     });
+    completed=true;
   } finally {
     try {
       gl.terrain();
-      sink.close();
+      await sink.close(completed);
     } finally {
       gl.graphics();
       kit?.dispose();
