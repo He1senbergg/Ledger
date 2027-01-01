@@ -36,7 +36,7 @@ function makeFootprint(y){
 let footprintState=null;
 let globeExporting=false;
 let globeRenderFrame=0;
-function disposeGlobe(){if(footprintState){cancelGlobeFrame();removeEarthLayers(footprintState);footprintState.resize?.disconnect();footprintState=null}}
+function disposeGlobe(){if(footprintState){cancelGlobeFrame();removeEarthLayers(footprintState);footprintState.resize?.disconnect();footprintState=null;pinnedTerrain.clear();releaseHires()}}
 const rad=x=>x*Math.PI/180, deg=x=>x*180/Math.PI;
 const v3=(lat,lon)=>[Math.cos(rad(lat))*Math.cos(rad(lon)),Math.sin(rad(lat)),Math.cos(rad(lat))*Math.sin(rad(lon))];
 // Orthographic projection with the geographic Natural Earth mask. Shader lighting
@@ -55,6 +55,20 @@ const earthReady=()=>terrainImage.complete&&terrainImage.naturalWidth>0;
 const TILE_COLUMNS=16,TILE_ROWS=8,RELIEF_SIZE=675,MASK_SIZE=2048;
 // Decode only the tiles near the camera. GPU uploads Image objects directly;
 // the CPU fallback reads pixels lazily from the same bounded cache.
+function trimTiles(cache,keep){
+ const pins=pinnedTerrain.get(cache);
+ const limit=cache===earthTiles?8:cache===hiresTiles?Math.max(24,(pins?.size||0)+4):12;
+ if(cache.size<=limit)return;
+ const evict=[...cache].filter(([k,v])=>v.ready&&k!==keep&&!pins?.has(k)).sort((a,b)=>a[1].used-b[1].used);
+ for(const [k] of evict){if(cache.size<=limit)break;cache.delete(k);}
+}
+function releaseHires(){
+ pinnedTerrain.delete(hiresTiles);trimTiles(hiresTiles);
+ const a=earthSurface;
+ if(!a)return;
+ a.hiresRegional=null;a.regionKey=null;
+ if(a.spare){a.g.deleteTexture(a.spare.tex);a.spare=null;}
+}
 function mapTile(cache,sources,key){
  const source=sources[key];if(typeof source==='number')return source;if(!source)return null;
  let tile=cache.get(key);if(tile){tile.used=++tileClock;return tile.ready?tile:null;}
@@ -64,10 +78,7 @@ function mapTile(cache,sources,key){
   // Schedule compressed tile decoding ahead of the synchronous GPU upload.
   if(footprintState?.client&&img.decode){try{await img.decode()}catch{if(!img.naturalWidth){clearTimeout(timeout);fail();return;}}}
   clearTimeout(timeout);tile.error=false;tile.ready=true;
-  while(cache.size>(cache===earthTiles?8:cache===hiresTiles?24:12)){
-   const oldest=[...cache].filter(([k,v])=>v.ready&&k!==key&&!pinnedTerrain.get(cache)?.has(k)).sort((a,b)=>a[1].used-b[1].used)[0];
-   if(!oldest)break;cache.delete(oldest[0]);
-  }
+  trimTiles(cache,key);
   terrainChanged();
  };
  img.onerror=()=>{clearTimeout(timeout);fail();};img.src=source;return null;
@@ -90,8 +101,35 @@ function hiresTile(key){
  }
  return mapTile(hiresTiles,TERRAIN_HIRES,key);
 }
+// A projected tile can bow past its corners. Bound the interpolation error
+// on each axis by (angular step)^2 / 8, plus one raster pixel.
+function visibleHires(s,R,W,H){
+ const L=rad(s.lon),B=rad(s.lat),sinB=Math.sin(B),cosB=Math.cos(B);
+ const pad=rad(2.5)**2/4+1/R,xMax=W/(2*R)+pad,yMax=(H/2+3)/R+pad;
+ const cells=[];
+ const columns=Array.from({length:HI_COLS+1},(_,i)=>{
+  const l=rad(i*2.5-180)-L;return [Math.sin(l),Math.cos(l)];
+ });
+ const half=deg(Math.asin(Math.min(1,Math.hypot(xMax,yMax))));
+ const first=Math.max(0,Math.floor((90-s.lat-half)/2.5)),last=Math.min(HI_ROWS-1,Math.floor((90-s.lat+half)/2.5));
+ for(let j=first;j<=last;j++){
+  const top=rad(90-j*2.5),bottom=top-rad(2.5);
+  const north=Math.sin(top),south=Math.sin(bottom),a=Math.cos(top),b=Math.cos(bottom);
+  for(let i=0;i<HI_COLS;i++){
+   const key=i+','+j;if(!TERRAIN_HIRES_INDEX[key])continue;
+   const [sl,cl]=columns[i],[sr,cr]=columns[i+1];
+   if(Math.min(a*sl,b*sl,a*sr,b*sr)>xMax||Math.max(a*sl,b*sl,a*sr,b*sr)<-xMax)continue;
+   const nw=north*cosB-a*cl*sinB,ne=north*cosB-a*cr*sinB,sw=south*cosB-b*cl*sinB,se=south*cosB-b*cr*sinB;
+   if(Math.min(nw,ne,sw,se)>yMax||Math.max(nw,ne,sw,se)<-yMax)continue;
+   if(Math.max(north*sinB+a*cl*cosB,north*sinB+a*cr*cosB,south*sinB+b*cl*cosB,south*sinB+b*cr*cosB)<-pad)continue;
+   cells.push(key);
+  }
+ }
+ return cells;
+}
 function hiresKeys(s,R,W,H,rect){
  if(rect||s.zoom<(footprintState?.client?14:20)||typeof TERRAIN_HIRES_INDEX==='undefined')return [];
+ if(footprintState?.client)return visibleHires(s,R,W,H);
  const radius=deg(Math.asin(clamp(Math.hypot(W/2,H/2)/R,0,.99)))+.25;
  const lat=clamp(s.lat,-89.9,89.9),lon=((s.lon+540)%360+360)%360-180;
  const span=Math.min(180,radius/Math.max(.05,Math.cos(rad(Math.min(89.9,Math.abs(lat)+radius)))));
@@ -139,7 +177,7 @@ function atlasTexture(g,unit,format,w,h,data=null){
  const tex=g.createTexture();g.activeTexture(g.TEXTURE0+unit);g.bindTexture(g.TEXTURE_2D,tex);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);g.texImage2D(g.TEXTURE_2D,0,format,w,h,0,format,g.UNSIGNED_BYTE,data);return tex;
 }
 function makeAtlas(g,unit,format,tileSize,limit){
- const max=g.getParameter(g.MAX_TEXTURE_SIZE),cols=Math.min(limit<=6?3:4,Math.floor(max/tileSize)),rows=Math.min(Math.floor(max/tileSize),Math.ceil(limit/Math.max(1,cols))),capacity=Math.min(limit,cols*rows);
+ const max=g.getParameter(g.MAX_TEXTURE_SIZE),cols=Math.min(limit<=6?3:Math.max(4,Math.ceil(Math.sqrt(limit))),Math.floor(max/tileSize)),rows=Math.min(Math.floor(max/tileSize),Math.ceil(limit/Math.max(1,cols))),capacity=Math.min(limit,cols*rows);
  if(!capacity)return null;
  return {g,unit,format,tileSize,cols,rows,capacity,slots:Array(capacity).fill(null),tex:atlasTexture(g,unit,format,tileSize*cols,tileSize*rows)};
 }
@@ -163,7 +201,7 @@ function earthGPU(){
  const p=g.createProgram();g.attachShader(p,compile(g.VERTEX_SHADER,'attribute vec2 pos;void main(){gl_Position=vec4(pos,0.,1.);}'));
  g.attachShader(p,compile(g.FRAGMENT_SHADER,`
  precision highp float;uniform sampler2D globalTerrain,regionalTerrain,regionalMask,tileLookup,hiresTerrain,hiresLookup;
- uniform vec2 size,center,geo,reliefGrid,maskGrid,hiresGrid;uniform float radius,isFlat,isAtlas,detailMix,maskMix,hiresMix;uniform vec4 rect;
+ uniform vec2 size,center,geo,reliefGrid,maskGrid,hiresGrid;uniform float radius,isFlat,isAtlas,detailMix,maskMix,hiresMix,extraPass;uniform vec4 rect;
  const float PI=3.141592653589793;const vec2 tiles=vec2(16.,8.);
  // Atlas lookup maps NED equirectangular tile coordinates to physical GPU slots.
  vec2 slotOrigin(float code,vec2 grid){float i=code-1.;return vec2(mod(i,grid.x),floor(i/grid.x));}
@@ -175,8 +213,17 @@ function earthGPU(){
   else high=base;return mix(base,high,detailMix);
  }
  float hiCode(vec2 cell){if(cell.x<0.||cell.y<0.||cell.x>=144.||cell.y>=72.)return 0.;return floor(texture2D(hiresLookup,(cell+.5)/vec2(144.,72.)).r*255.+.5);}
- vec4 hiresAt(vec2 uv){if(hiresMix<=0.)return vec4(0.);vec2 t=uv*vec2(144.,72.),cell=floor(min(t,vec2(143.999999,71.999999))),loc=t-cell;float code=hiCode(cell);if(code<.5)return vec4(0.);
+ vec4 hiresAt(vec2 uv){if(hiresMix<=0.)return vec4(0.);vec2 t=uv*vec2(144.,72.),cell=floor(min(t,vec2(143.999999,71.999999))),loc=t-cell;float code=hiCode(cell);
+  if(code<.5||code>254.5){if(extraPass>.5)discard;return vec4(0.);}
   vec2 p=loc*600.+1.;vec3 color=texture2D(hiresTerrain,(slotOrigin(code,hiresGrid)+p/602.)/hiresGrid).rgb;
+  if(isAtlas>.5){
+   vec2 dir=step(vec2(.5),loc)*2.-1.,dist=min(loc,1.-loc);
+   float edge=.5;
+   if(hiCode(cell+vec2(dir.x,0.))<.5)edge=dist.x;
+   if(hiCode(cell+vec2(0.,dir.y))<.5)edge=min(edge,dist.y);
+   if(hiCode(cell+dir)<.5)edge=min(edge,length(dist));
+   return vec4(color,hiresMix*smoothstep(0.,.5,edge));
+  }
   // Fade only at a missing regional neighbor, not at interior tile seams.
   float fade=1.;
   if(loc.x<.08&&hiCode(cell-vec2(1.,0.))<.5)fade*=smoothstep(0.,.08,loc.x);
@@ -214,9 +261,13 @@ function earthGPU(){
    if(land>=0.&&coloredLand)color=mix(color,vec3(10.,39.,56.)/255.,maskMix*(1.-smoothstep(.08,.92,land)));
    else if(land>.08&&!coloredLand){float d=.000055;vec4 shore=vec4(landAt(vec2(clamp(uv.x-d,0.,1.),uv.y)),landAt(vec2(clamp(uv.x+d,0.,1.),uv.y)),landAt(vec2(uv.x,clamp(uv.y-d,0.,1.))),landAt(vec2(uv.x,clamp(uv.y+d,0.,1.))));float coast=1.-step(.3,shore.x)*step(.3,shore.y)*step(.3,shore.z)*step(.3,shore.w);if(land<.92||coast>.5&&all(greaterThanEqual(shore,vec4(0.))))color=mix(color,vec3(37.,80.,70.)/255.,maskMix*smoothstep(.08,.92,land));}
   }
-  if(hi.a<.9999)color=mix(color,hi.rgb,hi.a);
-  if(isAtlas>.5)color=atlasColor(color,q,depth);
-  else if(isFlat<.5){float light=.79+.21*max(0.,dot(vec3(q,depth),normalize(vec3(-.35,.45,.82))));color*=light;color+=vec3(.02,.07,.095)*pow(1.-depth,3.);}
+  if(isAtlas>.5){
+   color=atlasColor(color,q,depth);
+   if(hi.a>0.&&hi.a<.9999)color=mix(color,atlasColor(hi.rgb,q,depth),hi.a);
+  }else{
+   if(hi.a<.9999)color=mix(color,hi.rgb,hi.a);
+   if(isFlat<.5){float light=.79+.21*max(0.,dot(vec3(q,depth),normalize(vec3(-.35,.45,.82))));color*=light;color+=vec3(.02,.07,.095)*pow(1.-depth,3.);}
+  }
   gl_FragColor=vec4(color,1.);
  }`));
  g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));
@@ -232,19 +283,93 @@ function earthGPU(){
  g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
  const uni=Object.fromEntries(['size','center','geo','radius','isFlat','isAtlas','rect','reliefGrid','maskGrid','detailMix','maskMix','globalTerrain','regionalTerrain','regionalMask','tileLookup','hiresGrid','hiresMix','hiresTerrain','hiresLookup'].map(k=>[k,g.getUniformLocation(p,k)]));
  g.uniform1i(uni.globalTerrain,0);g.uniform1i(uni.regionalTerrain,1);g.uniform1i(uni.regionalMask,2);g.uniform1i(uni.tileLookup,3);g.uniform2f(uni.reliefGrid,relief.cols,relief.rows);g.uniform2f(uni.maskGrid,mask.cols,mask.rows);g.uniform1i(uni.hiresTerrain,4);g.uniform1i(uni.hiresLookup,5);g.uniform2f(uni.hiresGrid,hires.cols,hires.rows);
+ uni.extraPass=g.getUniformLocation(p,'extraPass');
  return {canvas:c,g,p,uni,base,relief,mask,lookup,hires,hiLookup,hiTable:new Uint8Array(HI_COLS*HI_ROWS*4),table:new Uint8Array(512),lookupBytes:new Uint8Array(512),hiLookupBytes:new Uint8Array(HI_COLS*HI_ROWS*4)};
 }
 function earthCPU(){
  const c=document.createElement('canvas'),source=document.createElement('canvas');source.width=terrainImage.naturalWidth;source.height=terrainImage.naturalHeight;const ctx=source.getContext('2d',{willReadFrequently:true});ctx.drawImage(terrainImage,0,0);const tw=source.width,th=source.height,rgb=ctx.getImageData(0,0,tw,th).data;source.width=source.height=1;return {canvas:c,rgb,tw,th};
 }
+// 255 denotes a covered neighbour on another page or outside the viewport.
+// Only the geographic edge of the source should fade as the camera moves.
+let hiresFootprint;
+function coverageTable(){
+ if(!hiresFootprint){
+  hiresFootprint=new Uint8Array(HI_COLS*HI_ROWS*4);
+  for(const key of Object.keys(TERRAIN_HIRES_INDEX)){
+   const [x,y]=key.split(',').map(Number);
+   hiresFootprint[4*(y*HI_COLS+x)]=255;
+  }
+ }
+ return hiresFootprint;
+}
+function growHires(a,count){
+ const {g,hires}=a;
+ if(count<=hires.capacity||a.maxHires===hires.capacity)return;
+ // Grow only for close-ups. On small GPUs draw additional pages instead.
+ const side=Math.min(8,Math.floor(g.getParameter(g.MAX_TEXTURE_SIZE)/HI_PADDED));
+ a.maxHires=side*side;
+ if(hires.capacity>=a.maxHires)return;
+ const size=Math.min(side,Math.max(6,Math.ceil(Math.sqrt(count))));
+ const next=makeAtlas(g,4,g.RGBA,HI_PADDED,size*size);
+ if(!next||g.getError()!==g.NO_ERROR){
+  if(next)g.deleteTexture(next.tex);
+  g.bindTexture(g.TEXTURE_2D,hires.tex);a.maxHires=hires.capacity;return;
+ }
+ g.deleteTexture(hires.tex);a.hires=next;
+ g.uniform2f(a.uni.hiresGrid,next.cols,next.rows);
+}
+function uploadHiresPage(a,page,keys,coverage,budget){
+ if(coverage&&keys.length){
+  a.hiTable.set(coverage);
+  for(const key of keys){
+   const [x,y]=key.split(',').map(Number);
+   a.hiTable[(y*HI_COLS+x)*4]=0;
+  }
+ }else a.hiTable.fill(0);
+ if(keys.length)atlasSync(page,keys,hiresTile,a.hiTable,0,HI_COLS,budget);
+ a.g.uniform2f(a.uni.hiresGrid,page.cols,page.rows);
+ uploadLookup(a.g,5,a.hiLookup,HI_COLS,HI_ROWS,a.hiTable,a.hiLookupBytes);
+}
+function prepareHiresPages(a,hi){
+ const {g,hires}=a;
+ a.coverage=coverageTable();
+ if(hi.length<=hires.capacity)return;
+ // Neighbour availability must be identical across all draw passes.
+ a.coverage=a.coverage.slice();
+ for(const key of hi)if(!hiresTile(key)){
+  const [x,y]=key.split(',').map(Number);
+  a.coverage[4*(y*HI_COLS+x)]=0;
+ }
+ // Keep a second page resident on devices limited to small textures.
+ // Bound total GPU storage to 64 tiles. Further pages reuse the last one.
+ if(!a.spare&&!a.noSpare&&hires.capacity<64){
+  const side=Math.floor(Math.sqrt(64-hires.capacity));
+  const spare=makeAtlas(g,4,g.RGBA,HI_PADDED,side*side);
+  if(spare&&g.getError()===g.NO_ERROR)a.spare=spare;
+  else{if(spare)g.deleteTexture(spare.tex);a.noSpare=true;}
+ }
+}
 function earthRegionalTiles(a,s,R,W,H,rect){
  const keys=regionalKeys(s,R,W,H,rect),hi=hiresKeys(s,R,W,H,rect),mask=s.zoom>=7,key=[terrainRevision,mask,keys.join(';'),hi.join(';')].join('|');
+ if(s.client)pinnedTerrain.set(hiresTiles,new Set(hi));
  if(a.regionKey===key)return;a.regionKey=key;const slots=Array(128),relief=Array(128);
  for(const [k,key] of keys.entries()){const [i,j]=key.split(',').map(Number),n=j*16+i;relief[n]=tilePixels(reliefTile(key));if(mask&&k<8)slots[n]=tilePixels(maskTile(key),true);}
  a.regional=mask?slots:null;a.reliefRegional=keys.length?relief:null;
- a.hiresRegional=Array(HI_COLS*HI_ROWS);a.hiresEdges=new Uint8Array(HI_COLS*HI_ROWS);
- for(const key of hi){const [x,y]=key.split(',').map(Number);a.hiresRegional[y*HI_COLS+x]=tilePixels(hiresTile(key));}
+ a.hiresRegional=Array(HI_COLS*HI_ROWS);a.hiresEdges=new Uint16Array(HI_COLS*HI_ROWS);
+ const covered=s.client&&hi.length?coverageTable().slice():null;
+ for(const key of hi){
+  const [x,y]=key.split(',').map(Number),n=y*HI_COLS+x;
+  a.hiresRegional[n]=tilePixels(hiresTile(key));
+  if(covered&&!a.hiresRegional[n]?.data)covered[4*n]=0;
+ }
  for(const key of hi){const [x,y]=key.split(',').map(Number),n=y*HI_COLS+x;if(!a.hiresRegional[n]?.data)continue;
+  if(s.client){
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    if(dx===0&&dy===0)continue;
+    if(x+dx<0||x+dx>=HI_COLS||!covered[(n+dy*HI_COLS+dx)*4])a.hiresEdges[n]|=1<<((dy+1)*3+dx+1);
+   }
+   continue;
+  }
   a.hiresEdges[n]=(x===0||!a.hiresRegional[n-1]?.data?1:0)|(x===HI_COLS-1||!a.hiresRegional[n+1]?.data?2:0)|(y===0||!a.hiresRegional[n-HI_COLS]?.data?4:0)|(y===HI_ROWS-1||!a.hiresRegional[n+HI_COLS]?.data?8:0);
  }
 
@@ -282,10 +407,29 @@ function reliefSample(a,u,v,out,k,light,detail,maskMix){
 }
 
 const terrainSmooth=q=>{q=clamp(q,0,1);return q*q*(3-2*q)};
-function hiresSample(a,u,v,out,k,light,amount,detail,maskMix){
+function hiresSample(a,u,v,out,k,light,amount,detail,maskMix,atlas,q,tY,d){
  if(amount<=0||!a.hiresRegional){reliefSample(a,u,v,out,k,light,detail,maskMix);return;}const tx=clamp(u*HI_COLS,0,HI_COLS-.000001),ty=clamp(v*HI_ROWS,0,HI_ROWS-.000001),i=Math.floor(tx),j=Math.floor(ty),x=tx-i,y=ty-j,t=a.hiresRegional[j*HI_COLS+i];
  if(!t?.data){reliefSample(a,u,v,out,k,light,detail,maskMix);return;}
  const edges=a.hiresEdges[j*HI_COLS+i];
+ if(atlas){
+  if(edges){
+   const dx=x<.5?-1:1,dy=y<.5?-3:3,sx=Math.min(x,1-x),sy=Math.min(y,1-y);
+   let edge=.5;
+   if(edges&(1<<(4+dx)))edge=sx;
+   if(edges&(1<<(4+dy)))edge=Math.min(edge,sy);
+   if(edges&(1<<(4+dx+dy)))edge=Math.min(edge,Math.hypot(sx,sy));
+   amount*=terrainSmooth(2*edge);
+  }
+  if(amount<.9999){
+   reliefSample(a,u,v,out,k,light,detail,maskMix);tintAtlas(out,k,q,tY,d);
+   const r=out[k],g=out[k+1],b=out[k+2];
+   blendSample(t.data,HI_PADDED,HI_PADDED,x*HI_NATIVE+.5,y*HI_NATIVE+.5,out,k,light);
+   tintAtlas(out,k,q,tY,d);
+   out[k]=r+(out[k]-r)*amount;out[k+1]=g+(out[k+1]-g)*amount;out[k+2]=b+(out[k+2]-b)*amount;
+   return true;
+  }
+  blendSample(t.data,HI_PADDED,HI_PADDED,x*HI_NATIVE+.5,y*HI_NATIVE+.5,out,k,light);return;
+ }
  if(x<.08&&(edges&1))amount*=terrainSmooth(x/.08);if(x>.92&&(edges&2))amount*=terrainSmooth((1-x)/.08);
  if(y<.08&&(edges&4))amount*=terrainSmooth(y/.08);if(y>.92&&(edges&8))amount*=terrainSmooth((1-y)/.08);
  if(amount<.9999)reliefSample(a,u,v,out,k,light,detail,maskMix);
@@ -327,32 +471,47 @@ function drawEarth(s,R,cx,cy,rect=null,direct=false){
  // route layer. Keep a single size for a whole playback to avoid GPU churn.
  const atlas=!!s.client,moving=atlas&&(s.play||s.anim),limit=a.g?(atlas?2048:1800):(moving?460:680);
  const hiMix=hiresAmount(s,R,W,H,rect),sourceScale=rect?1:clamp(1.8*5215*(hiMix>0?8:1)/R/Math.max(.5,Math.cos(rad(s.lat))),.65,1);
+ if(atlas&&!hiMix&&a.usingHires)releaseHires();
+ a.usingHires=atlas&&hiMix>0;
  const scale=s.exporting?dpr:Math.min(a.g?dpr:sourceScale,limit/Math.max(W,H)),w=Math.max(1,Math.round(W*scale)),h=Math.max(1,Math.round(H*scale));
  if(c.width!==w)c.width=w;if(c.height!==h)c.height=h;
  const sx=w/W,sy=h/H,L=rad(rect?(s.flatCenter||0):s.lon),B=rad(s.lat),detail=rect?0:clamp((s.zoom-3)/2,0,1),maskMix=rect?0:clamp((s.zoom-7)/2,0,1);
  const key=[atlas,w,h,R,cx,cy,L,B,rect,detail,maskMix,hiMix].join(',');
  if(a.last!==key){a.last=key;
   if(a.g){const g=a.g,u=a.uni,keys=regionalKeys(s,R,W,H,rect),hi=hiMix>0?hiresKeys(s,R,W,H,rect):[],atlasKey=[terrainRevision,!!s.exporting,maskMix>0,keys.join(';'),hi.join(';')].join('|');
+   if(atlas)pinnedTerrain.set(hiresTiles,new Set(hi));
    if(a.atlasKey!==atlasKey){
     const budget=atlas&&!s.exporting?{left:2}:null;
     a.atlasKey=atlasKey;a.table.fill(0);atlasSync(a.relief,keys.slice(0,a.relief.capacity),reliefTile,a.table,0,TILE_COLUMNS,budget);
     if(maskMix>0)atlasSync(a.mask,keys.slice(0,a.mask.capacity),maskTile,a.table,1,TILE_COLUMNS,budget);
     uploadLookup(g,3,a.lookup,16,8,a.table,a.lookupBytes);
     if(hi.length||a.hadHires){
-     a.hiTable.fill(0);if(hi.length)atlasSync(a.hires,hi,hiresTile,a.hiTable,0,HI_COLS,budget);
-     uploadLookup(g,5,a.hiLookup,HI_COLS,HI_ROWS,a.hiTable,a.hiLookupBytes);a.hadHires=hi.length>0;
+     if(atlas&&hi.length){growHires(a,hi.length);prepareHiresPages(a,hi);}
+     uploadHiresPage(a,a.hires,hi.slice(0,a.hires.capacity),atlas&&a.coverage,hi.length>a.hires.capacity?null:budget);
+     a.hadHires=hi.length>0;
     }
     if(budget?.pending){a.atlasKey=a.last=null;s.forceFrame=true;requestGlobeFrame();}
    }
    g.uniform1f(u.isAtlas,atlas?1:0);
    g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(a.p);g.uniform2f(u.size,w,h);g.uniform2f(u.center,cx*sx,cy*sy);g.uniform2f(u.geo,L,B);g.uniform1f(u.radius,R*sx);g.uniform1f(u.isFlat,rect?1:0);g.uniform1f(u.detailMix,detail);g.uniform1f(u.maskMix,maskMix);g.uniform1f(u.hiresMix,hiMix);g.uniform4f(u.rect,rect?rect[0]*sx:0,rect?rect[1]*sy:0,rect?rect[2]*sx:1,rect?rect[3]*sy:1);g.drawArrays(g.TRIANGLE_STRIP,0,4);
+   if(hi.length>a.hires.capacity){
+    g.uniform1f(u.extraPass,1);
+    const page=a.spare||a.hires;
+    for(let i=a.hires.capacity;i<hi.length;i+=page.capacity){
+     uploadHiresPage(a,page,hi.slice(i,i+page.capacity),a.coverage,null);
+     g.drawArrays(g.TRIANGLE_STRIP,0,4);
+    }
+    g.uniform1f(u.extraPass,0);a.atlasKey=null;
+   }
   }else{earthRegionalTiles(a,s,R,W,H,rect);const ctx=c.getContext('2d'),image=a.image?.width===w&&a.image?.height===h?a.image:(a.image=ctx.createImageData(w,h)),out=image.data,sl=Math.sin(L),cl=Math.cos(L),sb=Math.sin(B),cb=Math.cos(B);
    out.fill(0);const qx=Float64Array.from({length:w},(_,i)=>((i+.5)/sx-cx)/R);
    for(let j=0;j<h;j++){const y=(j+.5)/sy,t=(cy-y)/R;for(let i=0;i<w;i++){
     const x=(i+.5)/sx;let u,v,light=1,d=1;
     if(rect){u=(x-rect[0])/rect[2];v=(y-rect[1])/rect[3];if(u<0||u>1||v<0||v>1)continue;u=(u+L/(2*Math.PI)+1)%1;}
     else{const q=qx[i],z=1-q*q-t*t;if(z<=0)continue;d=Math.sqrt(z);const X=-q*sl-t*cl*sb+d*cl*cb,Y=t*cb+d*sb,Z=q*cl-t*sl*sb+d*sl*cb;u=(Math.atan2(Z,X)+Math.PI)/(2*Math.PI);v=.5-Math.asin(clamp(Y,-1,1))/Math.PI;if(!atlas)light=.79+.21*Math.max(0,-q*.35+t*.45+d*.82);}
-    const k=(j*w+i)*4;hiresSample(a,u,v,out,k,light,hiMix,detail,maskMix);if(atlas)tintAtlas(out,k,rect?0:qx[i],rect?0:t,d);out[k+3]=255;
+    const k=(j*w+i)*4,q=rect?0:qx[i],ty=rect?0:t;
+    const tinted=hiresSample(a,u,v,out,k,light,hiMix,detail,maskMix,atlas,q,ty,d);
+    if(atlas&&!tinted)tintAtlas(out,k,q,ty,d);out[k+3]=255;
    }}ctx.putImageData(image,0,0);
   }
  }
@@ -865,7 +1024,7 @@ async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame})
   yieldChannel?.port1.close();yieldChannel?.port2.close();
   removeEarthLayers(s);canvas.width=canvas.height=out.width=out.height=background.width=background.height=1;
   if(frozen){frozen.remove();frozen.width=frozen.height=1;}
-  pinnedTerrain.clear();if(earthSurface){earthSurface.last=null;earthSurface.atlasKey=null;}
+  pinnedTerrain.clear();releaseHires();if(earthSurface){earthSurface.last=null;earthSurface.atlasKey=null;}
   globeExporting=false;if(footprintState===live){live.fit();live.forceFrame=true;requestGlobeFrame();}
  }
 }

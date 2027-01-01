@@ -39,6 +39,8 @@ function options(){
 function rate({width,height,fps}){return Math.round(Math.max(4e6,Math.min(65e6,width*height*fps*.06)));}
 function preview(){
  const opts=options(),{width,height,fps}=opts,seconds=globeExportLength(opts),mb=Math.round(rate(opts)*seconds/8e6);
+ const hevcMode=$('videoHevcMode');
+ if(hevcMode)hevcMode.hidden=appHost||!form.hardware.checked;
  $('videoSaveMode').hidden=appHost||typeof window.showSaveFilePicker!=='function';
  $('videoEstimate').textContent=width+' × '+height+' · '+fps+' fps · 约 '+Math.ceil(seconds)+' 秒 / '+mb+' MB（码率估算）'+(!appHost&&!form.saveFile.checked&&mb>640?'；长视频建议指定文件或使用 App。':'');
 }
@@ -62,18 +64,59 @@ function setBusy(busy){
 }
 cancel.onclick=()=>controller?controller.abort():dialog.close();
 dialog.addEventListener('cancel',e=>{if(controller){e.preventDefault();controller.abort();}});
-async function codec(options){
+async function codecCandidates(options){
  if(!globalThis.VideoEncoder||!globalThis.VideoFrame)throw Error('当前浏览器不支持逐帧视频编码，请使用新版 Chrome 或支持 WebCodecs 的浏览器。');
  const {width,height,fps}=options;
  const units=Math.ceil(width/16)*Math.ceil(height/16),speed=units*fps;
  const levels=[[8192,245760,'28'],[8704,522240,'2a'],[22080,589824,'32'],[36864,983040,'33'],[36864,2073600,'34'],[139264,4177920,'3c'],[139264,8355840,'3d']];
  const level=levels.find(([size,rate])=>units<=size&&speed<=rate)?.[2];
  if(!level)throw Error('此分辨率和帧率超过当前 H.264 导出规格，请降低一档。');
- for(const prefix of ['avc1.6400','avc1.4d00','avc1.4200']){
-  const config={codec:prefix+level,width,height,framerate:fps,bitrate:rate(options),avc:{format:'avc'},latencyMode:'quality'};
-  try{if((await VideoEncoder.isConfigSupported(config)).supported)return config;}catch{}
+ const common={width,height,framerate:fps,bitrate:rate(options),latencyMode:'quality'};
+ const avc=prefix=>({...common,codec:prefix+level,avc:{format:'avc'}});
+ const candidates=[];
+ async function supported(config){
+  try{
+   const result=await VideoEncoder.isConfigSupported(config);
+   // Unsupported dictionary members are silently removed by WebCodecs.
+   return result.supported&&(!config.hardwareAcceleration||!result.config||
+    result.config.hardwareAcceleration===config.hardwareAcceleration);
+  }catch{return false;}
  }
- throw Error('当前设备不支持此 H.264 分辨率或帧率，请降低一档，或在电脑浏览器导出。');
+ if(options.hardware){
+  const high={...avc('avc1.6400'),hardwareAcceleration:'prefer-hardware'};
+  if(await supported(high))candidates.push(high);
+  // Windows MF caps hardware AVC at 4K64. HEVC Main high tier level 5.2
+  // can carry 4K120 at the same target bitrate without retiming frames.
+  if(options.allowHevc&&width*height<=8912896&&width*height*fps<=1069547520){
+   const hevc={...common,codec:'hvc1.1.6.H156.B0',hevc:{format:'hevc'},hardwareAcceleration:'prefer-hardware'};
+   if(await supported(hevc))candidates.push(hevc);
+  }
+ }
+ for(const prefix of ['avc1.6400','avc1.4d00','avc1.4200']){
+  const config=avc(prefix);
+  if(await supported(config)){candidates.push(config);break;}
+ }
+ if(!candidates.length)throw Error('当前设备不支持此 H.264 分辨率或帧率，请降低一档，或在电脑浏览器导出。');
+ return candidates;
+}
+// hvc1 carries its decoder parameter sets in hvcC, outside the video samples.
+function hasHevcParameters(description){
+ const data=new Uint8Array(description);
+ if(data.length<23||data[0]!==1)return false;
+ const word=i=>data[i]*256+data[i+1];
+ const required=new Set([32,33,34]); // VPS, SPS, PPS
+ let pos=23;
+ for(let i=0;i<data[22];i++){
+  if(pos+3>data.length)return false;
+  const type=data[pos]&63,count=word(pos+1);pos+=3;
+  for(let n=0;n<count;n++){
+   if(pos+2>data.length)return false;
+   const size=word(pos);pos+=2;
+   if(size<3||pos+size>data.length||((data[pos]>>1)&63)!==type)return false;
+   required.delete(type);pos+=size;
+  }
+ }
+ return !required.size;
 }
 function bytes64(bytes){
  let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
@@ -119,7 +162,7 @@ function trackExport(){
  };
 }
 async function encodeVideo(opts,signal,name,fileHandle,tracker){
- const config=await codec(opts);signal.throwIfAborted();
+ const candidates=await codecCandidates(opts);signal.throwIfAborted();
  const {Muxer,StreamTarget}=await import('./mp4-muxer.mjs?v=5.2.2');signal.throwIfAborted();
  let encoder,error,needsAbort=false,offset=0,buffered=0,file;
  const queue=[],parts=[];
@@ -165,23 +208,42 @@ async function encodeVideo(opts,signal,name,fileHandle,tracker){
    if(position!==offset){error=Error('视频封装顺序异常');return;}
    offset+=data.length;queue.push(data.slice());
   }});
-  const muxer=new Muxer({target,video:{codec:'avc',width:opts.width,height:opts.height,frameRate:opts.fps},fastStart:'fragmented',minFragmentDuration:1});
-  let emitted=false;
-  function configure(settings){
-   encoder=new VideoEncoder({output:(chunk,meta)=>{
-    emitted=true;
-    try{muxer.addVideoChunk(chunk,meta);}catch(e){error=e;}
-    if(error)wake?.();
-   },error:e=>{error=e;wake?.();}});
-   encoder.configure(settings);
-  }
-  // Keep the selected AVC profile, level, bitrate and quality mode on both paths.
-  const preferred={...config,hardwareAcceleration:'prefer-hardware'};
-  let preferHardware=false;
-  if(opts.hardware){
-   try{preferHardware=(await VideoEncoder.isConfigSupported(preferred)).supported;}catch{}
-   signal.throwIfAborted();
-   if(!preferHardware)$('videoEstimate').textContent+=' · 硬编不可用，已改为自动选择';
+  let muxer,format;
+  // Hold frame zero outside the MP4 stream until the selected encoder
+  // has produced a usable keyframe. Never switch codecs after that point.
+  async function startEncoder(frame){
+   for(const config of candidates){
+    let first;
+    const attempt=new VideoEncoder({output:(chunk,meta)=>{
+     if(encoder!==attempt)return;
+     if(!muxer){first={chunk,meta};return;}
+     try{muxer.addVideoChunk(chunk,meta);}catch(e){error=e;}
+     if(error)wake?.();
+    },error:e=>{if(encoder===attempt){error=e;wake?.();}}});
+    encoder=attempt;
+    try{
+     encoder.configure(config);
+     encoder.encode(frame,{keyFrame:true});await encoder.flush();
+     signal.throwIfAborted();
+     if(error)throw error;
+     if(first?.chunk.type!=='key')throw Error('编码器没有生成首个关键帧');
+     if(config.hevc&&!hasHevcParameters(first.meta?.decoderConfig?.description))throw Error('缺少 HEVC 封装信息');
+    }catch(e){
+     if(encoder.state!=='closed')encoder.close();
+     encoder=null;error=null;
+     signal.throwIfAborted();
+     if(config===candidates.at(-1))throw e;
+     continue;
+    }
+    format=config.hevc?'HEVC':'H.264';
+    if(opts.hardware){
+     const mode=config.hardwareAcceleration?'已请求硬件编码':'硬编不可用，已改为自动选择';
+     $('videoEstimate').textContent+=' · '+format+' · '+mode;
+    }
+    muxer=new Muxer({target,video:{codec:config.hevc?'hevc':'avc',width:opts.width,height:opts.height,frameRate:opts.fps},fastStart:'fragmented',minFragmentDuration:1});
+    muxer.addVideoChunk(first.chunk,first.meta);
+    return;
+   }
   }
   // Probe the selected codec with the actual first frame, then keep the queue bounded.
   await exportGlobeFrames({...opts,signal,onFrame:async(canvas,i,total)=>{
@@ -189,23 +251,8 @@ async function encodeVideo(opts,signal,name,fileHandle,tracker){
    const timestamp=Math.round(i*1e6/opts.fps),duration=Math.round((i+1)*1e6/opts.fps)-timestamp;
    const frame=new VideoFrame(canvas,{timestamp,duration});
    try{
-    if(i===0){
-     // A successful capability query does not guarantee codec allocation.
-     // Only retry before any output reaches the muxer.
-     try{
-      configure(preferHardware?preferred:config);
-      encoder.encode(frame,{keyFrame:true});await encoder.flush();
-      if(error)throw error;
-     }catch(e){
-      signal.throwIfAborted();
-      if(!preferHardware||emitted)throw e;
-      if(encoder&&encoder.state!=='closed')encoder.close();
-      error=null;
-      $('videoEstimate').textContent+=' · 硬编启动失败，已改为自动选择';
-      configure(config);
-      encoder.encode(frame,{keyFrame:true});await encoder.flush();
-     }
-    }else encoder.encode(frame,{keyFrame:i%opts.fps===0});
+    if(i===0)await startEncoder(frame);
+    else encoder.encode(frame,{keyFrame:i%opts.fps===0});
    }finally{frame.close();}
    if(encoder.encodeQueueSize>=6)await waitForCapacity();
    if(error)throw error;
@@ -219,7 +266,7 @@ async function encodeVideo(opts,signal,name,fileHandle,tracker){
   if(native){await nativeRequest('finish',{size:offset});needsAbort=false;}
   else if(file){await file.close();file=null;}
   else download(new Blob(parts,{type:'video/mp4'}),name);
-  return {native,localFile:!!fileHandle,bytes:offset};
+  return {native,localFile:!!fileHandle,bytes:offset,format};
  }finally{
   if(encoder&&encoder.state!=='closed')encoder.close();
   if(needsAbort)await nativeRequest('abort').catch(()=>{});
@@ -233,14 +280,14 @@ form.addEventListener('submit',async e=>{
  status.textContent='正在准备地图及编码器…';
  let tracker;
  try{
-  const opts={...options(),hardware:form.hardware.checked};
+  const opts={...options(),hardware:form.hardware.checked,allowHevc:!appHost&&!!form.allowHevc?.checked};
   const name='AtlasLedger-'+new Date().toISOString().replace(/[:.]/g,'-')+'.mp4';
   const fileHandle=!appHost&&form.saveFile.checked&&typeof window.showSaveFilePicker==='function'?
    await window.showSaveFilePicker({suggestedName:name,types:[{description:'MP4 视频',accept:{'video/mp4':['.mp4']}}]}):null;
   controller.signal.throwIfAborted();
   tracker=trackExport();
   const result=await encodeVideo(opts,controller.signal,name,fileHandle,tracker);
-  status.textContent=(result.native?'已保存到手机相册':result.localFile?'已保存到指定文件':'已生成视频，交由浏览器下载')+' · '+(result.bytes/1048576).toFixed(1)+' MiB';
+  status.textContent=(result.native?'已保存到手机相册':result.localFile?'已保存到指定文件':'已生成视频，交由浏览器下载')+' · '+result.format+' · '+(result.bytes/1048576).toFixed(1)+' MiB';
  }catch(e){status.textContent=controller.signal.aborted||e.name==='AbortError'?'已取消导出。':'导出未完成：'+e.message;}
  finally{
   if(tracker)status.append('\n'+tracker.stop());

@@ -11,7 +11,7 @@ const visits=[
  {uid:'local:export-b',name:'Export B',lat:30.27,lon:120.16,date:'2026-01-02',country:'中国',kind:'city',tripId:'manual:export',tripTitle:'Export demo',connectFromPrevious:true,transportFromPrevious:'highspeed'},
  {uid:'local:other',name:'Other year',lat:35.0,lon:135,date:'2025-01-01',country:'日本',kind:'city',connectFromPrevious:false}
 ];
-async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,single=false,failure=false}){
+async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,single=false,failure=false,allowHevc=false}){
  const touch=width<800,ctx=await browser.newContext({viewport:{width,height},screen:{width,height},deviceScaleFactor:1,hasTouch:touch,isMobile:touch,acceptDownloads:true,serviceWorkers:'block'});
  const p=await ctx.newPage(),errors=[];
  const host=native?'atlas.test.appassets.androidplatform.net':'atlas.test';
@@ -59,6 +59,13 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  await p.selectOption('[name=ratio]',ratio);
  await p.selectOption('[name=resolution]',resolution);
  await p.selectOption('[name=fps]',String(fps));
+ const hardware=p.locator('[name=hardware]'),hevc=p.locator('[name=allowHevc]');
+ assert.equal(await hevc.isVisible(),false);
+ await hardware.check();
+ assert.equal(await hevc.isVisible(),!native);
+ assert.ok(await p.locator('#videoExport').evaluate(d=>d.scrollWidth<=d.clientWidth));
+ if(allowHevc)await hevc.check();
+ else await hardware.uncheck();
  const size=await p.locator('#videoEstimate').innerText();
  const [w,h]=size.match(/(\d+) × (\d+)/).slice(1).map(Number);
  if(native){
@@ -126,8 +133,10 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  // events during a real encode, and verify that the pipeline stays bounded.
  await p.evaluate(()=>{
   const {encode,flush}=VideoEncoder.prototype;
-  const stats=window.exportStats={frames:0,flushes:0,peak:0,hiddenFrames:0};
+  const attempts=new WeakMap();
   VideoEncoder.prototype.encode=function(...args){
+   if(!attempts.has(this))attempts.set(this,{frames:0,flushes:0,peak:0,hiddenFrames:0});
+   const stats=window.exportStats=attempts.get(this);
    encode.apply(this,args);
    stats.peak=Math.max(stats.peak,this.encodeQueueSize);
    if(++stats.frames===2||stats.frames===14){
@@ -137,7 +146,7 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
    }
    if(document.hidden)stats.hiddenFrames++;
   };
-  VideoEncoder.prototype.flush=function(){stats.flushes++;return flush.call(this);};
+  VideoEncoder.prototype.flush=function(){attempts.get(this).flushes++;return flush.call(this);};
  });
  const result=native?nativeResult:p.waitForEvent('download',{timeout:900000}).then(async d=>{await d.saveAs(file);return 'download';});
  await p.locator('#videoStart').click();
@@ -149,7 +158,9 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
  assert.equal(await p.locator('#videoStatus [role=timer]').count(),0);
  const audit=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=codec_name,width,height,avg_frame_rate,duration,nb_read_frames:frame=best_effort_timestamp_time','-show_frames','-count_frames','-of','json',file],{encoding:'utf8',maxBuffer:4*1024*1024}));
  const info=audit.streams[0];
- assert.equal(info.codec_name,'h264');assert.equal(info.width,w);assert.equal(info.height,h);
+ assert.ok(info.codec_name==='h264'||(allowHevc&&info.codec_name==='hevc'));
+ assert.ok((await p.locator('#videoStatus').innerText()).includes(info.codec_name==='hevc'?'HEVC':'H.264'));
+ assert.equal(info.width,w);assert.equal(info.height,h);
  const [n,d]=info.avg_frame_rate.split('/').map(Number);assert.ok(Math.abs(n/d-fps)<.05,JSON.stringify(info));
  assert.ok(Number(info.duration)>3);
  assert.equal(Number(info.nb_read_frames),Number(await p.locator('#videoProgress').getAttribute('max')));
@@ -212,7 +223,8 @@ async function run(browser,dir,{width,height,ratio,resolution,fps,native=false,s
    {width:320,height:640,ratio:'9:20',resolution:'native',fps:30,native:true},
    {width:320,height:640,ratio:'9:20',resolution:'native',fps:120,single:true},
    {width:1280,height:800,ratio:'16:9',resolution:'3840',fps:60,single:true},
-   {width:320,height:640,ratio:'9:20',resolution:'native',fps:30,single:true,failure:true}
+   {width:320,height:640,ratio:'9:20',resolution:'native',fps:30,single:true,failure:true},
+   {width:1280,height:800,ratio:'16:9',resolution:'3840',fps:120,allowHevc:true}
   ];
   for(const [i,v] of variants.entries())if(process.env.ATLAS_VIDEO_CASE==null||Number(process.env.ATLAS_VIDEO_CASE)===i)await run(browser,dir,v);
  }finally{await browser.close();await fs.rm(dir,{recursive:true,force:true});}
