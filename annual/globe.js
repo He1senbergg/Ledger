@@ -460,7 +460,7 @@ function stepGlobePlayer(s,t){
  const player=s.player;if(!player)return false;
  const p=player.phases[player.step];if(!p)return false;
  const smooth=q=>q*q*(3-2*q),zoomMix=(a,b,q)=>Math.exp(Math.log(Math.max(.76,a))+(Math.log(Math.max(.76,b))-Math.log(Math.max(.76,a)))*q);
- const q=clamp((t-player.started)/p.ms,0,1),ease=smooth(q);const a=player.from,b=player.to;
+ const q=t>=player.started+p.ms?1:clamp((t-player.started)/p.ms,0,1),ease=smooth(q);const a=player.from,b=player.to;
  let loc,zoom;const prevFlight=s.flightPoint,prevProgress=s.routeProgress;
  if(p.kind==='fly'){
   const av=globePoint(s.f.stops[p.from]),bv=globePoint(s.f.stops[p.i]),progress=p.drift!=null?ease+(q-ease)*p.drift:p.long?ease:q,edge=p.long?.28:.20;
@@ -778,6 +778,7 @@ function globeExportLength({width,height,logicalWidth,fps}){
 // Export uses a separate camera and clock, but the same terrain and painter.
 async function exportGlobeFrames({width,height,logicalWidth,fps,signal,onFrame}){
  const live=footprintState;if(!live?.client||!live.f.stops.length||globeExporting)throw Error('当前没有可导出的足迹');
+ if(typeof TERRAIN_HIRES_INDEX==='undefined'||!Object.values(TERRAIN_HIRES_INDEX).some(name=>name.startsWith('r')))throw Error('高清地形索引加载失败，请刷新重试');
  const take=()=>signal.throwIfAborted();
  const wait=async(test,message)=>{
   const until=performance.now()+TERRAIN_WAIT_MS+2000;

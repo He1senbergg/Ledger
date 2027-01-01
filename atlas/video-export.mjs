@@ -43,6 +43,7 @@ function preview(){
  $('videoEstimate').textContent=width+' × '+height+' · '+fps+' fps · 约 '+Math.ceil(seconds)+' 秒 / '+mb+' MB（码率估算）'+(!appHost&&!form.saveFile.checked&&mb>640?'；长视频建议指定文件或使用 App。':'');
 }
 form.addEventListener('change',preview);
+window.addEventListener('resize',()=>{if(dialog.open&&!controller)preview();});
 function download(blob,name){
  const url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
@@ -82,7 +83,7 @@ function bytes64(bytes){
 async function encodeVideo(opts,signal,name,fileHandle){
  const config=await codec(opts);signal.throwIfAborted();
  const {Muxer,StreamTarget}=await import('./mp4-muxer.mjs?v=5.2.2');signal.throwIfAborted();
- let encoder,error,opened=false,offset=0,buffered=0,file;
+ let encoder,error,needsAbort=false,offset=0,buffered=0,file;
  const queue=[],parts=[];
  const native=!!port;
  if(appHost&&!native)throw Error('此版本 App 尚未提供视频保存接口，请更新 App 或使用手机浏览器。');
@@ -101,7 +102,7 @@ async function encodeVideo(opts,signal,name,fileHandle){
   }
  }
  try{
-  if(native){await nativeRequest('begin',{name});opened=true;signal.throwIfAborted();}
+  if(native){needsAbort=true;await nativeRequest('begin',{name});signal.throwIfAborted();}
   else if(fileHandle)file=await fileHandle.createWritable();
   const target=new StreamTarget({chunked:true,chunkSize:512*1024,onData(data,position){
    if(position!==offset){error=Error('视频封装顺序异常');return;}
@@ -126,13 +127,13 @@ async function encodeVideo(opts,signal,name,fileHandle){
   await encoder.flush();if(error)throw error;signal.throwIfAborted();muxer.finalize();if(error)throw error;await drain();
   if(!offset)throw Error('没有生成视频数据');
   signal.throwIfAborted();
-  if(native){await nativeRequest('finish',{size:offset});opened=false;}
+  if(native){await nativeRequest('finish',{size:offset});needsAbort=false;}
   else if(file){await file.close();file=null;}
   else download(new Blob(parts,{type:'video/mp4'}),name);
   return {native,localFile:!!fileHandle,bytes:offset};
  }finally{
   if(encoder&&encoder.state!=='closed')encoder.close();
-  if(opened)await nativeRequest('abort').catch(()=>{});
+  if(needsAbort)await nativeRequest('abort').catch(()=>{});
   if(file)await file.abort().catch(()=>{});
   queue.length=0;parts.length=0;
  }
@@ -142,12 +143,13 @@ form.addEventListener('submit',async e=>{
  controller=new AbortController();setBusy(true);progress.value=0;progress.hidden=false;
  status.textContent='正在准备地图及编码器…';
  try{
+  const opts=options();
   const name='AtlasLedger-'+new Date().toISOString().replace(/[:.]/g,'-')+'.mp4';
   const fileHandle=!appHost&&form.saveFile.checked&&typeof window.showSaveFilePicker==='function'?
    await window.showSaveFilePicker({suggestedName:name,types:[{description:'MP4 视频',accept:{'video/mp4':['.mp4']}}]}):null;
   rendering=true;
-  const result=await encodeVideo(options(),controller.signal,name,fileHandle);
+  const result=await encodeVideo(opts,controller.signal,name,fileHandle);
   status.textContent=(result.native?'已保存到手机相册':result.localFile?'已保存到指定文件':'已生成视频，交由浏览器下载')+' · '+(result.bytes/1048576).toFixed(1)+' MiB';
  }catch(e){status.textContent=controller.signal.aborted||e.name==='AbortError'?'已取消导出。':'导出未完成：'+e.message;}
- finally{rendering=false;controller=null;setBusy(false);progress.hidden=true;}
+ finally{rendering=false;controller=null;setBusy(false);progress.hidden=true;preview();}
 });
