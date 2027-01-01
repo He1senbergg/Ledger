@@ -148,6 +148,7 @@ atlas/data.mjs
 atlas/districts.bin
 atlas/index.html
 atlas/motion.mjs
+atlas/mp4-muxer.mjs
 atlas/overview.mjs
 atlas/paint.mjs
 atlas/places-us.bin
@@ -179,3 +180,4 @@ atlas/terrain/r39-10.js
 atlas/terrain/r39-11.js
 atlas/terrain/r39-12.js
 atlas/vehicles.mjs
+atlas/video-export.mjs

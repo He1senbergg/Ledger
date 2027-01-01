@@ -1,5 +1,6 @@
 import {loadAtlas,saveVisit,removeVisit,saveRoute} from './data.mjs?v=9';
-import {showWorld,setLighting,overview,seek,center,position,zoomBy,previewCanceled} from './camera.mjs?v=13';
+import {attachVideoExport} from './video-export.mjs?v=2';
+import {showWorld,setLighting,overview,seek,center,position,zoomBy,previewCanceled} from './camera.mjs?v=14';
 
 const $=id=>document.getElementById(id);
 const esc=globeEsc;
@@ -71,6 +72,7 @@ function render(){
  }
  displayCount(places,'个地点',0);
  $('screenPlay').hidden=!shown.length;
+ $('exportVideo').disabled=!shown.length;
  $('filters').hidden=!data.visits.length;
  $('empty').hidden=!!shown.length;
  $('player').hidden=!shown.length;
@@ -493,3 +495,5 @@ form.onsubmit=async e=>{
 };
 render();
 refresh(null,true);
+
+attachVideoExport();

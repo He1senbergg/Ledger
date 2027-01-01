@@ -19,6 +19,7 @@ open class Ledger : Activity() {
     private lateinit var webDialogs: LedgerWebDialogs
     private var header: PageHeader? = null
     private val github: GitHubPort = GitHubPort()
+    private val atlasVideo by lazy { AtlasVideoPort(contentResolver) }
     private lateinit var root: LinearLayout
     private var page: Int = -1
     private lateinit var origin: String
@@ -553,13 +554,17 @@ open class Ledger : Activity() {
             if (view === web) {
                 header?.reset()
                 github.close()
+                atlasVideo.close()
             }
         }
 
         override fun onPageFinished(view: WebView, url: String) {
             if (view === web && (base + "/" + key + "/index.html").equals(url.split(Regex("[?#]"), 2).toTypedArray()[0])) {
                 header?.connect(base)
-                if (key == "atlas") updateAtlasBottom(view)
+                if (key == "atlas") {
+                    updateAtlasBottom(view)
+                    atlasVideo.connect(view, base)
+                }
                 github.connect(view, base, user, key, access)
             }
             if (view === web && url.startsWith(base + "/")) view.evaluateJavascript("if(!window.__ledgerEditWatch){window.__ledgerEditWatch=true;document.addEventListener('input',()=>window.__ledgerEdited=true,true)}", null)
@@ -642,6 +647,7 @@ open class Ledger : Activity() {
         val web = this.web ?: return
         resumeLedger()
         github.close()
+        atlasVideo.close()
         header?.reset()
         root.removeView(header)
         header?.removeAllViews()
