@@ -80,6 +80,12 @@ internal open class LedgerPages(
             return null
         }
         if (!r.isForMainFrame() && "finance".equals(key) && "api.frankfurter.dev".equals(host) && "GET".equals(r.getMethod())) return null
+        if (key == "atlas" && !r.isForMainFrame() && r.method == "GET" && u.fragment == null) {
+            if (host == "tiles.maps.eox.at" && u.encodedPath == "/wms/" &&
+                u.encodedQuery?.matches(Regex("""service=WMS&request=GetMap&version=1\.1\.1&layers=s2cloudless&styles=&format=image/jpeg&srs=EPSG:4326&bbox=(-?[0-9]{1,3}\.[0-9]{3},){3}-?[0-9]{1,3}\.[0-9]{3}&width=(1024|2048)&height=(1024|2048)""")) == true) return null
+            if (host == "elevation-tiles-prod.s3.amazonaws.com" && u.query == null &&
+                u.encodedPath?.matches(Regex("""/terrarium/([89]|1[012])/[0-9]{1,4}/[0-9]{1,4}\.png""")) == true) return null
+        }
         val path: String? = u.getPath()
         val layoutFile: Boolean = "/mobile/header.js".equals(path) || "/mobile/header.css".equals(path)
         if (!base.equals("https://" + host) || path == null) return deny()
@@ -114,7 +120,7 @@ internal open class LedgerPages(
             headers.put("Cache-Control", "no-store")
             headers.put("Referrer-Policy", "no-referrer")
             headers.put("Content-Security-Policy", if (key == "atlas")
-                "default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+                "default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self' https://tiles.maps.eox.at https://elevation-tiles-prod.s3.amazonaws.com; img-src 'self' data:; media-src blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
             else "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com https://api.frankfurter.dev; img-src 'self' blob: data:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'")
             return WebResourceResponse(type, "UTF-8", 200, "OK", headers, ByteArrayInputStream(s.toByteArray(StandardCharsets.UTF_8)))
         } catch (e: IOException) {

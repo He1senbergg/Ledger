@@ -25,6 +25,24 @@ class GitHubScopeTest {
     }
 
     @Test
+    fun atlasMusicOnlyReadsThreeFixedFiles() {
+        val scope = GitHubScope("example", "atlas")
+        val root = "https://api.github.com/repos/example/AnnualReview-Data/contents/atlas/music/"
+        for (name in listOf("aac-1.txt", "aac-2.txt", "aac-3.txt")) {
+            assertTrue(scope.allows("GET", root + name))
+            for (method in listOf("PUT", "POST", "PATCH", "DELETE")) {
+                assertFalse(scope.allows(method, root + name))
+            }
+        }
+        for (name in listOf("", "aac-0.txt", "aac-4.txt", "aac-01.txt", "AAC-1.txt",
+                "aac-1.txt?", "aac-2.txt?ref=dev", "aac-3.txt#part", "aac-1.txt/",
+                "aac-1.txt.bak", "%61ac-1.txt", "../music/aac-1.txt")) {
+            assertFalse(name, scope.allows("GET", root + name))
+        }
+        assertFalse(scope.allows("GET", root.replace("example", "other") + "aac-1.txt"))
+    }
+
+    @Test
     fun onlyExactIndexCanUseSharedCredential() {
         val index = "https://api.github.com/repos/example/Ledger/git/trees/main?recursive=1"
         val trail = mutableListOf<String>()

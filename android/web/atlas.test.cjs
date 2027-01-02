@@ -27,7 +27,7 @@ module.exports = async function checkAtlas(browser, dir) {
       }
       html = html.replace('</head>',"<link rel='stylesheet' href='/mobile/header.css'><script defer src='/mobile/header.js'></script></head>");
       return route.fulfill({contentType:'text/html; charset=UTF-8',body:html,
-        headers:{'Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
+        headers:{'Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self' https://tiles.maps.eox.at https://elevation-tiles-prod.s3.amazonaws.com; img-src 'self' data:; media-src blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
     }
     return route.fulfill({path:file,contentType:/\.m?js$/.test(file)?'text/javascript':undefined});
   });
@@ -37,7 +37,7 @@ module.exports = async function checkAtlas(browser, dir) {
     assert.equal(dataModules.size, 1, 'Expected one active Atlas data module');
     return p.evaluate(async ([url, v]) => (await import(url)).saveVisit(v), [[...dataModules][0], visit]);
   };
-  const ready = () => p.waitForSelector('#storage:enabled');
+  const ready = () => p.waitForSelector('#storage:enabled',{state:'attached'});
   const connectHeader = () => p.evaluate(() => {
     const ch = new MessageChannel();
     ch.port1.onmessage = e => window.layout = e.data;
@@ -130,10 +130,14 @@ module.exports = async function checkAtlas(browser, dir) {
       window.postMessage('ledger-github:test',location.origin,[pair.port2]);
     });
     await ready();
-    assert.match(await p.textContent('#storage'),/^年度私仓/);
+    assert.equal(await p.textContent('#storage'),'部分记录待核');
+    assert.ok(await p.isVisible('#storage.warn'));
     assert.match(await save(),/^cloud:/);
     const calls = await p.evaluate(() => window.calls);
     assert.ok(calls.every(c => c.url.startsWith('https://api.github.com/repos/example/AnnualReview-Data') && !JSON.stringify(c).includes('ledger-app-test')));
+    const tracks = calls.filter(c => c.url.includes('/contents/atlas/music/'));
+    assert.equal(tracks.length,3);
+    assert.ok(tracks.every(c => c.method==='GET' && c.raw));
     const writes = calls.filter(c => c.method !== 'GET');
     assert.equal(writes.length,1);
     assert.equal(writes[0].method,'PUT');

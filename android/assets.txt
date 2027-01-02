@@ -149,6 +149,8 @@ atlas/districts.bin
 atlas/index.html
 atlas/motion.mjs
 atlas/mp4-muxer.mjs
+atlas/music.mjs
+atlas/online.mjs
 atlas/overview.mjs
 atlas/paint.mjs
 atlas/places-us.bin
@@ -156,6 +158,7 @@ atlas/regions.mjs
 atlas/relief.js
 atlas/render-job.mjs
 atlas/style.css
+atlas/survey.mjs
 atlas/terrain/index.js
 atlas/terrain/r175-57.js
 atlas/terrain/r22-3.js

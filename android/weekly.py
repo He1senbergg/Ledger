@@ -29,24 +29,11 @@ def fingerprints(data):
 
 
 # Only the exact additions reviewed against the last signed APK are eligible.
-REVIEWED_ADDITIONS = {
-    'atlas/relief.js',
-    'atlas/render-job.mjs',
-    'atlas/terrain/r175-57.js',
-    'atlas/terrain/r280-27.js',
-    'atlas/terrain/r283-29.js',
-    'atlas/terrain/r290-29.js',
-    'atlas/terrain/r296-39.js',
-    'atlas/terrain/r296-40.js',
-    'atlas/terrain/r298-30.js',
-    'atlas/terrain/r300-30.js',
-    'atlas/terrain/r301-31.js',
-    'atlas/terrain/r318-35.js',
-}
+REVIEWED_ADDITIONS = {'atlas/music.mjs', 'atlas/online.mjs', 'atlas/survey.mjs'}
 
 
 def changes(old, new, tag=None):
-    if (tag == 'v1.2.1' and new.keys() - old.keys() == REVIEWED_ADDITIONS
+    if (tag == 'v1.2.2' and new.keys() - old.keys() == REVIEWED_ADDITIONS
             and old.keys() <= new.keys()):
         old = {**old, **dict.fromkeys(REVIEWED_ADDITIONS)}
     if old.keys() != new.keys():

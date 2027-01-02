@@ -186,15 +186,13 @@ class WeeklyTest(unittest.TestCase):
         self.assertEqual(changes(old, new), ['finance/index.html'])
 
     def test_only_reviewed_atlas_additions_from_signed_baseline(self):
-        old = {'atlas/index.html': 'old', 'life/app.js': 'same'}
-        names = {'atlas/render-job.mjs', 'atlas/relief.js'}
-        for key in ('175-57', '280-27', '283-29', '290-29', '296-39',
-                    '296-40', '298-30', '300-30', '301-31', '318-35'):
-            names.add(f'atlas/terrain/r{key}.js')
+        old = {'atlas/index.html': 'old', 'atlas/relief.js': 'same', 'life/app.js': 'same'}
+        names = {'atlas/music.mjs', 'atlas/online.mjs', 'atlas/survey.mjs'}
         new = {**old, **dict.fromkeys(names, 'approved')}
-        tag = 'v1.2.1'
+        tag = 'v1.2.2'
         self.assertEqual(changes(old, new, tag), sorted(names))
-        for base, files in [('next', new), (tag, {**new, 'atlas/extra.js': 'unknown'}),
+        self.assertEqual(changes(new, new.copy(), tag), [])
+        for base, files in [('v1.2.1', new), ('next', new), (tag, {**new, 'atlas/extra.js': 'unknown'}),
                             (tag, {k: v for k, v in new.items() if k != 'life/app.js'}),
                             (tag, {k: v for k, v in new.items() if k != 'atlas/relief.js'})]:
             with self.assertRaises(ValueError):
