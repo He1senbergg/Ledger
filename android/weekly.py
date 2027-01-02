@@ -28,11 +28,27 @@ def fingerprints(data):
     return result
 
 
+# Only the exact additions reviewed against the last signed APK are eligible.
+REVIEWED_ADDITIONS = {
+    'atlas/relief.js',
+    'atlas/render-job.mjs',
+    'atlas/terrain/r175-57.js',
+    'atlas/terrain/r280-27.js',
+    'atlas/terrain/r283-29.js',
+    'atlas/terrain/r290-29.js',
+    'atlas/terrain/r296-39.js',
+    'atlas/terrain/r296-40.js',
+    'atlas/terrain/r298-30.js',
+    'atlas/terrain/r300-30.js',
+    'atlas/terrain/r301-31.js',
+    'atlas/terrain/r318-35.js',
+}
+
+
 def changes(old, new, tag=None):
-    # The signed v1.2.1 predates the reviewed Windows export module.
-    # No other baseline or additions/deletions can take this one-time path.
-    if tag == 'v1.2.1' and 'atlas/render-job.mjs' not in old and new.keys() == old.keys() | {'atlas/render-job.mjs'}:
-        old = {**old, 'atlas/render-job.mjs': None}
+    if (tag == 'v1.2.1' and new.keys() - old.keys() == REVIEWED_ADDITIONS
+            and old.keys() <= new.keys()):
+        old = {**old, **dict.fromkeys(REVIEWED_ADDITIONS)}
     if old.keys() != new.keys():
         raise ValueError('File list changed. Review the manifest and release manually.')
     return sorted(name for name in new if old[name] != new[name])

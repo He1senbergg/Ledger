@@ -153,9 +153,11 @@ atlas/overview.mjs
 atlas/paint.mjs
 atlas/places-us.bin
 atlas/regions.mjs
+atlas/relief.js
 atlas/render-job.mjs
 atlas/style.css
 atlas/terrain/index.js
+atlas/terrain/r175-57.js
 atlas/terrain/r22-3.js
 atlas/terrain/r22-4.js
 atlas/terrain/r22-5.js
@@ -168,6 +170,15 @@ atlas/terrain/r24-5.js
 atlas/terrain/r25-3.js
 atlas/terrain/r25-4.js
 atlas/terrain/r25-5.js
+atlas/terrain/r280-27.js
+atlas/terrain/r283-29.js
+atlas/terrain/r290-29.js
+atlas/terrain/r296-39.js
+atlas/terrain/r296-40.js
+atlas/terrain/r298-30.js
+atlas/terrain/r300-30.js
+atlas/terrain/r301-31.js
+atlas/terrain/r318-35.js
 atlas/terrain/r36-10.js
 atlas/terrain/r36-11.js
 atlas/terrain/r36-12.js

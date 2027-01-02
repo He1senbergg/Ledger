@@ -185,14 +185,20 @@ class WeeklyTest(unittest.TestCase):
         new = {**old, 'finance/index.html': 'new'}
         self.assertEqual(changes(old, new), ['finance/index.html'])
 
-    def test_reviewed_windows_module_only_from_121(self):
+    def test_only_reviewed_atlas_additions_from_signed_baseline(self):
         old = {'atlas/index.html': 'old', 'life/app.js': 'same'}
-        new = {**old, 'atlas/render-job.mjs': 'approved'}
-        self.assertEqual(changes(old, new, 'v1.2.1'), ['atlas/render-job.mjs'])
-        for tag, files in [('v1.2.2', new), ('v1.2.1', {**new, 'atlas/extra.js': 'unknown'}),
-                           ('v1.2.1', {'atlas/render-job.mjs': 'approved'})]:
+        names = {'atlas/render-job.mjs', 'atlas/relief.js'}
+        for key in ('175-57', '280-27', '283-29', '290-29', '296-39',
+                    '296-40', '298-30', '300-30', '301-31', '318-35'):
+            names.add(f'atlas/terrain/r{key}.js')
+        new = {**old, **dict.fromkeys(names, 'approved')}
+        tag = 'v1.2.1'
+        self.assertEqual(changes(old, new, tag), sorted(names))
+        for base, files in [('next', new), (tag, {**new, 'atlas/extra.js': 'unknown'}),
+                            (tag, {k: v for k, v in new.items() if k != 'life/app.js'}),
+                            (tag, {k: v for k, v in new.items() if k != 'atlas/relief.js'})]:
             with self.assertRaises(ValueError):
-                changes(old, files, tag)
+                changes(old, files, base)
 
     def test_manifest_review(self):
         for old, new in [({}, {'new': 'x'}), ({'removed': 'x'}, {}), ({'a': 'x'}, {'b': 'x'})]:

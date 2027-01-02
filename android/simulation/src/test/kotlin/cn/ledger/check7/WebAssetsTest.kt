@@ -71,16 +71,16 @@ class WebAssetsTest {
         files["atlas/countries.bin"] = bytes(9_000_000)
         files["atlas/districts.bin"] = bytes(5_000_000)
         files["atlas/places-us.bin"] = bytes(5_000_000)
-        repeat(6) { files["atlas/terrain/r1-$it.js"] = bytes(3_000_000) }
-        val tail = "atlas/terrain/r1-6.js"
-        files[tail] = bytes(60_000_000 - files.values.sumOf { it.size })
+        repeat(20) { files["atlas/terrain/r1-$it.js"] = bytes(3_000_000) }
+        val tail = "atlas/terrain/r1-20.js"
+        files[tail] = bytes(100_000_000 - files.values.sumOf { it.size })
         fun refresh(old: WebAssets?) = WebAssets.sync(
             "atlas", files.mapValues { WebAssets.blob(it.value) }, old, entry, ""
         ) { name, _ -> files.getValue(name) }
 
         val current = refresh(null)
         val zip = current.archive()
-        assertTrue(zip.size > 60_000_000)
+        assertTrue(zip.size > 100_000_000)
         val cached = WebAssets.load(zip, current.revision, entry, "", "atlas")
         assertSame(cached, refresh(cached))
         files[tail] = files.getValue(tail) + 1.toByte()
