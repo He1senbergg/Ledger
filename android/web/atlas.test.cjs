@@ -27,7 +27,7 @@ module.exports = async function checkAtlas(browser, dir) {
       }
       html = html.replace('</head>',"<link rel='stylesheet' href='/mobile/header.css'><script defer src='/mobile/header.js'></script></head>");
       return route.fulfill({contentType:'text/html; charset=UTF-8',body:html,
-        headers:{'Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self' https://tiles.maps.eox.at https://elevation-tiles-prod.s3.amazonaws.com; img-src 'self' data:; media-src blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
+        headers:{'Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self' https://tiles.maps.eox.at https://a.tiles.maps.eox.at https://b.tiles.maps.eox.at https://c.tiles.maps.eox.at https://d.tiles.maps.eox.at https://elevation-tiles-prod.s3.amazonaws.com; img-src 'self' data:; media-src blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
     }
     return route.fulfill({path:file,contentType:/\.m?js$/.test(file)?'text/javascript':undefined});
   });
